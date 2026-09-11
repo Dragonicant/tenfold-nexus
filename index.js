@@ -407,6 +407,31 @@ app.post("/market/orders/:id/cancel", requireAuth, (req, res) => {
   res.json({ user });
 });
 
+// ---- Leaderboard: ranked by progression (tier, then level within it), coin as the tiebreaker --
+// the same "how far has this player gotten" metric the campaign itself is built around, not an
+// arbitrary stat. Cheap enough as a straight query that it doesn't need caching at this scale. ----
+app.get("/leaderboard", requireAuth, (req, res) => {
+  const rows = all("SELECT username, tier, level, coin FROM users ORDER BY tier DESC, level DESC, coin DESC LIMIT 50");
+  const entries = rows.map((row, i) => ({ rank: i + 1, ...row }));
+  res.json({ entries });
+});
+
+// ---- Account settings: password change only for now -- verifies the current password before
+// accepting a new one, same hashing helpers signup/login already use. ----
+app.post("/account/password", requireAuth, async (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (!newPassword || typeof newPassword !== "string" || newPassword.length < 6) return res.status(400).json({ error: "New password must be at least 6 characters" });
+
+  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+  if (!(await verifyPassword(currentPassword || "", user.password_hash, user.password_salt))) {
+    return res.status(401).json({ error: "Current password is incorrect" });
+  }
+
+  const { hash, salt } = await hashPassword(newPassword);
+  run("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?", [hash, salt, req.userId]);
+  res.json({ ok: true });
+});
+
 const PORT = process.env.PORT || 3001;
 if (require.main === module) {
   app.listen(PORT, () => console.log(`Server listening on :${PORT}`));

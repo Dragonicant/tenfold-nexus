@@ -203,6 +203,7 @@
   .header-stat .label { font-size: 0.6rem; color: var(--muted); }
   .header-stat .value { font-size: 0.92rem; font-weight: 600; }
   .app-header button.logout { width: auto; margin-top: 0; padding: 8px 14px; flex-shrink: 0; }
+  .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 
   .app-body { flex: 1; display: flex; min-height: 0; }
 
@@ -268,6 +269,15 @@
   }
   .nav-btn:hover { border-color: var(--amber); }
   .nav-btn.active { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); font-weight: 600; }
+  .nav-btn + .nav-btn { margin-top: 8px; }
+  .nav-btn.icon-only { width: auto; padding: 8px 10px; }
+
+  .guide-section { margin-bottom: 18px; }
+  .guide-section:last-child { margin-bottom: 0; }
+  .guide-section h4 { margin: 0 0 6px; font-size: 0.92rem; font-weight: 600; color: var(--amber); }
+  .guide-section p { margin: 0; font-size: 0.85rem; line-height: 1.6; color: var(--text); }
+
+  .leaderboard-mine { background: var(--amber-dim); border-left: 3px solid var(--amber); }
 
   .market-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
   .market-tabs button { flex: 1; }
@@ -318,6 +328,9 @@ const ICONS = {
   history: '<path d="M3 12a9 9 0 1 0 2.6-6.4"/><polyline points="3 5 3 11 9 11"/><polyline points="12 7 12 12 16 14"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   coins: '<circle cx="9" cy="10" r="6"/><circle cx="15" cy="14" r="6"/>',
+  settings: '<circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.9" y1="4.9" x2="7" y2="7"/><line x1="17" y1="17" x2="19.1" y2="19.1"/><line x1="4.9" y1="19.1" x2="7" y2="17"/><line x1="17" y1="7" x2="19.1" y2="4.9"/>',
+  leaderboard: '<rect x="4" y="12" width="4" height="8"/><rect x="10" y="7" width="4" height="13"/><rect x="16" y="3" width="4" height="17"/>',
+  guide: '<rect x="4" y="4" width="16" height="16" rx="1"/><line x1="12" y1="4" x2="12" y2="20"/>',
 };
 function icon(name, size = 16) {
   return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
@@ -887,14 +900,105 @@ function renderDashboard(user) {
     el("div", { class: "panel" }, [sectionLabel("history", "Recent battles"), historyBox]),
   ]);
 
-  const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("coins", 15) }), "Market"]);
-  function setCenterView(view) {
-    activityView.style.display = view === "activity" ? "" : "none";
-    marketPanel.style.display = view === "market" ? "" : "none";
-    marketNavBtn.classList.toggle("active", view === "market");
-    if (view === "market") refreshMarket().catch(() => {});
+  // ---- Leaderboard: ranked by progression (tier, then level), coin as the tiebreaker --
+  // matches exactly what the server itself ranks by. ----
+  const leaderboardBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, "Loading leaderboard…")]);
+  async function refreshLeaderboard() {
+    const data = await api("/leaderboard");
+    leaderboardBox.innerHTML = "";
+    if (!data.entries.length) { leaderboardBox.appendChild(el("div", { class: "history-row empty" }, "No players yet.")); return; }
+    for (const e of data.entries) {
+      const mine = e.username === user.username;
+      leaderboardBox.appendChild(el("div", { class: `history-row ${mine ? "leaderboard-mine" : ""}` }, [
+        el("span", {}, `#${e.rank} ${e.username}`),
+        el("span", {}, `Tier ${e.tier}, Lv ${e.level} — ${e.coin} coin`),
+      ]));
+    }
   }
-  marketNavBtn.addEventListener("click", () => setCenterView(marketPanel.style.display === "none" ? "market" : "activity"));
+  const leaderboardPanel = el("div", { class: "panel" }, [sectionLabel("leaderboard", "Leaderboard"), leaderboardBox]);
+  leaderboardPanel.style.display = "none";
+
+  // ---- Game guide: static content, written for a first-timer, not a dry mechanics dump. ----
+  const GUIDE_SECTIONS = [
+    { title: "The shape of a fight", body: "Every battle comes down to three classes chasing each other in a circle: Magic beats Melee, Melee beats Ranged, and Ranged beats Magic. Land a hit with the class that counters your opponent's and you'll deal 25% more damage than usual — miss that matchup and you're the one eating the bonus instead. Wark sits outside the triangle entirely: no bonus, no penalty against anyone, just a tanky, dependable wall of a class with nothing to exploit." },
+    { title: "Affinities: the fight underneath the fight", body: "Beneath the three classes sit nine real affinities — Water/Fire/Nature for Magic, Slash/Stab/Smash for Melee, Bow/Light Crossbow/Heavy Crossbow for Ranged — each with its own favorable and unfavorable matchups, worth double or half damage. Your own affinity's basic attack also hits 25% harder than an off-affinity one, so a fighter built around Water will always want Water's own basic in its kit." },
+    { title: "Building a fighter", body: "Every fighter has four move slots plus a Special. Slot 1 is always your own affinity's basic attack, and Slot 2 is a fixed signature move tied to that affinity — neither is a choice, they come free. Slot 3 draws from your class's own ability pool (or one of your class's other two basics, if you'd rather diversify your damage type). Slot 4 is generic — Protect, Cleanse, Haste, Slow, Purge, or Toxin — the same six options no matter what you're playing. Special is a once-per-battle move from a shared pool of five: Insanity, Invincible, Revival Chant, Mystic, or Fierce. Boots round things out, trading speed for power or survivability. None of it is locked in at creation — open the team editor any time to reshuffle a fighter's loadout." },
+    { title: "Tiers and the campaign", body: "Your tier doubles as your team size — Tier 1 is a 1v1, Tier 5 is a full 5v5. Each tier has 10 levels: the first nine are freshly generated every attempt, so a loss just means try again, not face the exact same wall twice. Level 10 is a hand-authored boss fight." },
+    { title: "Farming the ladders", body: "Each of the three farming ladders is locked to one class, and winning earns that class's token. Bringing the class that counters the ladder's is the efficient way to farm it — anything else still works, just less cleanly. Wark costs one token of every type to field, which is deliberate: if Wark becomes the strongest pick, demand for all three tokens rises, and the economy pulls itself back into balance." },
+    { title: "The token market", body: "Can't farm what you're short on fast enough? Trade for it. The market is a real order book — place a buy order naming the price you'll pay, or a sell order naming the price you'll accept, and it matches automatically against the best available offer the moment it can. Anything that doesn't fully fill just sits in the book until it does, or until you cancel it and get back whatever's left unfilled." },
+    { title: "Replays", body: "Every battle you fight is saved. Open one from Recent Battles or your match history to watch it turn by turn — including, for most turns, a finer-grained view of each side's action resolving one at a time before the next begins." },
+  ];
+  const guidePanel = el("div", { class: "panel" }, [
+    sectionLabel("guide", "Game Guide"),
+    ...GUIDE_SECTIONS.map((s) => el("div", { class: "guide-section" }, [el("h4", {}, s.title), el("p", {}, s.body)])),
+  ]);
+  guidePanel.style.display = "none";
+
+  // ---- Settings: account info + password change. ----
+  const currentPwInput = el("input", { type: "password", placeholder: "Current password", autocomplete: "current-password" });
+  const newPwInput = el("input", { type: "password", placeholder: "New password (min 6 characters)", autocomplete: "new-password" });
+  const confirmPwInput = el("input", { type: "password", placeholder: "Confirm new password", autocomplete: "new-password" });
+  const settingsError = el("div", { class: "error-box" });
+  const settingsSuccess = el("div", { class: "result-banner win" }, "Password changed.");
+  settingsSuccess.style.display = "none";
+  const changePwBtn = el("button", { class: "primary" }, "Change Password");
+  changePwBtn.style.width = "auto";
+  changePwBtn.addEventListener("click", async () => {
+    settingsError.classList.remove("show");
+    settingsSuccess.style.display = "none";
+    if (!newPwInput.value || newPwInput.value !== confirmPwInput.value) {
+      settingsError.textContent = "New password and confirmation don't match.";
+      settingsError.classList.add("show");
+      return;
+    }
+    changePwBtn.disabled = true;
+    try {
+      await api("/account/password", { method: "POST", body: JSON.stringify({ currentPassword: currentPwInput.value, newPassword: newPwInput.value }) });
+      currentPwInput.value = ""; newPwInput.value = ""; confirmPwInput.value = "";
+      settingsSuccess.style.display = "flex";
+    } catch (e) {
+      settingsError.textContent = e.message;
+      settingsError.classList.add("show");
+    } finally {
+      changePwBtn.disabled = false;
+    }
+  });
+  const settingsPanel = el("div", { class: "panel" }, [
+    sectionLabel("settings", "Settings"),
+    el("div", { class: "roster-list" }, [el("div", { class: "history-row" }, [el("span", {}, "Username"), el("span", {}, user.username)])]),
+    el("label", { class: "section-label", style: "margin-top:22px" }, "Change password"),
+    el("div", { class: "field" }, [currentPwInput]),
+    el("div", { class: "field" }, [newPwInput]),
+    el("div", { class: "field" }, [confirmPwInput]),
+    settingsSuccess,
+    settingsError,
+    changePwBtn,
+  ]);
+  settingsPanel.style.display = "none";
+
+  // ---- Center view switching: Activity is home; Market/Leaderboard/Guide/Settings each swap
+  // in over it rather than living as separate pages, so the layout (header/sidebars/chat) never
+  // has to rebuild. ----
+  const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("coins", 15) }), "Market"]);
+  const leaderboardNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("leaderboard", 15) }), "Leaderboard"]);
+  const guideNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("guide", 15) }), "Game Guide"]);
+  const settingsNavBtn = el("button", { class: "nav-btn icon-only", title: "Settings" }, [el("span", { html: icon("settings", 16) })]);
+
+  const CENTER_VIEWS = { activity: activityView, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, settings: settingsPanel };
+  const NAV_BUTTONS = { market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, settings: settingsNavBtn };
+  let currentCenterView = "activity";
+  function setCenterView(view) {
+    currentCenterView = view;
+    for (const [name, el2] of Object.entries(CENTER_VIEWS)) el2.style.display = name === view ? "" : "none";
+    for (const [name, btn] of Object.entries(NAV_BUTTONS)) btn.classList.toggle("active", name === view);
+    if (view === "market") refreshMarket().catch(() => {});
+    if (view === "leaderboard") refreshLeaderboard().catch(() => {});
+  }
+  function toggleCenterView(view) { setCenterView(currentCenterView === view ? "activity" : view); }
+  marketNavBtn.addEventListener("click", () => toggleCenterView("market"));
+  leaderboardNavBtn.addEventListener("click", () => toggleCenterView("leaderboard"));
+  guideNavBtn.addEventListener("click", () => toggleCenterView("guide"));
+  settingsNavBtn.addEventListener("click", () => toggleCenterView("settings"));
 
   // ---- Layout ----
   const leftSidebar = el("div", { class: "sidebar left" }, [
@@ -903,8 +1007,10 @@ function renderDashboard(user) {
       subtitle,
       el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
       battleError,
-      sectionLabel("coins", "Market"),
+      sectionLabel("coins", "Browse"),
       marketNavBtn,
+      leaderboardNavBtn,
+      guideNavBtn,
     ]),
   ]);
   const leftControls = sidebarToggle("left", leftSidebar);
@@ -935,7 +1041,10 @@ function renderDashboard(user) {
         el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Melee"), statMelee]),
         el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Ranged"), statRanged]),
       ]),
-      el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, [el("span", { html: icon("logOut", 14) }), "Log out"]),
+      el("div", { class: "header-actions" }, [
+        settingsNavBtn,
+        el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, [el("span", { html: icon("logOut", 14) }), "Log out"]),
+      ]),
     ]),
     el("div", { class: "app-body" }, [
       leftSidebar,
@@ -943,6 +1052,9 @@ function renderDashboard(user) {
         el("div", { class: "app-main" }, [
           activityView,
           marketPanel,
+          leaderboardPanel,
+          guidePanel,
+          settingsPanel,
         ]),
         chatPanel,
       ]),
