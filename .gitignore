@@ -1,0 +1,4 @@
+node_modules/
+game.db
+*.log
+meta_sim_logs/

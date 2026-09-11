@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+/**
+ * Scenario runner -- reproduces a specific battle situation against the REAL
+ * combat engine (extracted by build_harness.py) and prints the full log.
+ *
+ * Usage:
+ *   python3 build_harness.py                 # rebuild harness.js from the real source first
+ *   node scenario.js scenarios/example.json
+ *
+ * Scenario file format (JSON):
+ * {
+ *   "left":  { "cls": "Magic", "aff": "Water", "boots": "Power", "overrides": { "hp": 500 } },
+ *   "right": { "cls": "Melee", "aff": "Slash", "boots": "Fast" },
+ *   "turns": [
+ *     { "L": "basic_own", "R": "basic_own" },
+ *     { "L": "frostbind",  "R": "vampirism" },
+ *     { "L": "basic_Fire", "R": "berserk" }
+ *   ]
+ * }
+ *
+ * Action IDs:
+ *   "basic_own"      -> the fighter's own basic
+ *   "basic_<Aff>"    -> another basic in the same class (Slot 3 alt-basic option)
+ *   any real ability id (e.g. "frostbind", "self_heal", "purge", "mystic") -> looked up
+ *   from the actual GENERIC_ABILITIES / CLASS_ABILITIES / SIGNATURES / SPECIALS tables,
+ *   so a scenario always reflects the real data, never a hand-typed guess.
+ *
+ * "overrides" lets you start a fighter at any HP/Mana/status combo instead of full-fresh,
+ * so you can jump straight to the exact situation you want without playing through turns
+ * to reach it manually.
+ */
+const fs = require("fs");
+const path = require("path");
+const { makeFighter, resolveTurnHarness, CLASSES, BASICS, CLASS_ABILITIES, GENERIC_ABILITIES, SIGNATURES, SPECIALS } = require("./harness.js");
+
+function resolveActionId(id, fighterCls, fighterAff) {
+  if (id === "basic_own") return { ...BASICS[fighterAff], id: "basic_own", isBasic: true, aff: fighterAff };
+  if (id.startsWith("basic_")) {
+    const aff = id.slice("basic_".length);
+    if (!CLASSES[fighterCls].affinities.includes(aff)) {
+      throw new Error(`"${id}" is not a valid alt-basic for class ${fighterCls} (affinities: ${CLASSES[fighterCls].affinities.join(", ")})`);
+    }
+    return { ...BASICS[aff], id, isBasic: true, aff };
+  }
+  const pools = [GENERIC_ABILITIES, ...Object.values(CLASS_ABILITIES), Object.values(SIGNATURES), SPECIALS];
+  for (const pool of pools) {
+    const found = pool.find((a) => a.id === id);
+    if (found) return { ...found, isBasic: false };
+  }
+  throw new Error(`Unknown action id "${id}". Valid ids: basic_own, basic_<Affinity>, or one of: ${
+    [...GENERIC_ABILITIES, ...Object.values(CLASS_ABILITIES).flat(), ...Object.values(SIGNATURES), ...SPECIALS].map((a) => a.id).join(", ")
+  }`);
+}
+
+function runScenario(config) {
+  let left = makeFighter(config.left.cls, config.left.aff, config.left.boots || "Power", null, null, null);
+  let right = makeFighter(config.right.cls, config.right.aff, config.right.boots || "Power", null, null, null);
+  if (config.left.overrides) Object.assign(left, config.left.overrides);
+  if (config.right.overrides) Object.assign(right, config.right.overrides);
+
+  console.log(`=== Scenario: ${config.left.aff} ${config.left.cls} (${config.left.boots || "Power"}) vs ${config.right.aff} ${config.right.cls} (${config.right.boots || "Power"}) ===`);
+  if (config.left.overrides) console.log(`Left overrides: ${JSON.stringify(config.left.overrides)}`);
+  if (config.right.overrides) console.log(`Right overrides: ${JSON.stringify(config.right.overrides)}`);
+  console.log("");
+
+  for (let i = 0; i < config.turns.length; i++) {
+    const turnSpec = config.turns[i];
+    const A = resolveActionId(turnSpec.L, left.cls, left.aff);
+    const B = resolveActionId(turnSpec.R, right.cls, right.aff);
+    const r = resolveTurnHarness(left, right, A, B, i + 1);
+    if (!r) { console.log(`Turn ${i + 1}: invalid action, stopping.`); break; }
+    console.log(r.turnLog.join("\n"));
+    left = r.left; right = r.right;
+    if (r.winner) {
+      console.log(`\n=== Battle ends: ${r.winner === "draw" ? "draw" : r.winner === "L" ? "Left wins" : "Right wins"} ===`);
+      break;
+    }
+  }
+  console.log(`\nFinal: Left HP ${left.hp}/${left.maxHp} Mana ${left.mana}/${left.maxMana} | Right HP ${right.hp}/${right.maxHp} Mana ${right.mana}/${right.maxMana}`);
+  return { left, right };
+}
+
+// ============================================================
+// TEAM / SWITCHING SUPPORT
+// ============================================================
+const NO_OP = { id: "no_op", name: "(already switched)", manaCost: 0, effect: "no_op", isBasic: false };
+
+function initTeam(builds) {
+  return builds.map((b) => {
+    const f = makeFighter(b.cls, b.aff, b.boots || "Power", null, null, null);
+    if (b.overrides) Object.assign(f, b.overrides);
+    return f;
+  });
+}
+function teamAlive(team) { return team.some((f) => f.hp > 0); }
+function teamWinner(teamL, teamR) {
+  const lAlive = teamAlive(teamL), rAlive = teamAlive(teamR);
+  if (!lAlive && !rAlive) return "draw";
+  if (!lAlive) return "R";
+  if (!rAlive) return "L";
+  return null;
+}
+function resolveTeamAction(spec, fighter) {
+  if (spec && typeof spec === "object" && "switch" in spec) return { kind: "switch", targetIndex: spec.switch };
+  return resolveActionId(spec, fighter.cls, fighter.aff);
+}
+
+// Reuses the exact same proven resolveTurnHarness for every case -- a switching side's
+// contribution to that turn is always modeled as a genuine no-op, so order never matters for
+// it, and Taunt's Pursuit-style interception is modeled by stripping its `effect` field so it
+// falls through to a plain, real damage calculation instead of the "no switching" placeholder.
+function resolveTeamTurn(state, actionL, actionR, turnNum) {
+  let { teamL, activeL, teamR, activeR } = state;
+  teamL = teamL.map((f) => ({ ...f })); teamR = teamR.map((f) => ({ ...f }));
+  const leftSwitching = actionL.kind === "switch";
+  const rightSwitching = actionR.kind === "switch";
+  let preLog = [`— Turn ${turnNum} —`];
+  let newActiveL = activeL, newActiveR = activeR;
+
+  if (leftSwitching && rightSwitching) {
+    newActiveL = actionL.targetIndex; newActiveR = actionR.targetIndex;
+    preLog.push(`L switches to ${teamL[newActiveL].aff}.`);
+    preLog.push(`R switches to ${teamR[newActiveR].aff}.`);
+    return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR) };
+  }
+
+  let effL = actionL, effR = actionR;
+  let leftFighter = teamL[activeL], rightFighter = teamR[activeR];
+
+  if (leftSwitching) {
+    if (actionR.effect === "taunt") {
+      const tauntRaw = { ...actionR, effect: undefined };
+      const hit = resolveTurnHarness(leftFighter, rightFighter, NO_OP, tauntRaw, turnNum);
+      preLog.push(`[Taunt intercepts the switch]`, ...hit.turnLog.slice(1));
+      teamL[activeL] = hit.left; teamR[activeR] = hit.right;
+      newActiveL = actionL.targetIndex;
+      preLog.push(`L switches to ${teamL[newActiveL].aff} anyway.`);
+      return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR) };
+    }
+    newActiveL = actionL.targetIndex;
+    preLog.push(`L switches to ${teamL[newActiveL].aff}.`);
+    leftFighter = teamL[newActiveL];
+    effL = NO_OP;
+  } else if (rightSwitching) {
+    if (actionL.effect === "taunt") {
+      const tauntRaw = { ...actionL, effect: undefined };
+      const hit = resolveTurnHarness(leftFighter, rightFighter, tauntRaw, NO_OP, turnNum);
+      preLog.push(`[Taunt intercepts the switch]`, ...hit.turnLog.slice(1));
+      teamL[activeL] = hit.left; teamR[activeR] = hit.right;
+      newActiveR = actionR.targetIndex;
+      preLog.push(`R switches to ${teamR[newActiveR].aff} anyway.`);
+      return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR) };
+    }
+    newActiveR = actionR.targetIndex;
+    preLog.push(`R switches to ${teamR[newActiveR].aff}.`);
+    rightFighter = teamR[newActiveR];
+    effR = NO_OP;
+  }
+
+  const result = resolveTurnHarness(leftFighter, rightFighter, effL, effR, turnNum);
+  const fullLog = leftSwitching || rightSwitching ? [...preLog, ...result.turnLog.slice(1)] : result.turnLog;
+  teamL[newActiveL] = result.left; teamR[newActiveR] = result.right;
+  return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: fullLog, winner: teamWinner(teamL, teamR) };
+}
+
+function teamStatusLine(team, activeIdx, label) {
+  return `${label}: ` + team.map((f, i) => {
+    const tag = i === activeIdx ? "*" : (f.hp <= 0 ? "x" : " ");
+    return `${tag}${f.aff}(${Math.max(0, f.hp)})`;
+  }).join(" ");
+}
+
+function runTeamScenario(config) {
+  let teamL = initTeam(config.teamLeft);
+  let teamR = initTeam(config.teamRight);
+  let activeL = config.activeLeft || 0;
+  let activeR = config.activeRight || 0;
+
+  console.log(`=== Team Scenario: ${teamL.length}v${teamR.length} ===`);
+  console.log(teamStatusLine(teamL, activeL, "Left "));
+  console.log(teamStatusLine(teamR, activeR, "Right"));
+  console.log("");
+
+  for (let i = 0; i < config.turns.length; i++) {
+    const turnSpec = config.turns[i];
+    const A = resolveTeamAction(turnSpec.L, teamL[activeL]);
+    const B = resolveTeamAction(turnSpec.R, teamR[activeR]);
+    const r = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, i + 1);
+    console.log(r.turnLog.join("\n"));
+    console.log(teamStatusLine(r.teamL, r.activeL, "  Left "));
+    console.log(teamStatusLine(r.teamR, r.activeR, "  Right"));
+    teamL = r.teamL; activeL = r.activeL; teamR = r.teamR; activeR = r.activeR;
+    if (r.winner) {
+      console.log(`\n=== Battle ends: ${r.winner === "draw" ? "draw" : r.winner === "L" ? "Left wins" : "Right wins"} ===`);
+      break;
+    }
+    console.log("");
+  }
+  return { teamL, activeL, teamR, activeR };
+}
+
+if (require.main === module) {
+  const file = process.argv[2];
+  if (!file) {
+    console.error("Usage: node scenario.js <scenario-file.json>");
+    process.exit(1);
+  }
+  const config = JSON.parse(fs.readFileSync(path.resolve(file), "utf8"));
+  if (config.teamLeft && config.teamRight) runTeamScenario(config);
+  else runScenario(config);
+}
+
+module.exports = { runScenario, runTeamScenario, resolveActionId, resolveTeamTurn, initTeam };

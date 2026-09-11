@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account</title>
+<style>
+  :root {
+    --bg: #020617; --panel: #0f172a; --border: #334155; --text: #e2e8f0; --muted: #94a3b8;
+    --amber: #fbbf24; --red: #ef4444; --green: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .card {
+    width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 28px;
+  }
+  .dashboard-card { max-width: 560px; }
+  h1 { font-size: 1.15rem; font-weight: 600; margin: 0 0 4px; color: var(--amber); }
+  .subtitle { color: var(--muted); font-size: 0.85rem; margin: 0 0 22px; }
+  label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px; }
+  .field { margin-bottom: 14px; }
+  .input-row { position: relative; }
+  input[type="text"], input[type="password"] {
+    width: 100%; background: #000; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 10px 12px; font-size: 0.9rem; outline: none;
+  }
+  input:focus { border-color: var(--amber); }
+  .toggle-pw {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; color: var(--muted); font-size: 0.72rem; cursor: pointer; padding: 4px 6px;
+  }
+  .toggle-pw:hover { color: var(--text); }
+  .hint { font-size: 0.72rem; color: var(--muted); margin-top: 4px; }
+  .error-box {
+    display: none; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.4);
+    color: #fca5a5; font-size: 0.82rem; padding: 9px 12px; border-radius: 6px; margin-bottom: 14px;
+  }
+  .error-box.show { display: block; }
+  button.primary {
+    width: 100%; background: var(--amber); color: #020617; border: none; font-weight: 600;
+    font-size: 0.9rem; padding: 11px; border-radius: 6px; cursor: pointer; margin-top: 4px;
+  }
+  button.primary:hover:not(:disabled) { background: #fcd34d; }
+  button.primary:disabled { opacity: 0.6; cursor: not-allowed; }
+  .switch-mode { text-align: center; margin-top: 16px; font-size: 0.82rem; color: var(--muted); }
+  .switch-mode a { color: var(--amber); text-decoration: none; cursor: pointer; }
+  .switch-mode a:hover { text-decoration: underline; }
+
+  .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 16px 0 20px; }
+  .stat-box { background: #000; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .stat-box .label { font-size: 0.7rem; color: var(--muted); margin-bottom: 3px; }
+  .stat-box .value { font-size: 1.15rem; font-weight: 600; }
+  .roster-list { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .roster-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
+    font-size: 0.85rem; border-bottom: 1px solid var(--border);
+  }
+  .roster-row:last-child { border-bottom: none; }
+  .roster-row.empty { color: var(--muted); font-style: italic; justify-content: center; padding: 20px; }
+  .badge {
+    font-size: 0.68rem; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--border); color: var(--muted);
+  }
+  .badge.active { color: var(--green); border-color: var(--green); }
+  button.logout {
+    width: 100%; background: none; border: 1px solid var(--border); color: var(--muted);
+    font-size: 0.82rem; padding: 9px; border-radius: 6px; cursor: pointer; margin-top: 18px;
+  }
+  button.logout:hover { color: var(--text); border-color: var(--text); }
+  .loading-note { text-align: center; color: var(--muted); font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+const API_BASE = ""; // same origin -- the server serves this file itself
+const TOKEN_KEY = "pbbg_token";
+
+function el(tag, props = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+    else if (k === "html") node.innerHTML = v;
+    else node.setAttribute(k, v);
+  }
+  for (const child of [].concat(children)) if (child) node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+  return node;
+}
+
+async function api(path, options = {}) {
+  const token = localStorage.getItem(TOKEN_KEY);
+  const res = await fetch(API_BASE + path, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+// ---------------- Auth screen (login/signup toggle) ----------------
+function renderAuthScreen(mode = "login") {
+  const root = document.getElementById("root");
+  root.innerHTML = "";
+
+  const isSignup = mode === "signup";
+  const errorBox = el("div", { class: "error-box" });
+  const usernameInput = el("input", { type: "text", id: "username", autocomplete: "username", placeholder: "At least 3 characters" });
+  const passwordInput = el("input", { type: "password", id: "password", autocomplete: isSignup ? "new-password" : "current-password", placeholder: isSignup ? "At least 6 characters" : "" });
+  const toggleBtn = el("button", { type: "button", class: "toggle-pw", onclick: () => {
+    const showing = passwordInput.type === "text";
+    passwordInput.type = showing ? "password" : "text";
+    toggleBtn.textContent = showing ? "show" : "hide";
+  }}, "show");
+  const submitBtn = el("button", { class: "primary" }, isSignup ? "Create Account" : "Log In");
+
+  function setError(msg) {
+    errorBox.textContent = msg;
+    errorBox.classList.toggle("show", !!msg);
+  }
+  function setLoading(loading) {
+    submitBtn.disabled = loading;
+    submitBtn.textContent = loading ? (isSignup ? "Creating account…" : "Logging in…") : (isSignup ? "Create Account" : "Log In");
+  }
+
+  async function submit() {
+    setError("");
+    const username = usernameInput.value.trim();
+    const password = passwordInput.value;
+    if (username.length < 3) return setError("Username must be at least 3 characters.");
+    if (password.length < 6) return setError("Password must be at least 6 characters.");
+
+    setLoading(true);
+    try {
+      const data = await api(isSignup ? "/signup" : "/login", { method: "POST", body: JSON.stringify({ username, password }) });
+      localStorage.setItem(TOKEN_KEY, data.token);
+      renderDashboard(data.user);
+    } catch (e) {
+      setError(e.message);
+      setLoading(false);
+    }
+  }
+
+  submitBtn.addEventListener("click", submit);
+  [usernameInput, passwordInput].forEach((input) => input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); }));
+
+  const card = el("div", { class: "card" }, [
+    el("h1", {}, isSignup ? "Create your account" : "Welcome back"),
+    el("p", { class: "subtitle" }, isSignup ? "Takes about ten seconds." : "Log in to pick up where you left off."),
+    errorBox,
+    el("div", { class: "field" }, [el("label", { for: "username" }, "Username"), usernameInput]),
+    el("div", { class: "field" }, [
+      el("label", { for: "password" }, "Password"),
+      el("div", { class: "input-row" }, [passwordInput, toggleBtn]),
+    ]),
+    submitBtn,
+    el("div", { class: "switch-mode" }, isSignup
+      ? ["Already have an account? ", el("a", { onclick: () => renderAuthScreen("login") }, "Log in")]
+      : ["New here? ", el("a", { onclick: () => renderAuthScreen("signup") }, "Create an account")]),
+  ]);
+  root.appendChild(card);
+  usernameInput.focus();
+}
+
+// ---------------- Dashboard (minimal -- just enough to prove the account is real) ----------------
+function renderDashboard(user) {
+  const root = document.getElementById("root");
+  root.innerHTML = "";
+
+  const rosterBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, "Loading your roster…")]);
+
+  const card = el("div", { class: "card dashboard-card" }, [
+    el("h1", {}, `Welcome, ${user.username}`),
+    el("p", { class: "subtitle" }, `Tier ${user.tier}, Level ${user.level}`),
+    el("div", { class: "stat-grid" }, [
+      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Coin"), el("div", { class: "value" }, String(user.coin))]),
+      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Magic Tokens"), el("div", { class: "value" }, String(user.magic_tokens))]),
+      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Melee Tokens"), el("div", { class: "value" }, String(user.melee_tokens))]),
+      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Ranged Tokens"), el("div", { class: "value" }, String(user.ranged_tokens))]),
+    ]),
+    el("label", {}, "Your roster"),
+    rosterBox,
+    el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, "Log out"),
+  ]);
+  root.appendChild(card);
+
+  // Roster is fetched separately from /me so the dashboard renders immediately with what we
+  // already have (from login/signup) rather than waiting on a second round trip before showing
+  // anything at all.
+  api("/me").then((data) => {
+    rosterBox.innerHTML = "";
+    if (!data.roster.length) {
+      rosterBox.appendChild(el("div", { class: "roster-row empty" }, "No characters yet."));
+      return;
+    }
+    for (const c of data.roster) {
+      rosterBox.appendChild(el("div", { class: "roster-row" }, [
+        el("span", {}, `${c.aff} ${c.cls}`),
+        el("span", { class: `badge ${c.slot_position !== null ? "active" : ""}` }, c.slot_position !== null ? `Active (slot ${c.slot_position})` : "Benched"),
+      ]));
+    }
+  }).catch(() => {
+    rosterBox.innerHTML = "";
+    rosterBox.appendChild(el("div", { class: "roster-row empty" }, "Couldn't load your roster."));
+  });
+}
+
+// ---------------- Boot: restore a session if a valid token is already stored ----------------
+async function boot() {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return renderAuthScreen("login");
+  document.getElementById("root").appendChild(el("p", { class: "loading-note" }, "Restoring your session…"));
+  try {
+    const data = await api("/me");
+    renderDashboard(data.user);
+  } catch (e) {
+    localStorage.removeItem(TOKEN_KEY);
+    renderAuthScreen("login");
+  }
+}
+
+window.__pbbgApp = { renderAuthScreen, renderDashboard, boot, TOKEN_KEY }; // exposed for automated testing
+boot();
+</script>
+</body>
+</html>
