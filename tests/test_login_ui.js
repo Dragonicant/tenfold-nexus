@@ -48,6 +48,8 @@ async function testSignupValidation() {
   const dom = newPage();
   await wait(50);
   const { document } = dom.window;
+  document.querySelector(".switch-mode a").click(); // page defaults to login -- these checks are signup-specific
+  await wait(20);
   type(document.getElementById("username"), "ab"); // too short
   type(document.getElementById("password"), "longenough");
   document.querySelector("button.primary").click();
@@ -59,6 +61,26 @@ async function testSignupValidation() {
   document.querySelector("button.primary").click();
   await wait(30);
   check("Short password is rejected client-side", document.querySelector(".error-box").textContent.includes("6 characters"));
+
+  type(document.getElementById("username"), "realuser1");
+  type(document.getElementById("password"), "longenough");
+  document.querySelector("button.primary").click();
+  await wait(30);
+  check("Signup without confirming age 13+ is rejected client-side", document.querySelector(".error-box").textContent.includes("13 or older"));
+
+  document.getElementById("age-confirm").click();
+  document.querySelector("button.primary").click();
+  await wait(30);
+  check("Signup without agreeing to the Privacy Policy is rejected client-side", document.querySelector(".error-box").textContent.includes("Privacy Policy"));
+  await wait(200); dom.window.close();
+}
+
+async function testLoginModeHasNoConsentCheckboxes() {
+  const dom = newPage();
+  await wait(50);
+  const { document } = dom.window; // defaults to login mode
+  check("Login mode (not signup) has no age-confirm checkbox", !document.getElementById("age-confirm"));
+  check("Login mode (not signup) has no agree-policy checkbox", !document.getElementById("agree-policy"));
   await wait(200); dom.window.close();
 }
 
@@ -71,6 +93,8 @@ async function testRealSignupAndDashboard() {
   const uniqueName = "player_" + Date.now();
   type(document.getElementById("username"), uniqueName);
   type(document.getElementById("password"), "hunter22");
+  document.getElementById("age-confirm").click();
+  document.getElementById("agree-policy").click();
   document.querySelector("button.primary").click();
 
   const reachedDashboard = await waitFor(() => document.querySelector("h1")?.textContent.includes("Welcome, " + uniqueName));
@@ -93,6 +117,8 @@ async function testDuplicateUsernameShowsRealServerError(uniqueName) {
   await wait(20);
   type(document.getElementById("username"), uniqueName); // already taken from the previous test
   type(document.getElementById("password"), "hunter22");
+  document.getElementById("age-confirm").click();
+  document.getElementById("agree-policy").click();
   document.querySelector("button.primary").click();
   const gotError = await waitFor(() => document.querySelector(".error-box")?.textContent.includes("already taken"));
   check("Signing up with a taken username shows the REAL server error, not a generic one", gotError, document.querySelector(".error-box")?.textContent);
@@ -174,6 +200,7 @@ async function testSessionRestoresOnFreshPageLoad(uniqueName) {
 
 async function main() {
   await testSignupValidation();
+  await testLoginModeHasNoConsentCheckboxes();
   const { uniqueName } = await testRealSignupAndDashboard();
   await testDuplicateUsernameShowsRealServerError(uniqueName);
   await testLoginWrongPasswordThenCorrect(uniqueName);

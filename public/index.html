@@ -80,6 +80,11 @@
   .switch-mode { text-align: center; margin-top: 16px; font-size: 0.82rem; color: var(--muted); }
   .switch-mode a { color: var(--amber); text-decoration: none; cursor: pointer; }
   .switch-mode a:hover { text-decoration: underline; }
+  .checkbox-field { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+  .checkbox-field input[type="checkbox"] { margin-top: 2px; flex-shrink: 0; width: 15px; height: 15px; accent-color: var(--amber); cursor: pointer; }
+  .checkbox-field label { margin: 0; font-size: 0.8rem; color: var(--text); line-height: 1.4; cursor: pointer; }
+  .checkbox-field a { color: var(--amber); text-decoration: none; cursor: pointer; }
+  .checkbox-field a:hover { text-decoration: underline; }
 
   .panel { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 16px; margin-bottom: 14px; }
   .panel:last-of-type { margin-bottom: 0; }
@@ -432,6 +437,13 @@ function renderAuthScreen(mode = "login") {
   }}, "show");
   const submitBtn = el("button", { class: "primary" }, isSignup ? "Create Account" : "Log In");
 
+  // Signup-only consent checkboxes -- age confirmation and policy agreement are both required
+  // before an account can be created, not just encouraged; see [[feedback-legal-compliance]].
+  // There's no separate Terms of Service document in this project, only the Privacy Policy, so
+  // the agreement checkbox links to that rather than a page that doesn't exist.
+  const ageCheckbox = el("input", { type: "checkbox", id: "age-confirm" });
+  const agreeCheckbox = el("input", { type: "checkbox", id: "agree-policy" });
+
   function setError(msg) {
     errorBox.textContent = msg;
     errorBox.classList.toggle("show", !!msg);
@@ -447,6 +459,8 @@ function renderAuthScreen(mode = "login") {
     const password = passwordInput.value;
     if (username.length < 3) return setError("Username must be at least 3 characters.");
     if (password.length < 6) return setError("Password must be at least 6 characters.");
+    if (isSignup && !ageCheckbox.checked) return setError("You must confirm you are 13 or older to create an account.");
+    if (isSignup && !agreeCheckbox.checked) return setError("You must agree to the Privacy Policy to create an account.");
 
     setLoading(true);
     try {
@@ -471,6 +485,10 @@ function renderAuthScreen(mode = "login") {
       el("label", { for: "password" }, "Password"),
       el("div", { class: "input-row" }, [passwordInput, toggleBtn]),
     ]),
+    ...(isSignup ? [
+      el("div", { class: "checkbox-field" }, [ageCheckbox, el("label", { for: "age-confirm" }, "I confirm I am 13 years of age or older.")]),
+      el("div", { class: "checkbox-field" }, [agreeCheckbox, el("label", { for: "agree-policy" }, ["I agree to the ", el("a", { onclick: (e) => { e.preventDefault(); e.stopPropagation(); renderPrivacyScreen("signup"); } }, "Privacy Policy"), "."])]),
+    ] : []),
     submitBtn,
     el("div", { class: "switch-mode" }, isSignup
       ? ["Already have an account? ", el("a", { onclick: () => renderAuthScreen("login") }, "Log in")]
