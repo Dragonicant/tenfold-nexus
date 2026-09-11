@@ -1,0 +1,39 @@
+Validating ladder class-diversity under the real 5v5 model (400 trials/cell, real runBattle + generateLadderTeam)...
+
+
+=== Ladder: Magic (disadvantaged farmer class: Melee, efficient: Ranged) ===
+tier | disadvantaged win% | mirror win% | efficient win%
+-----|---------------------|--------------|----------------
+  1  |        29.0%        |     49.0%    |      97.0%
+  2  |        15.3%        |     44.8%    |      99.8%
+  3  |         8.5%        |     47.8%    |     100.0%
+  4  |        20.3%        |     47.3%    |      83.3%
+  5  |        29.5%        |     55.0%    |      72.5%
+
+=== Ladder: Melee (disadvantaged farmer class: Ranged, efficient: Magic) ===
+tier | disadvantaged win% | mirror win% | efficient win%
+-----|---------------------|--------------|----------------
+  1  |         2.3%        |     49.8%    |      65.5%
+  2  |         1.0%        |     50.0%    |      84.8%
+  3  |         0.5%        |     48.8%    |      91.8%
+  4  |        11.5%        |     50.2%    |      81.8%
+  5  |        25.5%        |     50.2%    |      72.3%
+
+=== Ladder: Ranged (disadvantaged farmer class: Magic, efficient: Melee) ===
+tier | disadvantaged win% | mirror win% | efficient win%
+-----|---------------------|--------------|----------------
+  1  |         3.0%        |     48.3%    |      98.3%
+  2  |         0.3%        |     52.0%    |      99.8%
+  3  |         0.5%        |     52.8%    |     100.0%
+  4  |        20.0%        |     46.8%    |      87.0%
+  5  |        24.5%        |     49.0%    |      76.8%
+
+
+=== Summary against the specific claim being tested ===
+Old 3v3 model: disadvantaged-class win rate was ~0% at every tier (a hard wall).
+Design intent: farming with the wrong class should be soft-gated (inefficient, not blocked).
+
+Tiers 1-3 (still pure-class per design, wall EXPECTED here): avg disadvantaged win rate = 6.7%
+Tiers 4-5 (outside-class fill active, wall should be GONE here): avg disadvantaged win rate = 21.9%
+
+Verdict: Tiers 4-5 show a real, non-zero disadvantaged win rate -- soft-gated, not blocked, as intended. Tiers 1-3 remain a hard wall as expected/accepted by design.
