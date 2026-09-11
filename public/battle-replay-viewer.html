@@ -87,10 +87,20 @@
 
   .load-new { text-align: center; margin-top: 14px; }
   .load-new button { background: none; border: none; color: var(--muted); font-size: 0.78rem; text-decoration: underline; cursor: pointer; }
+
+  .back-link {
+    display: inline-flex; align-items: center; gap: 6px; color: var(--muted); text-decoration: none;
+    font-size: 0.82rem; margin-bottom: 14px; transition: color 0.15s;
+  }
+  .back-link:hover { color: var(--amber); }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <a class="back-link" href="index.html">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+    Back to dashboard
+  </a>
   <h1>Battle Replay Viewer</h1>
   <p class="subtitle">Loads a battle record JSON produced by capture_battle.js and plays it back turn by turn.</p>
 
