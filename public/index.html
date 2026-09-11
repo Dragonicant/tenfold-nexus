@@ -145,12 +145,22 @@
   .history-meta { color: var(--muted2); font-size: 0.72rem; margin-top: 2px; }
 
   .char-row {
-    display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
-    font-size: 0.85rem; border-bottom: 1px solid var(--border-soft); cursor: pointer; transition: background-color 0.15s;
+    display: flex; justify-content: space-between; align-items: center; padding: 10px 14px 10px 11px;
+    font-size: 0.85rem; border-bottom: 1px solid var(--border-soft); border-left: 3px solid transparent;
+    cursor: pointer; transition: background-color 0.15s;
   }
-  .char-row:hover { background: rgba(255,255,255,0.02); }
-  .char-row .name { display: flex; align-items: center; gap: 8px; }
-  .aff-dot { width: 9px; height: 9px; border-radius: 999px; flex-shrink: 0; }
+  .char-row .name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .aff-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; box-shadow: 0 0 5px 0 var(--dot-glow, transparent); }
+
+  /* Team composition strip: 5 slots reflecting the current tier, each swatched by its active
+     fighter's affinity -- a real read of roster diversity (the class-triangle/balanced-core
+     mechanic), not decoration. Empty slots are dashed placeholders, not just absent. */
+  .team-strip { display: flex; gap: 6px; margin-bottom: 14px; }
+  .team-swatch {
+    flex: 1; height: 34px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    font-size: 0.62rem; font-weight: 600; letter-spacing: 0.02em; border: 1px solid transparent;
+  }
+  .team-swatch.empty { border: 1px dashed var(--border); color: var(--muted2); }
   .char-row .chevron { color: var(--muted2); font-size: 0.7rem; transition: transform 0.15s; }
   .char-row .chevron.open { transform: rotate(90deg); }
   .char-editor { padding: 4px 14px 16px; border-bottom: 1px solid var(--border-soft); background: rgba(0,0,0,0.15); }
@@ -295,7 +305,25 @@ const AFFINITY_COLOR = {
   Bow: "#4F9E7A", LightCrossbow: "#6E82C9", HeavyCrossbow: "#9A6A3A",
   Wark: "#8B8F98",
 };
+const AFFINITY_SHORT = {
+  Water: "Wtr", Fire: "Fire", Nature: "Nat",
+  Slash: "Slh", Stab: "Stb", Smash: "Smsh",
+  Bow: "Bow", LightCrossbow: "LCb", HeavyCrossbow: "HCb", Wark: "Wark",
+};
 const BOOTS_OPTIONS = ["Fast", "Power", "Tank"];
+// Picks readable text for a colored swatch by relative luminance, rather than assuming white
+// always works -- some affinity colors (Nature green, Bow teal) are light enough that white
+// text loses contrast.
+function textColorFor(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.6 ? "#0b0f1a" : "#f5f5f5";
+}
+function tintBg(hex, alpha) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
 const abilityOptionsCache = new Map();
 async function fetchAbilityOptions(cls, aff) {
   const key = `${cls}/${aff}`;
@@ -333,6 +361,7 @@ function renderDashboard(user) {
   const statRanged = el("div", { class: "value" }, String(user.ranged_tokens));
   const subtitle = el("p", { class: "subtitle" }, `Tier ${user.tier}, Level ${user.level}`);
 
+  const teamStrip = el("div", { class: "team-strip" });
   const rosterBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, "Loading your roster…")]);
   const createError = el("div", { class: "error-box" });
 
@@ -402,6 +431,7 @@ function renderDashboard(user) {
 
     el("div", { class: "panel" }, [
       sectionLabel("users", "Your roster"),
+      teamStrip,
       rosterBox,
       el("div", { class: "create-form" }, [classSelect, affSelect, createBtn]),
       createError,
@@ -422,6 +452,26 @@ function renderDashboard(user) {
     el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, [el("span", { html: icon("logOut", 14) }), "Log out"]),
   ]);
   root.appendChild(card);
+
+  // The active team's affinity composition at a glance -- one swatch per tier slot. This reads
+  // a real mechanical fact (does this team have any coverage diversity, or is it one affinity
+  // deep and exposed to a single hard counter) rather than just decorating the roster.
+  function renderTeamStrip(roster, tier) {
+    teamStrip.innerHTML = "";
+    const bySlot = new Map(roster.filter((c) => c.slot_position !== null).map((c) => [c.slot_position, c]));
+    for (let i = 0; i < tier; i++) {
+      const c = bySlot.get(i);
+      if (!c) {
+        teamStrip.appendChild(el("div", { class: "team-swatch empty" }, `${i + 1}`));
+        continue;
+      }
+      const color = AFFINITY_COLOR[c.aff] || "#8B8F98";
+      teamStrip.appendChild(el("div", {
+        class: "team-swatch", title: `${c.aff} ${c.cls}`,
+        style: `background:${color}; color:${textColorFor(color)};`,
+      }, AFFINITY_SHORT[c.aff] || c.aff));
+    }
+  }
 
   function renderRoster(roster, tier) {
     rosterBox.innerHTML = "";
@@ -452,9 +502,17 @@ function renderDashboard(user) {
         }
       });
 
-      const row = el("div", { class: "char-row", onclick: () => { expandedCharId = isOpen ? null : c.id; renderRoster(roster, tier); } }, [
+      const affColor = AFFINITY_COLOR[c.aff] || "#8B8F98";
+      const restTint = tintBg(affColor, isOpen ? 0.1 : 0.05);
+      const row = el("div", {
+        class: "char-row",
+        style: `border-left-color:${affColor}; background:${restTint}; --dot-glow:${affColor};`,
+        onclick: () => { expandedCharId = isOpen ? null : c.id; renderRoster(roster, tier); },
+        onmouseenter: (e) => { e.currentTarget.style.background = tintBg(affColor, isOpen ? 0.16 : 0.11); },
+        onmouseleave: (e) => { e.currentTarget.style.background = restTint; },
+      }, [
         el("span", { class: "name" }, [
-          el("span", { class: "aff-dot", style: `background:${AFFINITY_COLOR[c.aff] || "#8B8F98"}` }),
+          el("span", { class: "aff-dot", style: `background:${affColor}` }),
           `${c.aff} ${c.cls}`,
         ]),
         el("div", { class: "actions" }, [
@@ -560,6 +618,7 @@ function renderDashboard(user) {
     subtitle.textContent = `Tier ${me.user.tier}, Level ${me.user.level}`;
     campaignBtn.disabled = me.user.level === 10;
     campaignBtn.title = me.user.level === 10 ? "Tier boss not implemented yet" : "";
+    renderTeamStrip(me.roster, me.user.tier);
     renderRoster(me.roster, me.user.tier);
     renderHistory(historyData.battles);
   }
