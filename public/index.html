@@ -270,7 +270,8 @@
   .nav-btn:hover { border-color: var(--amber); }
   .nav-btn.active { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); font-weight: 600; }
   .nav-btn + .nav-btn { margin-top: 8px; }
-  .nav-btn.icon-only { width: auto; padding: 8px 10px; }
+  .sidebar-panel-column { display: flex; flex-direction: column; }
+  .settings-nav-btn { margin-top: auto; flex-shrink: 0; }
 
   .guide-section { margin-bottom: 18px; }
   .guide-section:last-child { margin-bottom: 0; }
@@ -986,7 +987,7 @@ function renderDashboard(user) {
   const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("coins", 15) }), "Market"]);
   const leaderboardNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("leaderboard", 15) }), "Leaderboard"]);
   const guideNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("guide", 15) }), "Game Guide"]);
-  const settingsNavBtn = el("button", { class: "nav-btn icon-only", title: "Settings" }, [el("span", { html: icon("settings", 16) })]);
+  const settingsNavBtn = el("button", { class: "nav-btn settings-nav-btn" }, [el("span", { html: icon("settings", 15) }), "Settings"]);
 
   const CENTER_VIEWS = { activity: activityView, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, settings: settingsPanel };
   const NAV_BUTTONS = { market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, settings: settingsNavBtn };
@@ -1006,15 +1007,21 @@ function renderDashboard(user) {
 
   // ---- Layout ----
   const leftSidebar = el("div", { class: "sidebar left" }, [
-    el("div", { class: "sidebar-panel" }, [
-      sectionLabel("swords", "Battle"),
-      subtitle,
-      el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
-      battleError,
-      sectionLabel("coins", "Browse"),
-      marketNavBtn,
-      leaderboardNavBtn,
-      guideNavBtn,
+    el("div", { class: "sidebar-panel sidebar-panel-column" }, [
+      el("div", {}, [
+        sectionLabel("swords", "Battle"),
+        subtitle,
+        el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
+        battleError,
+        sectionLabel("coins", "Browse"),
+        marketNavBtn,
+        leaderboardNavBtn,
+        guideNavBtn,
+      ]),
+      // Pinned to the bottom of the sidebar regardless of how much sits above it -- Settings
+      // belongs at the end of the left nav, not floated in the header where it reads as a
+      // light/dark mode toggle instead.
+      settingsNavBtn,
     ]),
   ]);
   const leftControls = sidebarToggle("left", leftSidebar);
@@ -1046,7 +1053,6 @@ function renderDashboard(user) {
         el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Ranged"), statRanged]),
       ]),
       el("div", { class: "header-actions" }, [
-        settingsNavBtn,
         el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, [el("span", { html: icon("logOut", 14) }), "Log out"]),
       ]),
     ]),
