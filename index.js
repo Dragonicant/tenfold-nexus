@@ -3,6 +3,7 @@ const { run, get, all } = require("./db.js");
 const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth.js");
 const { runBattle } = require("./game/battleEngine.js");
 const { generateCampaignTeam, generateLadderTeam } = require("./game/rosterGenerator.js");
+const { AI_PRESETS } = require("./game/ai_presets.js");
 
 const app = express();
 app.use(express.json());
@@ -10,6 +11,16 @@ app.use(express.static(require("path").join(__dirname, "public")));
 
 const VALID_CLASSES = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
 const VALID_BOOTS = ["Fast", "Power", "Tank"];
+
+// ---- Static game data ----
+// The 12 evolutionarily-extracted AI presets (4 archetypes x Easy/Medium/Hard), see
+// tools/extract_ai_presets.js. Not wired into any opponent-generation endpoint yet -- campaign
+// and ladder attempts still use generateCampaignTeam/generateLadderTeam's procedural generation.
+// This just makes the presets fetchable so a client (e.g. a "Quick Match vs preset" mode, which
+// battle-prototype.jsx's own setup screen already has client-side) has something to call.
+app.get("/ai-presets", (req, res) => {
+  res.json({ presets: AI_PRESETS });
+});
 
 // ---- Accounts ----
 app.post("/signup", async (req, res) => {
