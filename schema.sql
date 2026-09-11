@@ -87,14 +87,19 @@ CREATE TABLE IF NOT EXISTS market_orders (
 -- sometimes gets a partial coin refund (they escrowed at their own limit price, which can be
 -- worse than the price they actually paid) but a seller never does (they escrow tokens, a fixed
 -- quantity that isn't price-dependent).
+-- buy_order_id/sell_order_id/buyer_id/seller_id are all nullable, not NOT NULL, specifically so
+-- account deletion (see index.js's /account/delete) can anonymize a deleted user's side of a
+-- trade -- NULL out the reference -- instead of being blocked by a foreign key violation or
+-- having to delete the whole row and destroy the OTHER (non-deleted) party's legitimate trade
+-- history along with it. price/quantity/token_type/created_at survive as an anonymous fact.
 CREATE TABLE IF NOT EXISTS market_trades (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   token_type TEXT NOT NULL,
   price INTEGER NOT NULL,
   quantity INTEGER NOT NULL,
-  buy_order_id INTEGER NOT NULL REFERENCES market_orders(id),
-  sell_order_id INTEGER NOT NULL REFERENCES market_orders(id),
-  buyer_id INTEGER NOT NULL REFERENCES users(id),
-  seller_id INTEGER NOT NULL REFERENCES users(id),
+  buy_order_id INTEGER REFERENCES market_orders(id),
+  sell_order_id INTEGER REFERENCES market_orders(id),
+  buyer_id INTEGER REFERENCES users(id),
+  seller_id INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

@@ -62,6 +62,13 @@
     color: #fca5a5; font-size: 0.82rem; padding: 9px 12px; border-radius: 6px; margin-bottom: 14px;
   }
   .error-box.show { display: block; }
+  .danger-label { color: #fca5a5; }
+  button.btn-danger { border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+  button.btn-danger:hover:not(:disabled) { border-color: var(--red); background: rgba(239,68,68,0.12); color: #fca5a5; }
+  button.primary.btn-danger { background: var(--red); color: #fff; }
+  button.primary.btn-danger:hover:not(:disabled) { background: #dc2626; }
+  .danger-confirm { border: 1px solid rgba(239,68,68,0.35); border-radius: 8px; padding: 14px; margin-top: 4px; background: rgba(239,68,68,0.05); }
+  .danger-confirm p { margin: 0 0 12px; font-size: 0.82rem; color: var(--muted); line-height: 1.5; }
   button { font-family: inherit; }
   button.primary {
     width: 100%; background: var(--amber); color: #020617; border: none; font-weight: 600;
@@ -968,6 +975,50 @@ function renderDashboard(user) {
       changePwBtn.disabled = false;
     }
   });
+  // ---- Danger zone: permanent account deletion (a real right-to-erasure control, not just a
+  // deactivate/hide toggle -- see /account/delete in index.js for what actually gets erased vs.
+  // anonymized). Two-step: reveal a confirm form requiring the real password before the
+  // destructive action itself is reachable, matching how the password-change flow already
+  // requires re-authentication for a sensitive account change. ----
+  const deleteConfirmPwInput = el("input", { type: "password", placeholder: "Enter your password to confirm", autocomplete: "current-password" });
+  const deleteError = el("div", { class: "error-box" });
+  const deleteConfirmBtn = el("button", { class: "primary btn-danger" }, "Permanently Delete My Account");
+  deleteConfirmBtn.style.width = "auto";
+  const deleteCancelBtn = el("button", { class: "secondary" }, "Cancel");
+  const deleteConfirmForm = el("div", { class: "danger-confirm" }, [
+    el("p", {}, "This permanently deletes your account, characters, battle history, and chat messages. Trades you've made stay on record for the other trader, with your identity removed from them. This can't be undone."),
+    el("div", { class: "field" }, [deleteConfirmPwInput]),
+    deleteError,
+    el("div", { class: "btn-row" }, [deleteConfirmBtn, deleteCancelBtn]),
+  ]);
+  deleteConfirmForm.style.display = "none";
+  const deleteStartBtn = el("button", { class: "secondary btn-danger" }, "Delete Account");
+  deleteStartBtn.addEventListener("click", () => { deleteStartBtn.style.display = "none"; deleteConfirmForm.style.display = "block"; });
+  deleteCancelBtn.addEventListener("click", () => {
+    deleteConfirmForm.style.display = "none";
+    deleteStartBtn.style.display = "";
+    deleteConfirmPwInput.value = "";
+    deleteError.classList.remove("show");
+  });
+  deleteConfirmBtn.addEventListener("click", async () => {
+    deleteError.classList.remove("show");
+    if (!deleteConfirmPwInput.value) {
+      deleteError.textContent = "Enter your password to confirm.";
+      deleteError.classList.add("show");
+      return;
+    }
+    deleteConfirmBtn.disabled = true;
+    try {
+      await api("/account/delete", { method: "POST", body: JSON.stringify({ password: deleteConfirmPwInput.value }) });
+      localStorage.removeItem(TOKEN_KEY);
+      renderAuthScreen("login");
+    } catch (e) {
+      deleteError.textContent = e.message;
+      deleteError.classList.add("show");
+      deleteConfirmBtn.disabled = false;
+    }
+  });
+
   const settingsPanel = el("div", { class: "panel" }, [
     sectionLabel("settings", "Settings"),
     el("div", { class: "roster-list" }, [el("div", { class: "history-row" }, [el("span", {}, "Username"), el("span", {}, user.username)])]),
@@ -978,6 +1029,9 @@ function renderDashboard(user) {
     settingsSuccess,
     settingsError,
     changePwBtn,
+    el("label", { class: "section-label danger-label", style: "margin-top:26px" }, "Danger zone"),
+    deleteStartBtn,
+    deleteConfirmForm,
   ]);
   settingsPanel.style.display = "none";
 

@@ -432,6 +432,40 @@ app.post("/account/password", requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Right-to-erasure: fully deletes a user's own account and every row that's exclusively theirs.
+// Requires the real password (not just a valid session token) since this is maximally
+// destructive and irreversible -- a stolen/leaked token alone shouldn't be enough.
+//
+// market_trades is deliberately ANONYMIZED, not deleted. Unlike characters/battles/
+// chat_messages/market_orders (all exclusively this user's own data), a trade row can also
+// belong to a DIFFERENT real user (the counterparty) -- deleting it would erase their legitimate
+// trade history as a side effect of this user's own deletion request, which isn't what "erase my
+// data" should mean. node:sqlite enforces foreign keys, so this isn't optional bookkeeping: the
+// user_id/order_id references have to be explicitly nulled out BEFORE the underlying rows are
+// deleted, or the DELETEs below fail outright with a foreign key violation. What's left behind is
+// an anonymous transactional fact (this token_type/price/quantity traded at this time) with no
+// path back to who was on either side of it.
+app.post("/account/delete", requireAuth, async (req, res) => {
+  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+  if (!(await verifyPassword(req.body && req.body.password || "", user.password_hash, user.password_salt))) {
+    return res.status(401).json({ error: "Password is incorrect" });
+  }
+
+  transaction(() => {
+    run("DELETE FROM characters WHERE user_id = ?", [req.userId]);
+    run("DELETE FROM battles WHERE user_id = ?", [req.userId]);
+    run("DELETE FROM chat_messages WHERE user_id = ?", [req.userId]);
+    run("UPDATE market_trades SET buyer_id = NULL WHERE buyer_id = ?", [req.userId]);
+    run("UPDATE market_trades SET seller_id = NULL WHERE seller_id = ?", [req.userId]);
+    run("UPDATE market_trades SET buy_order_id = NULL WHERE buy_order_id IN (SELECT id FROM market_orders WHERE user_id = ?)", [req.userId]);
+    run("UPDATE market_trades SET sell_order_id = NULL WHERE sell_order_id IN (SELECT id FROM market_orders WHERE user_id = ?)", [req.userId]);
+    run("DELETE FROM market_orders WHERE user_id = ?", [req.userId]);
+    run("DELETE FROM users WHERE id = ?", [req.userId]);
+  });
+
+  res.json({ ok: true });
+});
+
 const PORT = process.env.PORT || 3001;
 if (require.main === module) {
   app.listen(PORT, () => console.log(`Server listening on :${PORT}`));
