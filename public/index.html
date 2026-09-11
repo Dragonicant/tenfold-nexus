@@ -459,14 +459,23 @@ async function fetchAbilityOptions(cls, aff) {
 function replayLink(battleId) {
   return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}`, target: "_blank" }, "Watch replay →");
 }
-function resultBanner(winner, extraText) {
+// score is "yourAlive-theirAlive" (e.g. "0-3") -- how many characters each side had left standing
+// when the battle ended, not just who won. Derived from the record's own last-turn bench state,
+// no server change needed since battleEngine.js already snapshots alive/dead per bench slot.
+function resultBanner(winner, score, extraText) {
   const cls = winner === "L" ? "win" : winner === "R" ? "loss" : "draw";
   const label = winner === "L" ? "Victory" : winner === "R" ? "Defeat" : "Draw";
   const glyph = winner === "L" ? "check" : winner === "R" ? "x" : "minus";
   return el("div", { class: `result-banner ${cls}` }, [
     el("span", { html: icon(glyph, 15) }),
-    `${label}${extraText ? " — " + extraText : ""}`,
+    `${label}${score ? ", " + score : ""}${extraText ? " — " + extraText : ""}`,
   ]);
+}
+function survivorScore(record) {
+  if (!record || !record.turns || !record.turns.length) return "";
+  const last = record.turns[record.turns.length - 1];
+  const aliveCount = (side) => side.bench.filter((b) => b.alive).length;
+  return `${aliveCount(last.left)}-${aliveCount(last.right)}`;
 }
 function sectionLabel(iconName, text) {
   return el("label", { class: "section-label" }, [el("span", { html: icon(iconName, 13) }), text]);
@@ -547,7 +556,7 @@ function renderDashboard(user) {
     try {
       const data = await api(path, { method: "POST" });
       const extra = data.coinAwarded ? `+${data.coinAwarded} coin` : data.tokensAwarded ? `+${data.tokensAwarded} tokens` : (data.coin !== undefined ? `${data.coin} coin` : "");
-      battleResult.appendChild(resultBanner(data.winner, extra));
+      battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
       battleResult.appendChild(replayLink(data.battleId));
       await refreshAll();
     } catch (e) {
