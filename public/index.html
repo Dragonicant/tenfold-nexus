@@ -376,6 +376,43 @@ async function api(path, options = {}) {
 }
 
 // ---------------- Auth screen (login/signup toggle) ----------------
+// ---------------- Privacy policy: shown both pre-login (from the auth screen, since GDPR Art.
+// 13 requires disclosure at or before collection -- not just after someone's already signed up)
+// and from Settings. One shared content array + render function so there's a single source of
+// truth, not two copies that can drift apart.
+//
+// PRIVACY_CONTACT_EMAIL is a real gap, not a stylistic placeholder -- replace it with a real,
+// monitored address before this is ever shown to a real user. The operator name below
+// (Thessaloniki Games) and the 13+ minimum age were both explicit decisions, not guesses.
+const PRIVACY_CONTACT_EMAIL = "[YOUR-CONTACT-EMAIL]";
+const PRIVACY_OPERATOR = "Thessaloniki Games";
+const PRIVACY_SECTIONS = [
+  { title: "Who we are", body: `This Privacy Policy explains what data ${PRIVACY_OPERATOR} ("we", "us") collects when you play the Game, why, and the rights you have over it. For any privacy request, contact ${PRIVACY_CONTACT_EMAIL}.` },
+  { title: "What we collect", body: "Your username and a password — we only ever store a salted hash of it, never the password itself. Your coin and token balances, tier and level progress, and the characters you build (class, affinity, boots, and ability choices). The full turn-by-turn result of every battle you fight. Anything you post in the shared chat room, stored with your username and a timestamp — chat is visible to every other player, so treat it that way. The buy and sell orders you place and the trades you complete on the token market. A signed login token is kept in your own browser's storage to keep you logged in; we don't use tracking cookies and we don't log your IP address." },
+  { title: "Why we collect it", body: "Every piece of data above exists to run the game itself — your account, your team, your progress, the market, the chat room. None of it is used for advertising, and none of it is sold or given to anyone else." },
+  { title: "Who we share it with", body: "Nobody. We don't share, sell, or disclose your data to third parties. If that ever changes, this policy changes first, before we do it." },
+  { title: "How long we keep it", body: "For as long as your account exists. We don't currently delete inactive accounts automatically — your data stays until you ask us to remove it." },
+  { title: "Your rights", body: "You can change your password at any time from Settings. You can permanently delete your account, also from Settings — doing so erases your characters, battle history, and chat messages outright. Trades you've completed stay on record (the other trader's own history shouldn't disappear because you deleted your account), but your identity is removed from them first, so nothing left behind can be traced back to you." },
+  { title: "Who this is for", body: `The Game is not intended for players under 13. If we learn an account belongs to someone younger, we'll remove it.` },
+  { title: "Changes to this policy", body: "If this policy changes in a way that matters, we'll make that clear the next time you log in, not just quietly edit this page." },
+];
+function privacySections() {
+  return PRIVACY_SECTIONS.map((s) => el("div", { class: "guide-section" }, [el("h4", {}, s.title), el("p", {}, s.body)]));
+}
+// Full-screen pre-login view (GDPR Art. 13: disclosure has to be reachable before/at signup, not
+// only after someone already has an account) -- returnMode sends the back link to whichever of
+// login/signup the visitor came from, instead of always dropping them on login.
+function renderPrivacyScreen(returnMode) {
+  const root = document.getElementById("root");
+  root.innerHTML = "";
+  const card = el("div", { class: "card" }, [
+    el("a", { class: "switch-mode", onclick: () => renderAuthScreen(returnMode) }, "← Back"),
+    el("h1", { style: "margin-top:14px" }, [el("span", { html: icon("guide", 18) }), "Privacy Policy"]),
+    ...privacySections(),
+  ]);
+  root.appendChild(card);
+}
+
 function renderAuthScreen(mode = "login") {
   document.body.classList.remove("app-mode");
   if (window.__pbbgChatPoll) { clearInterval(window.__pbbgChatPoll); window.__pbbgChatPoll = null; }
@@ -438,6 +475,7 @@ function renderAuthScreen(mode = "login") {
     el("div", { class: "switch-mode" }, isSignup
       ? ["Already have an account? ", el("a", { onclick: () => renderAuthScreen("login") }, "Log in")]
       : ["New here? ", el("a", { onclick: () => renderAuthScreen("signup") }, "Create an account")]),
+    el("div", { class: "switch-mode" }, [el("a", { onclick: () => renderPrivacyScreen(mode) }, "Privacy Policy")]),
   ]);
   root.appendChild(card);
   usernameInput.focus();
@@ -1029,6 +1067,8 @@ function renderDashboard(user) {
     settingsSuccess,
     settingsError,
     changePwBtn,
+    sectionLabel("guide", "Privacy Policy"),
+    ...privacySections(),
     el("label", { class: "section-label danger-label", style: "margin-top:26px" }, "Danger zone"),
     deleteStartBtn,
     deleteConfirmForm,
