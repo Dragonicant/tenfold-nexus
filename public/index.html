@@ -143,6 +143,31 @@
   .history-row:hover { background: rgba(255,255,255,0.02); }
   .history-row:last-child { border-bottom: none; }
   .history-meta { color: var(--muted2); font-size: 0.72rem; margin-top: 2px; }
+
+  .char-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
+    font-size: 0.85rem; border-bottom: 1px solid var(--border-soft); cursor: pointer; transition: background-color 0.15s;
+  }
+  .char-row:hover { background: rgba(255,255,255,0.02); }
+  .char-row .name { display: flex; align-items: center; gap: 8px; }
+  .aff-dot { width: 9px; height: 9px; border-radius: 999px; flex-shrink: 0; }
+  .char-row .chevron { color: var(--muted2); font-size: 0.7rem; transition: transform 0.15s; }
+  .char-row .chevron.open { transform: rotate(90deg); }
+  .char-editor { padding: 4px 14px 16px; border-bottom: 1px solid var(--border-soft); background: rgba(0,0,0,0.15); }
+  .char-editor:last-child { border-bottom: none; }
+  .slot-block { margin-top: 12px; }
+  .slot-block:first-child { margin-top: 14px; }
+  .slot-label { font-size: 0.68rem; color: var(--muted2); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
+  .slot-options { display: flex; flex-wrap: wrap; gap: 6px; }
+  button.slot-btn {
+    background: #000; border: 1px solid var(--border); color: var(--text); text-align: left;
+    font-size: 0.76rem; padding: 6px 10px; border-radius: 6px; cursor: pointer; transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+  }
+  button.slot-btn:hover:not(:disabled) { border-color: var(--amber); }
+  button.slot-btn.selected { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); font-weight: 600; }
+  .auto-slot { font-size: 0.76rem; color: var(--muted); background: #000; border: 1px solid var(--border-soft); border-radius: 6px; padding: 6px 10px; display: inline-block; }
+  .auto-slot .tag { color: var(--muted2); font-size: 0.68rem; margin-left: 4px; }
+  .editor-loading { font-size: 0.78rem; color: var(--muted); padding: 8px 0; }
 </style>
 </head>
 <body>
@@ -262,6 +287,23 @@ function renderAuthScreen(mode = "login") {
 // ---------------- Dashboard: real roster management + battle attempts + history/replay ----------------
 const CLASS_AFFINITIES = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
 const LADDER_CLASSES = ["Magic", "Melee", "Ranged"];
+// Same affinity palette battle-prototype.jsx and battle-replay-viewer.html already use, so a
+// fighter's color identity is consistent everywhere it shows up.
+const AFFINITY_COLOR = {
+  Water: "#4CADE0", Fire: "#E8623A", Nature: "#6FAE4F",
+  Slash: "#D9B23C", Stab: "#C97B3D", Smash: "#C13B3B",
+  Bow: "#4F9E7A", LightCrossbow: "#6E82C9", HeavyCrossbow: "#9A6A3A",
+  Wark: "#8B8F98",
+};
+const BOOTS_OPTIONS = ["Fast", "Power", "Tank"];
+const abilityOptionsCache = new Map();
+async function fetchAbilityOptions(cls, aff) {
+  const key = `${cls}/${aff}`;
+  if (!abilityOptionsCache.has(key)) {
+    abilityOptionsCache.set(key, api(`/ability-options/${cls}/${aff}`).then((d) => d.options).catch((e) => { abilityOptionsCache.delete(key); throw e; }));
+  }
+  return abilityOptionsCache.get(key);
+}
 
 function replayLink(battleId) {
   return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}`, target: "_blank" }, "Watch replay →");
@@ -283,6 +325,7 @@ function renderDashboard(user) {
   const root = document.getElementById("root");
   root.innerHTML = "";
   let state = { user, roster: [] };
+  let expandedCharId = null;
 
   const statCoin = el("div", { class: "value" }, String(user.coin));
   const statMagic = el("div", { class: "value" }, String(user.magic_tokens));
@@ -293,9 +336,11 @@ function renderDashboard(user) {
   const rosterBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, "Loading your roster…")]);
   const createError = el("div", { class: "error-box" });
 
+  // Placeholder creation flow -- just class + affinity. Boots and the ability slots are all
+  // editable any time afterward in the team editor below, so there's no need to front-load them
+  // here.
   const classSelect = el("select", {}, Object.keys(CLASS_AFFINITIES).map((c) => el("option", { value: c }, c)));
   const affSelect = el("select", {});
-  const bootsSelect = el("select", {}, ["Power", "Fast", "Tank"].map((b) => el("option", { value: b }, b)));
   function refreshAffOptions() {
     affSelect.innerHTML = "";
     for (const a of CLASS_AFFINITIES[classSelect.value]) affSelect.appendChild(el("option", { value: a }, a));
@@ -307,7 +352,7 @@ function renderDashboard(user) {
     createError.classList.remove("show");
     createBtn.disabled = true;
     try {
-      await api("/characters", { method: "POST", body: JSON.stringify({ cls: classSelect.value, aff: affSelect.value, boots: bootsSelect.value }) });
+      await api("/characters", { method: "POST", body: JSON.stringify({ cls: classSelect.value, aff: affSelect.value }) });
       await refreshAll();
     } catch (e) {
       createError.textContent = e.message;
@@ -358,7 +403,7 @@ function renderDashboard(user) {
     el("div", { class: "panel" }, [
       sectionLabel("users", "Your roster"),
       rosterBox,
-      el("div", { class: "create-form" }, [classSelect, affSelect, bootsSelect, createBtn]),
+      el("div", { class: "create-form" }, [classSelect, affSelect, createBtn]),
       createError,
     ]),
 
@@ -390,26 +435,100 @@ function renderDashboard(user) {
 
     for (const c of roster) {
       const isActive = c.slot_position !== null;
+      const isOpen = expandedCharId === c.id;
+
       const toggleBtn = el("button", { class: "secondary" }, isActive ? "Bench" : "Activate");
       if (!isActive && nextFreeSlot === null) toggleBtn.disabled = true;
-      toggleBtn.addEventListener("click", async () => {
+      toggleBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
         toggleBtn.disabled = true;
         try {
           await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: isActive ? null : nextFreeSlot }) });
           await refreshAll();
-        } catch (e) {
-          createError.textContent = e.message;
+        } catch (err) {
+          createError.textContent = err.message;
           createError.classList.add("show");
           toggleBtn.disabled = false;
         }
       });
-      rosterBox.appendChild(el("div", { class: "roster-row" }, [
-        el("span", {}, `${c.aff} ${c.cls}`),
+
+      const row = el("div", { class: "char-row", onclick: () => { expandedCharId = isOpen ? null : c.id; renderRoster(roster, tier); } }, [
+        el("span", { class: "name" }, [
+          el("span", { class: "aff-dot", style: `background:${AFFINITY_COLOR[c.aff] || "#8B8F98"}` }),
+          `${c.aff} ${c.cls}`,
+        ]),
         el("div", { class: "actions" }, [
           el("span", { class: `badge ${isActive ? "active" : ""}` }, isActive ? `Active (slot ${c.slot_position})` : "Benched"),
           toggleBtn,
+          el("span", { class: `chevron ${isOpen ? "open" : ""}`, html: "&#9656;" }),
+        ]),
+      ]);
+      rosterBox.appendChild(row);
+      if (isOpen) rosterBox.appendChild(buildCharEditor(c));
+    }
+  }
+
+  // The team editor for one character: boots + Slot 3/4/Special, all editable any time, each
+  // saved the instant it's clicked (no separate save step) via POST /characters/:id/loadout.
+  // Slot 1/2 are shown for context but aren't choices -- they're automatic (own basic, fixed
+  // signature), same as the real battle engine treats them.
+  function buildCharEditor(c) {
+    const container = el("div", { class: "char-editor" }, [el("div", { class: "editor-loading" }, "Loading ability options…")]);
+
+    const bootsRow = el("div", { class: "slot-block" }, [
+      el("div", { class: "slot-label" }, "Boots"),
+      el("div", { class: "slot-options" }, BOOTS_OPTIONS.map((b) => {
+        const btn = el("button", { class: `slot-btn ${c.boots === b ? "selected" : ""}` }, b);
+        btn.addEventListener("click", () => saveLoadout(c, { boots: b }, btn));
+        return btn;
+      })),
+    ]);
+
+    fetchAbilityOptions(c.cls, c.aff).then((opts) => {
+      container.innerHTML = "";
+      container.appendChild(bootsRow);
+
+      container.appendChild(el("div", { class: "slot-block" }, [
+        el("div", { class: "slot-label" }, "Slot 1 & 2 — automatic"),
+        el("div", { class: "slot-options" }, [
+          el("span", { class: "auto-slot" }, [opts.slot1.name, el("span", { class: "tag" }, "own basic")]),
+          opts.slot2 ? el("span", { class: "auto-slot" }, [opts.slot2.name, el("span", { class: "tag" }, "signature")]) : null,
         ]),
       ]));
+
+      container.appendChild(slotBlock("Slot 3", opts.slot3choices, c.slot3, (id, btn) => saveLoadout(c, { slot3: id }, btn)));
+      container.appendChild(slotBlock("Slot 4", opts.slot4choices, c.slot4, (id, btn) => saveLoadout(c, { slot4: id }, btn)));
+      container.appendChild(slotBlock("Special", opts.specialChoices, c.special, (id, btn) => saveLoadout(c, { special: id }, btn)));
+    }).catch((e) => {
+      container.innerHTML = "";
+      container.appendChild(el("div", { class: "editor-loading" }, `Couldn't load ability options: ${e.message}`));
+    });
+
+    return container;
+  }
+
+  function slotBlock(label, choices, selectedId, onPick) {
+    return el("div", { class: "slot-block" }, [
+      el("div", { class: "slot-label" }, label),
+      el("div", { class: "slot-options" }, choices.map((a) => {
+        const btn = el("button", { class: `slot-btn ${selectedId === a.id ? "selected" : ""}`, title: a.note || "" }, `${a.name} (${a.manaCost ?? 0} mana)`);
+        btn.addEventListener("click", () => onPick(a.id, btn));
+        return btn;
+      })),
+    ]);
+  }
+
+  async function saveLoadout(character, patch, btn) {
+    const allBtns = btn.parentElement.querySelectorAll("button");
+    allBtns.forEach((b) => (b.disabled = true));
+    try {
+      await api(`/characters/${character.id}/loadout`, { method: "POST", body: JSON.stringify(patch) });
+      await refreshAll();
+    } catch (e) {
+      createError.textContent = e.message;
+      createError.classList.add("show");
+    } finally {
+      allBtns.forEach((b) => (b.disabled = false));
     }
   }
 

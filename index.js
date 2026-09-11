@@ -4,6 +4,7 @@ const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth
 const { runBattle } = require("./game/battleEngine.js");
 const { generateCampaignTeam, generateLadderTeam } = require("./game/rosterGenerator.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
+const { abilityOptions } = require("./game/harness.js");
 
 const app = express();
 app.use(express.json());
@@ -33,6 +34,16 @@ function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, resu
 // battle-prototype.jsx's own setup screen already has client-side) has something to call.
 app.get("/ai-presets", (req, res) => {
   res.json({ presets: AI_PRESETS });
+});
+
+// The real, authoritative Slot 3/4/Special choices for a class+affinity combo (harness.js's
+// abilityOptions -- same data the engine itself resolves actions against), so the team editor
+// can render genuine options with real names/notes/mana costs instead of a hand-duplicated copy
+// that could drift out of sync.
+app.get("/ability-options/:cls/:aff", (req, res) => {
+  const { cls, aff } = req.params;
+  if (!VALID_CLASSES[cls] || !VALID_CLASSES[cls].includes(aff)) return res.status(400).json({ error: `Invalid class/affinity combination: ${cls}/${aff}` });
+  res.json({ options: abilityOptions({ cls, aff }) });
 });
 
 // ---- Accounts ----
@@ -93,6 +104,41 @@ app.post("/characters", requireAuth, (req, res) => {
 
 app.get("/characters", requireAuth, (req, res) => {
   res.json({ characters: all("SELECT * FROM characters WHERE user_id = ?", [req.userId]) });
+});
+
+// Boots/Slot3/Slot4/Special can be changed at any time, not just at creation -- per design,
+// nothing about them is locked in once picked. Class/affinity are the fighter's fixed identity
+// and aren't editable here. Each field is independently optional in the request (only the ones
+// present get validated/changed) so the team editor can save a single field at a time.
+app.post("/characters/:id/loadout", requireAuth, (req, res) => {
+  const character = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
+  if (!character) return res.status(404).json({ error: "Character not found" });
+
+  const { boots, slot3, slot4, special } = req.body || {};
+  const opts = abilityOptions({ cls: character.cls, aff: character.aff });
+  const updates = {};
+
+  if (boots !== undefined) {
+    if (!VALID_BOOTS.includes(boots)) return res.status(400).json({ error: "Invalid boots" });
+    updates.boots = boots;
+  }
+  if (slot3 !== undefined) {
+    if (slot3 !== null && !opts.slot3choices.some((a) => a.id === slot3)) return res.status(400).json({ error: `Invalid Slot 3 choice for ${character.aff} ${character.cls}: ${slot3}` });
+    updates.slot3 = slot3;
+  }
+  if (slot4 !== undefined) {
+    if (slot4 !== null && !opts.slot4choices.some((a) => a.id === slot4)) return res.status(400).json({ error: `Invalid Slot 4 choice: ${slot4}` });
+    updates.slot4 = slot4;
+  }
+  if (special !== undefined) {
+    if (special !== null && !opts.specialChoices.some((a) => a.id === special)) return res.status(400).json({ error: `Invalid Special choice: ${special}` });
+    updates.special = special;
+  }
+
+  const fields = Object.keys(updates);
+  if (!fields.length) return res.status(400).json({ error: "No loadout fields given (boots/slot3/slot4/special)" });
+  run(`UPDATE characters SET ${fields.map((f) => `${f} = ?`).join(", ")} WHERE id = ?`, [...fields.map((f) => updates[f]), req.params.id]);
+  res.json({ character: get("SELECT * FROM characters WHERE id = ?", [req.params.id]) });
 });
 
 app.post("/characters/:id/activate", requireAuth, (req, res) => {
