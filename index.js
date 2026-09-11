@@ -263,6 +263,27 @@ app.get("/battles/:id", requireAuth, (req, res) => {
   res.json({ battle: { ...battle, record: JSON.parse(battle.turn_log_json) } });
 });
 
+// ---- Chat: one global room, polled rather than pushed (no websocket infra here yet). ----
+const CHAT_BODY_MAX_LENGTH = 500;
+app.get("/chat/messages", requireAuth, (req, res) => {
+  const sinceId = parseInt(req.query.sinceId, 10) || 0;
+  const messages = sinceId
+    ? all("SELECT id, user_id, username, body, created_at FROM chat_messages WHERE id > ? ORDER BY id ASC LIMIT 200", [sinceId])
+    : all("SELECT id, user_id, username, body, created_at FROM chat_messages ORDER BY id DESC LIMIT 50").reverse();
+  res.json({ messages });
+});
+
+app.post("/chat/messages", requireAuth, (req, res) => {
+  const body = (req.body && req.body.body || "").trim();
+  if (!body) return res.status(400).json({ error: "Message can't be empty" });
+  if (body.length > CHAT_BODY_MAX_LENGTH) return res.status(400).json({ error: `Message must be ${CHAT_BODY_MAX_LENGTH} characters or fewer` });
+
+  const user = get("SELECT username FROM users WHERE id = ?", [req.userId]);
+  const saved = run("INSERT INTO chat_messages (user_id, username, body) VALUES (?, ?, ?)", [req.userId, user.username, body]);
+  const message = get("SELECT id, user_id, username, body, created_at FROM chat_messages WHERE id = ?", [Number(saved.lastInsertRowid)]);
+  res.status(201).json({ message });
+});
+
 const PORT = process.env.PORT || 3001;
 if (require.main === module) {
   app.listen(PORT, () => console.log(`Server listening on :${PORT}`));

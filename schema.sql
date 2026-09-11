@@ -48,3 +48,15 @@ CREATE TABLE IF NOT EXISTS battles (
   turn_log_json TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- One global room for now -- there's no concept of guilds/parties/DMs yet, and DESIGN.md's own
+-- community poll found chat scored low (players lean on Discord instead), so this starts as the
+-- simplest real thing rather than building infrastructure for a social feature nobody's asked
+-- for yet. `username` is denormalized (not just user_id) so reading the log never needs a JOIN.
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  username TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

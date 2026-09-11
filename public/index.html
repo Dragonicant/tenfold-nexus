@@ -29,6 +29,9 @@
     font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
     display: flex; align-items: center; justify-content: center; padding: 24px;
   }
+  /* The dashboard is a full-viewport app shell, not a centered card -- swap body out of
+     centering mode while it's active. */
+  body.app-mode { display: block; padding: 0; height: 100vh; overflow: hidden; }
   .icon { display: inline-block; vertical-align: -3px; }
   .card {
     width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--border);
@@ -142,6 +145,8 @@
   }
   .history-row:hover { background: rgba(255,255,255,0.02); }
   .history-row:last-child { border-bottom: none; }
+  .history-row.empty { color: var(--muted); font-style: italic; justify-content: center; padding: 20px; }
+  .history-row.empty:hover { background: none; }
   .history-meta { color: var(--muted2); font-size: 0.72rem; margin-top: 2px; }
 
   .char-row {
@@ -178,6 +183,57 @@
   .auto-slot { font-size: 0.76rem; color: var(--muted); background: #000; border: 1px solid var(--border-soft); border-radius: 6px; padding: 6px 10px; display: inline-block; }
   .auto-slot .tag { color: var(--muted2); font-size: 0.68rem; margin-left: 4px; }
   .editor-loading { font-size: 0.78rem; color: var(--muted); padding: 8px 0; }
+
+  /* ---------------- App shell: header / collapsible left+right sidebars / center / chat ---------------- */
+  .app-shell { height: 100vh; display: flex; flex-direction: column; }
+
+  .app-header {
+    flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--panel);
+  }
+  .app-header .identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .app-header h1 { font-size: 1.05rem; margin: 0; white-space: nowrap; }
+  .header-stats { display: flex; gap: 8px; flex-shrink: 0; }
+  .header-stat {
+    background: #000; border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px;
+    text-align: center; min-width: 64px;
+  }
+  .header-stat .label { font-size: 0.6rem; color: var(--muted); }
+  .header-stat .value { font-size: 0.92rem; font-weight: 600; }
+  .app-header button.logout { width: auto; margin-top: 0; padding: 8px 14px; flex-shrink: 0; }
+
+  .app-body { flex: 1; display: flex; min-height: 0; }
+
+  .sidebar { display: flex; flex-shrink: 0; }
+  .sidebar-rail {
+    width: 22px; flex-shrink: 0; background: var(--panel); cursor: pointer;
+    display: flex; align-items: center; justify-content: center; color: var(--muted2);
+    transition: color 0.15s, background-color 0.15s;
+  }
+  .sidebar-rail:hover { color: var(--amber); background: var(--panel2); }
+  .sidebar-rail .icon { transition: transform 0.2s; }
+  .sidebar-panel {
+    width: 280px; overflow-y: auto; overflow-x: hidden; background: var(--panel); padding: 16px;
+    transition: width 0.2s ease, padding 0.2s ease, opacity 0.15s ease;
+  }
+  .sidebar.collapsed .sidebar-panel { width: 0; padding: 16px 0; opacity: 0; pointer-events: none; }
+  .sidebar.left { border-right: 1px solid var(--border); }
+  .sidebar.right { border-left: 1px solid var(--border); }
+
+  .app-center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .app-main { flex: 1; overflow-y: auto; padding: 18px 20px; }
+  .app-main .panel:last-child { margin-bottom: 0; }
+
+  .app-chat { height: 210px; flex-shrink: 0; border-top: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; }
+  .chat-log { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .chat-msg { font-size: 0.82rem; line-height: 1.4; }
+  .chat-msg .who { color: var(--amber); font-weight: 600; margin-right: 6px; }
+  .chat-msg .when { color: var(--muted2); font-size: 0.68rem; margin-left: 6px; }
+  .chat-msg.mine .who { color: #6ee7b7; }
+  .chat-empty, .empty-note { color: var(--muted); font-size: 0.8rem; font-style: italic; padding: 8px 0; }
+  .chat-input-row { flex-shrink: 0; display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border-soft); }
+  .chat-input-row input[type="text"] { flex: 1; margin: 0; }
+  .chat-input-row button.primary { width: auto; margin: 0; padding: 0 18px; }
 </style>
 </head>
 <body>
@@ -232,6 +288,8 @@ async function api(path, options = {}) {
 
 // ---------------- Auth screen (login/signup toggle) ----------------
 function renderAuthScreen(mode = "login") {
+  document.body.classList.remove("app-mode");
+  if (window.__pbbgChatPoll) { clearInterval(window.__pbbgChatPoll); window.__pbbgChatPoll = null; }
   const root = document.getElementById("root");
   root.innerHTML = "";
 
@@ -349,7 +407,26 @@ function sectionLabel(iconName, text) {
   return el("label", { class: "section-label" }, [el("span", { html: icon(iconName, 13) }), text]);
 }
 
+function sidebarToggle(side, sidebarEl) {
+  const storeKey = `pbbg_sidebar_${side}_collapsed`;
+  const glyphFor = (collapsed) => (side === "left") === collapsed ? "&#9654;" : "&#9664;";
+  let collapsed = localStorage.getItem(storeKey) === "true";
+  if (collapsed) sidebarEl.classList.add("collapsed");
+
+  const glyph = el("span", { class: "icon", html: glyphFor(collapsed) });
+  const rail = el("div", { class: "sidebar-rail" }, [glyph]);
+  rail.addEventListener("click", () => {
+    collapsed = sidebarEl.classList.toggle("collapsed");
+    localStorage.setItem(storeKey, String(collapsed));
+    glyph.innerHTML = glyphFor(collapsed);
+    rail.title = `${collapsed ? "Expand" : "Collapse"} ${side} panel`;
+  });
+  rail.title = `${collapsed ? "Expand" : "Collapse"} ${side} panel`;
+  return rail;
+}
+
 function renderDashboard(user) {
+  document.body.classList.add("app-mode");
   const root = document.getElementById("root");
   root.innerHTML = "";
   let state = { user, roster: [] };
@@ -417,41 +494,115 @@ function renderDashboard(user) {
   campaignBtn.addEventListener("click", () => runAttempt("/campaign/attempt", campaignBtn));
   for (const cls of LADDER_CLASSES) ladderBtns[cls].addEventListener("click", () => runAttempt(`/ladder/${cls}/attempt`, ladderBtns[cls]));
 
-  const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, "Loading battle history…")]);
+  const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, "Loading battle history…")]);
 
-  const card = el("div", { class: "card dashboard-card" }, [
-    el("h1", {}, [el("span", { html: icon("swords", 19) }), `Welcome, ${user.username}`]),
-    subtitle,
-    el("div", { class: "stat-grid" }, [
-      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Coin"), statCoin]),
-      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Magic Tokens"), statMagic]),
-      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Melee Tokens"), statMelee]),
-      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Ranged Tokens"), statRanged]),
+  // ---- Chat: one global room, polled every few seconds. Lives in the center column, between
+  // the two sidebars, per the layout brief -- not a modal, not full-width. ----
+  const chatLog = el("div", { class: "chat-log" }, [el("div", { class: "chat-empty" }, "No messages yet — say hello.")]);
+  const chatInput = el("input", { type: "text", placeholder: "Message the room…", maxlength: "500" });
+  const chatSendBtn = el("button", { class: "primary" }, "Send");
+  let lastMessageId = 0;
+  let chatLoaded = false;
+
+  function appendChatMessages(messages) {
+    if (!messages.length) return;
+    if (!chatLoaded) { chatLog.innerHTML = ""; chatLoaded = true; }
+    const atBottom = chatLog.scrollTop + chatLog.clientHeight >= chatLog.scrollHeight - 12;
+    for (const m of messages) {
+      chatLog.appendChild(el("div", { class: `chat-msg ${m.user_id === state.user.id ? "mine" : ""}` }, [
+        el("span", { class: "who" }, m.username),
+        m.body,
+        el("span", { class: "when" }, m.created_at),
+      ]));
+      lastMessageId = Math.max(lastMessageId, m.id);
+    }
+    if (atBottom) chatLog.scrollTop = chatLog.scrollHeight;
+  }
+  async function pollChat() {
+    try {
+      const data = await api(`/chat/messages${lastMessageId ? `?sinceId=${lastMessageId}` : ""}`);
+      appendChatMessages(data.messages);
+    } catch (e) { /* transient poll failure -- try again next tick, don't spam an error box */ }
+  }
+  async function sendChatMessage() {
+    const body = chatInput.value.trim();
+    if (!body) return;
+    chatInput.value = "";
+    chatSendBtn.disabled = true;
+    try {
+      const data = await api("/chat/messages", { method: "POST", body: JSON.stringify({ body }) });
+      appendChatMessages([data.message]);
+    } catch (e) {
+      chatInput.value = body;
+    } finally {
+      chatSendBtn.disabled = false;
+      chatInput.focus();
+    }
+  }
+  chatSendBtn.addEventListener("click", sendChatMessage);
+  chatInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChatMessage(); });
+  pollChat();
+  if (window.__pbbgChatPoll) clearInterval(window.__pbbgChatPoll);
+  window.__pbbgChatPoll = setInterval(pollChat, 3000);
+
+  // ---- Layout ----
+  const leftSidebar = el("div", { class: "sidebar left" }, [
+    el("div", { class: "sidebar-panel" }, [
+      sectionLabel("swords", "Battle"),
+      subtitle,
+      el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
+      battleError,
     ]),
+  ]);
+  leftSidebar.insertBefore(sidebarToggle("left", leftSidebar), leftSidebar.firstChild);
 
-    el("div", { class: "panel" }, [
-      sectionLabel("users", "Your roster"),
+  const rightSidebar = el("div", { class: "sidebar right" }, [
+    el("div", { class: "sidebar-panel" }, [
+      sectionLabel("users", "Your team"),
       teamStrip,
       rosterBox,
       el("div", { class: "create-form" }, [classSelect, affSelect, createBtn]),
       createError,
     ]),
-
-    el("div", { class: "panel" }, [
-      sectionLabel("swords", "Battle"),
-      el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
-      battleError,
-      battleResult,
-    ]),
-
-    el("div", { class: "panel" }, [
-      sectionLabel("history", "Recent battles"),
-      historyBox,
-    ]),
-
-    el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, [el("span", { html: icon("logOut", 14) }), "Log out"]),
   ]);
-  root.appendChild(card);
+  rightSidebar.appendChild(sidebarToggle("right", rightSidebar));
+
+  const shell = el("div", { class: "app-shell" }, [
+    el("div", { class: "app-header" }, [
+      el("div", { class: "identity" }, [
+        el("h1", {}, [el("span", { html: icon("swords", 18) }), `Welcome, ${user.username}`]),
+      ]),
+      el("div", { class: "header-stats" }, [
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Coin"), statCoin]),
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Magic"), statMagic]),
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Melee"), statMelee]),
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Ranged"), statRanged]),
+      ]),
+      el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, [el("span", { html: icon("logOut", 14) }), "Log out"]),
+    ]),
+    el("div", { class: "app-body" }, [
+      leftSidebar,
+      el("div", { class: "app-center" }, [
+        el("div", { class: "app-main" }, [
+          el("div", { class: "panel" }, [
+            sectionLabel("swords", "What's going on"),
+            battleResult,
+          ]),
+          el("div", { class: "panel" }, [
+            sectionLabel("history", "Recent battles"),
+            historyBox,
+          ]),
+        ]),
+        el("div", { class: "app-chat" }, [
+          chatLog,
+          el("div", { class: "chat-input-row" }, [chatInput, chatSendBtn]),
+        ]),
+      ]),
+      rightSidebar,
+    ]),
+  ]);
+  root.appendChild(shell);
+  if (!battleResult.childNodes.length) battleResult.appendChild(el("div", { class: "empty-note" }, "Fight from the Battle panel to see the result here."));
 
   // The active team's affinity composition at a glance -- one swatch per tier slot. This reads
   // a real mechanical fact (does this team have any coverage diversity, or is it one affinity
@@ -593,7 +744,7 @@ function renderDashboard(user) {
   function renderHistory(battles) {
     historyBox.innerHTML = "";
     if (!battles.length) {
-      historyBox.appendChild(el("div", { class: "roster-row empty" }, "No battles yet."));
+      historyBox.appendChild(el("div", { class: "history-row empty" }, "No battles yet."));
       return;
     }
     for (const b of battles) {
@@ -627,7 +778,7 @@ function renderDashboard(user) {
     rosterBox.innerHTML = "";
     rosterBox.appendChild(el("div", { class: "roster-row empty" }, "Couldn't load your roster."));
     historyBox.innerHTML = "";
-    historyBox.appendChild(el("div", { class: "roster-row empty" }, "Couldn't load battle history."));
+    historyBox.appendChild(el("div", { class: "history-row empty" }, "Couldn't load battle history."));
   });
 }
 
