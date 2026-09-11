@@ -251,6 +251,14 @@ future help with.** Don't assume this is solved.
   differentiator here.
 - The in-game guide/tutorial text needs to be **extremely well-written and human**, not dry or
   robotic.
+- **`BATTLE_SYSTEM_REFERENCE.md`** (repo root) is the authoritative source for every exact number
+  used in guide copy, tooltips, or tutorial text -- stats, mana costs, multipliers, every ability's
+  precise effect, pulled directly from the live engine rather than recalled from memory. If guide
+  content needs a specific number, it comes from there, not a plausible-sounding approximation.
+  The in-game Game Guide (`STRINGS.guide.sections` in `public/strings.js`) is deliberately *not* a
+  full transcription of it -- it stays in accessible, human prose for a first-time player, while
+  the reference document is the precise backing source when a number needs checking or a new
+  section needs writing.
 - **Text externalization: established, standing convention.** Every piece of user-facing text in
   `index.html` and `battle-replay-viewer.html` lives in `server/public/strings.js`, not inline --
   a single flat file organized by feature area (`STRINGS.auth`, `STRINGS.market`, `STRINGS.guide`,
