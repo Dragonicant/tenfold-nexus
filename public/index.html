@@ -5,9 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Account</title>
 <style>
+  /* Same palette battle-prototype.jsx uses (Tailwind slate-950/900/800/700 + amber-400/300) --
+     the goal here is to bring the rest of its design language (panels, glow states, hover
+     transitions, icon accents) to match, not to re-pick colors. */
   :root {
-    --bg: #020617; --panel: #0f172a; --border: #334155; --text: #e2e8f0; --muted: #94a3b8;
-    --amber: #fbbf24; --red: #ef4444; --green: #22c55e;
+    --bg: #020617;          /* slate-950 */
+    --panel: #0f172a;       /* slate-900 */
+    --panel2: #1e293b;      /* slate-800 -- nested/hover surface */
+    --border: #334155;      /* slate-700 */
+    --border-soft: #1e293b; /* slate-800 -- subtler border, e.g. around the log box */
+    --text: #e2e8f0;        /* slate-200 */
+    --muted: #94a3b8;       /* slate-400 */
+    --muted2: #64748b;      /* slate-500 */
+    --amber: #fbbf24;       /* amber-400 */
+    --amber-hover: #fcd34d; /* amber-300 */
+    --amber-dim: rgba(251,191,36,0.12);
+    --red: #ef4444;
+    --green: #34d399;       /* emerald-400 */
   }
   * { box-sizing: border-box; }
   body {
@@ -15,12 +29,14 @@
     font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
     display: flex; align-items: center; justify-content: center; padding: 24px;
   }
+  .icon { display: inline-block; vertical-align: -3px; }
   .card {
     width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--border);
-    border-radius: 10px; padding: 28px;
+    border-radius: 8px; padding: 28px;
   }
-  .dashboard-card { max-width: 560px; }
-  h1 { font-size: 1.15rem; font-weight: 600; margin: 0 0 4px; color: var(--amber); }
+  .dashboard-card { max-width: 640px; }
+  h1 { font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 4px; color: var(--text); display: flex; align-items: center; gap: 8px; }
+  h1 .icon { color: var(--amber); }
   .subtitle { color: var(--muted); font-size: 0.85rem; margin: 0 0 22px; }
   label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px; }
   .field { margin-bottom: 14px; }
@@ -28,11 +44,13 @@
   input[type="text"], input[type="password"] {
     width: 100%; background: #000; border: 1px solid var(--border); color: var(--text);
     border-radius: 6px; padding: 10px 12px; font-size: 0.9rem; outline: none;
+    transition: border-color 0.15s;
   }
   input:focus { border-color: var(--amber); }
   .toggle-pw {
     position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
     background: none; border: none; color: var(--muted); font-size: 0.72rem; cursor: pointer; padding: 4px 6px;
+    transition: color 0.15s;
   }
   .toggle-pw:hover { color: var(--text); }
   .hint { font-size: 0.72rem; color: var(--muted); margin-top: 4px; }
@@ -41,66 +59,90 @@
     color: #fca5a5; font-size: 0.82rem; padding: 9px 12px; border-radius: 6px; margin-bottom: 14px;
   }
   .error-box.show { display: block; }
+  button { font-family: inherit; }
   button.primary {
     width: 100%; background: var(--amber); color: #020617; border: none; font-weight: 600;
     font-size: 0.9rem; padding: 11px; border-radius: 6px; cursor: pointer; margin-top: 4px;
+    transition: background-color 0.15s;
   }
-  button.primary:hover:not(:disabled) { background: #fcd34d; }
+  button.primary:hover:not(:disabled) { background: var(--amber-hover); }
   button.primary:disabled { opacity: 0.6; cursor: not-allowed; }
   .switch-mode { text-align: center; margin-top: 16px; font-size: 0.82rem; color: var(--muted); }
   .switch-mode a { color: var(--amber); text-decoration: none; cursor: pointer; }
   .switch-mode a:hover { text-decoration: underline; }
 
+  .panel { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 16px; margin-bottom: 14px; }
+  .panel:last-of-type { margin-bottom: 0; }
+
   .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 16px 0 20px; }
   .stat-box { background: #000; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
   .stat-box .label { font-size: 0.7rem; color: var(--muted); margin-bottom: 3px; }
-  .stat-box .value { font-size: 1.15rem; font-weight: 600; }
-  .roster-list { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .stat-box .value { font-size: 1.15rem; font-weight: 600; tabular-nums: 1; font-variant-numeric: tabular-nums; }
+  .roster-list { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #000; }
   .roster-row {
     display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
-    font-size: 0.85rem; border-bottom: 1px solid var(--border);
+    font-size: 0.85rem; border-bottom: 1px solid var(--border-soft); transition: background-color 0.15s;
   }
+  .roster-row:hover { background: rgba(255,255,255,0.02); }
   .roster-row:last-child { border-bottom: none; }
   .roster-row.empty { color: var(--muted); font-style: italic; justify-content: center; padding: 20px; }
+  .roster-row.empty:hover { background: none; }
   .badge {
-    font-size: 0.68rem; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--border); color: var(--muted);
+    display: inline-flex; align-items: center; gap: 5px; font-size: 0.68rem; padding: 3px 9px 3px 7px;
+    border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted);
   }
-  .badge.active { color: var(--green); border-color: var(--green); }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: var(--muted2); flex-shrink: 0; }
+  .badge.active { color: #6ee7b7; border-color: rgba(52,211,153,0.4); }
+  .badge.active::before { background: var(--green); }
   button.logout {
     width: 100%; background: none; border: 1px solid var(--border); color: var(--muted);
     font-size: 0.82rem; padding: 9px; border-radius: 6px; cursor: pointer; margin-top: 18px;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    transition: color 0.15s, border-color 0.15s;
   }
   button.logout:hover { color: var(--text); border-color: var(--text); }
   .loading-note { text-align: center; color: var(--muted); font-size: 0.85rem; }
 
-  .section-label { display: block; font-size: 0.78rem; color: var(--muted); margin: 20px 0 6px; text-transform: uppercase; letter-spacing: 0.03em; }
-  .section-label:first-of-type { margin-top: 0; }
+  .section-label {
+    display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 600; color: var(--muted);
+    margin: 0 0 10px; text-transform: uppercase; letter-spacing: 0.06em;
+  }
   select {
     background: #000; border: 1px solid var(--border); color: var(--text);
-    border-radius: 6px; padding: 8px 10px; font-size: 0.82rem; outline: none;
+    border-radius: 6px; padding: 8px 10px; font-size: 0.82rem; outline: none; cursor: pointer;
+    transition: border-color 0.15s;
   }
+  select:hover { border-color: var(--muted2); }
   select:focus { border-color: var(--amber); }
-  .create-form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .create-form { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
   button.secondary {
     background: #000; border: 1px solid var(--border); color: var(--text);
-    font-size: 0.8rem; padding: 8px 12px; border-radius: 6px; cursor: pointer;
+    font-size: 0.8rem; padding: 8px 14px; border-radius: 6px; cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s, color 0.15s;
   }
-  button.secondary:hover:not(:disabled) { border-color: var(--amber); color: var(--amber); }
+  button.secondary:hover:not(:disabled) { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); }
   button.secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-  .roster-row .actions { display: flex; gap: 6px; align-items: center; }
-  .result-banner { border-radius: 8px; padding: 10px 12px; margin: 4px 0 14px; font-size: 0.85rem; }
-  .result-banner.win { background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.4); color: #86efac; }
+  .roster-row .actions { display: flex; gap: 8px; align-items: center; }
+  .result-banner {
+    display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 11px 14px; margin-bottom: 12px;
+    font-size: 0.85rem; font-weight: 500;
+  }
+  .result-banner.win { background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.4); color: #6ee7b7; }
   .result-banner.loss { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; }
-  .result-banner.draw { background: rgba(148,163,184,0.1); border: 1px solid var(--border); color: var(--muted); }
-  .replay-link { color: var(--amber); text-decoration: none; font-size: 0.78rem; margin-top: 6px; display: inline-block; }
+  .result-banner.draw { background: var(--panel2); border: 1px solid var(--border); color: var(--muted); }
+  .replay-link {
+    color: var(--amber); text-decoration: none; font-size: 0.78rem; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  }
   .replay-link:hover { text-decoration: underline; }
   .history-row {
-    display: flex; justify-content: space-between; align-items: center; padding: 9px 14px;
-    font-size: 0.8rem; border-bottom: 1px solid var(--border); gap: 10px;
+    display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
+    font-size: 0.8rem; border-bottom: 1px solid var(--border-soft); gap: 10px; transition: background-color 0.15s;
   }
+  .history-row:hover { background: rgba(255,255,255,0.02); }
   .history-row:last-child { border-bottom: none; }
-  .history-meta { color: var(--muted); font-size: 0.72rem; }
+  .history-meta { color: var(--muted2); font-size: 0.72rem; margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -109,6 +151,22 @@
 <script>
 const API_BASE = ""; // same origin -- the server serves this file itself
 const TOKEN_KEY = "pbbg_token";
+
+// Small inline icons in lucide's stroke style (round caps/joins, 2px stroke, 24x24 viewBox) --
+// no icon library dependency for a handful of glyphs, matching how battle-prototype.jsx uses
+// lucide-react icons as small accents next to headers/buttons rather than decoration-heavy art.
+const ICONS = {
+  swords: '<line x1="5" y1="19" x2="19" y2="5"/><line x1="14" y1="5" x2="19" y2="5"/><line x1="19" y1="5" x2="19" y2="10"/><line x1="5" y1="5" x2="19" y2="19"/><line x1="10" y1="5" x2="5" y2="5"/><line x1="5" y1="5" x2="5" y2="10"/>',
+  logOut: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  minus: '<line x1="5" y1="12" x2="19" y2="12"/>',
+  history: '<path d="M3 12a9 9 0 1 0 2.6-6.4"/><polyline points="3 5 3 11 9 11"/><polyline points="12 7 12 12 16 14"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+};
+function icon(name, size = 16) {
+  return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+}
 
 function el(tag, props = {}, children = []) {
   const node = document.createElement(tag);
@@ -184,7 +242,7 @@ function renderAuthScreen(mode = "login") {
   [usernameInput, passwordInput].forEach((input) => input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); }));
 
   const card = el("div", { class: "card" }, [
-    el("h1", {}, isSignup ? "Create your account" : "Welcome back"),
+    el("h1", {}, [el("span", { html: icon("swords", 18) }), isSignup ? "Create your account" : "Welcome back"]),
     el("p", { class: "subtitle" }, isSignup ? "Takes about ten seconds." : "Log in to pick up where you left off."),
     errorBox,
     el("div", { class: "field" }, [el("label", { for: "username" }, "Username"), usernameInput]),
@@ -211,7 +269,14 @@ function replayLink(battleId) {
 function resultBanner(winner, extraText) {
   const cls = winner === "L" ? "win" : winner === "R" ? "loss" : "draw";
   const label = winner === "L" ? "Victory" : winner === "R" ? "Defeat" : "Draw";
-  return el("div", { class: `result-banner ${cls}` }, `${label}${extraText ? " — " + extraText : ""}`);
+  const glyph = winner === "L" ? "check" : winner === "R" ? "x" : "minus";
+  return el("div", { class: `result-banner ${cls}` }, [
+    el("span", { html: icon(glyph, 15) }),
+    `${label}${extraText ? " — " + extraText : ""}`,
+  ]);
+}
+function sectionLabel(iconName, text) {
+  return el("label", { class: "section-label" }, [el("span", { html: icon(iconName, 13) }), text]);
 }
 
 function renderDashboard(user) {
@@ -281,7 +346,7 @@ function renderDashboard(user) {
   const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, "Loading battle history…")]);
 
   const card = el("div", { class: "card dashboard-card" }, [
-    el("h1", {}, `Welcome, ${user.username}`),
+    el("h1", {}, [el("span", { html: icon("swords", 19) }), `Welcome, ${user.username}`]),
     subtitle,
     el("div", { class: "stat-grid" }, [
       el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Coin"), statCoin]),
@@ -290,20 +355,26 @@ function renderDashboard(user) {
       el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Ranged Tokens"), statRanged]),
     ]),
 
-    el("label", { class: "section-label" }, "Your roster"),
-    rosterBox,
-    el("div", { class: "create-form" }, [classSelect, affSelect, bootsSelect, createBtn]),
-    createError,
+    el("div", { class: "panel" }, [
+      sectionLabel("users", "Your roster"),
+      rosterBox,
+      el("div", { class: "create-form" }, [classSelect, affSelect, bootsSelect, createBtn]),
+      createError,
+    ]),
 
-    el("label", { class: "section-label" }, "Battle"),
-    el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
-    battleError,
-    battleResult,
+    el("div", { class: "panel" }, [
+      sectionLabel("swords", "Battle"),
+      el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
+      battleError,
+      battleResult,
+    ]),
 
-    el("label", { class: "section-label" }, "Recent battles"),
-    historyBox,
+    el("div", { class: "panel" }, [
+      sectionLabel("history", "Recent battles"),
+      historyBox,
+    ]),
 
-    el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, "Log out"),
+    el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, [el("span", { html: icon("logOut", 14) }), "Log out"]),
   ]);
   root.appendChild(card);
 
