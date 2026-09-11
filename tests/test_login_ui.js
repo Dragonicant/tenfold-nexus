@@ -14,6 +14,10 @@ function newPage(presetLocalStorage) {
   const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
   const dom = new JSDOM(html, {
     runScripts: "dangerously",
+    // index.html now loads public/strings.js via <script src>, not just an inline <script> --
+    // jsdom won't fetch external subresources at all unless resources: "usable" is set, which
+    // is why this started throwing "STRINGS is not defined" once that split landed.
+    resources: "usable",
     url: "http://localhost:3001/",
     pretendToBeVisual: true,
     // JSDOM executes inline <script> tags synchronously DURING parsing -- by the time the

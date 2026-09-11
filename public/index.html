@@ -325,6 +325,7 @@
 <body>
 <div id="root"></div>
 
+<script src="strings.js"></script>
 <script>
 const API_BASE = ""; // same origin -- the server serves this file itself
 const TOKEN_KEY = "pbbg_token";
@@ -383,26 +384,13 @@ async function api(path, options = {}) {
 // ---------------- Auth screen (login/signup toggle) ----------------
 // ---------------- Privacy policy: shown both pre-login (from the auth screen, since GDPR Art.
 // 13 requires disclosure at or before collection -- not just after someone's already signed up)
-// and from Settings. One shared content array + render function so there's a single source of
-// truth, not two copies that can drift apart.
-//
-// PRIVACY_CONTACT_EMAIL is a real gap, not a stylistic placeholder -- replace it with a real,
-// monitored address before this is ever shown to a real user. The operator name below
-// (Thessaloniki Games) and the 13+ minimum age were both explicit decisions, not guesses.
-const PRIVACY_CONTACT_EMAIL = "[YOUR-CONTACT-EMAIL]";
-const PRIVACY_OPERATOR = "Thessaloniki Games";
-const PRIVACY_SECTIONS = [
-  { title: "Who we are", body: `This Privacy Policy explains what data ${PRIVACY_OPERATOR} ("we", "us") collects when you play the Game, why, and the rights you have over it. For any privacy request, contact ${PRIVACY_CONTACT_EMAIL}.` },
-  { title: "What we collect", body: "Your username and a password — we only ever store a salted hash of it, never the password itself. Your coin and token balances, tier and level progress, and the characters you build (class, affinity, boots, and ability choices). The full turn-by-turn result of every battle you fight. Anything you post in the shared chat room, stored with your username and a timestamp — chat is visible to every other player, so treat it that way. The buy and sell orders you place and the trades you complete on the token market. A signed login token is kept in your own browser's storage to keep you logged in; we don't use tracking cookies and we don't log your IP address." },
-  { title: "Why we collect it", body: "Every piece of data above exists to run the game itself — your account, your team, your progress, the market, the chat room. None of it is used for advertising, and none of it is sold or given to anyone else." },
-  { title: "Who we share it with", body: "Nobody. We don't share, sell, or disclose your data to third parties. If that ever changes, this policy changes first, before we do it." },
-  { title: "How long we keep it", body: "For as long as your account exists. We don't currently delete inactive accounts automatically — your data stays until you ask us to remove it." },
-  { title: "Your rights", body: "You can change your password at any time from Settings. You can permanently delete your account, also from Settings — doing so erases your characters, battle history, and chat messages outright. Trades you've completed stay on record (the other trader's own history shouldn't disappear because you deleted your account), but your identity is removed from them first, so nothing left behind can be traced back to you." },
-  { title: "Who this is for", body: `The Game is not intended for players under 13. If we learn an account belongs to someone younger, we'll remove it.` },
-  { title: "Changes to this policy", body: "If this policy changes in a way that matters, we'll make that clear the next time you log in, not just quietly edit this page." },
-];
+// and from Settings. One shared render function so there's a single source of truth, not two
+// copies that can drift apart. Content itself lives in strings.js (STRINGS.privacy).
 function privacySections() {
-  return PRIVACY_SECTIONS.map((s) => el("div", { class: "guide-section" }, [el("h4", {}, s.title), el("p", {}, s.body)]));
+  return STRINGS.privacy.sections.map((s) => el("div", { class: "guide-section" }, [
+    el("h4", {}, s.title),
+    el("p", {}, typeof s.body === "function" ? s.body(STRINGS.privacy.operator, STRINGS.privacy.contactEmail) : s.body),
+  ]));
 }
 // Full-screen pre-login view (GDPR Art. 13: disclosure has to be reachable before/at signup, not
 // only after someone already has an account) -- returnMode sends the back link to whichever of
@@ -411,8 +399,8 @@ function renderPrivacyScreen(returnMode) {
   const root = document.getElementById("root");
   root.innerHTML = "";
   const card = el("div", { class: "card" }, [
-    el("a", { class: "switch-mode", onclick: () => renderAuthScreen(returnMode) }, "← Back"),
-    el("h1", { style: "margin-top:14px" }, [el("span", { html: icon("guide", 18) }), "Privacy Policy"]),
+    el("a", { class: "switch-mode", onclick: () => renderAuthScreen(returnMode) }, STRINGS.auth.backLink),
+    el("h1", { style: "margin-top:14px" }, [el("span", { html: icon("guide", 18) }), STRINGS.privacy.heading]),
     ...privacySections(),
   ]);
   root.appendChild(card);
@@ -428,14 +416,14 @@ function renderAuthScreen(mode = "login") {
 
   const isSignup = mode === "signup";
   const errorBox = el("div", { class: "error-box" });
-  const usernameInput = el("input", { type: "text", id: "username", autocomplete: "username", placeholder: "At least 3 characters" });
-  const passwordInput = el("input", { type: "password", id: "password", autocomplete: isSignup ? "new-password" : "current-password", placeholder: isSignup ? "At least 6 characters" : "" });
+  const usernameInput = el("input", { type: "text", id: "username", autocomplete: "username", placeholder: STRINGS.auth.usernamePlaceholder });
+  const passwordInput = el("input", { type: "password", id: "password", autocomplete: isSignup ? "new-password" : "current-password", placeholder: isSignup ? STRINGS.auth.passwordPlaceholderSignup : STRINGS.auth.passwordPlaceholderLogin });
   const toggleBtn = el("button", { type: "button", class: "toggle-pw", onclick: () => {
     const showing = passwordInput.type === "text";
     passwordInput.type = showing ? "password" : "text";
-    toggleBtn.textContent = showing ? "show" : "hide";
-  }}, "show");
-  const submitBtn = el("button", { class: "primary" }, isSignup ? "Create Account" : "Log In");
+    toggleBtn.textContent = showing ? STRINGS.auth.passwordShow : STRINGS.auth.passwordHide;
+  }}, STRINGS.auth.passwordShow);
+  const submitBtn = el("button", { class: "primary" }, isSignup ? STRINGS.auth.submitSignup : STRINGS.auth.submitLogin);
 
   // Signup-only consent checkboxes -- age confirmation and policy agreement are both required
   // before an account can be created, not just encouraged; see [[feedback-legal-compliance]].
@@ -450,17 +438,19 @@ function renderAuthScreen(mode = "login") {
   }
   function setLoading(loading) {
     submitBtn.disabled = loading;
-    submitBtn.textContent = loading ? (isSignup ? "Creating account…" : "Logging in…") : (isSignup ? "Create Account" : "Log In");
+    submitBtn.textContent = loading
+      ? (isSignup ? STRINGS.auth.submitSignupLoading : STRINGS.auth.submitLoginLoading)
+      : (isSignup ? STRINGS.auth.submitSignup : STRINGS.auth.submitLogin);
   }
 
   async function submit() {
     setError("");
     const username = usernameInput.value.trim();
     const password = passwordInput.value;
-    if (username.length < 3) return setError("Username must be at least 3 characters.");
-    if (password.length < 6) return setError("Password must be at least 6 characters.");
-    if (isSignup && !ageCheckbox.checked) return setError("You must confirm you are 13 or older to create an account.");
-    if (isSignup && !agreeCheckbox.checked) return setError("You must agree to the Privacy Policy to create an account.");
+    if (username.length < 3) return setError(STRINGS.auth.errorUsernameTooShort);
+    if (password.length < 6) return setError(STRINGS.auth.errorPasswordTooShort);
+    if (isSignup && !ageCheckbox.checked) return setError(STRINGS.auth.errorAgeNotConfirmed);
+    if (isSignup && !agreeCheckbox.checked) return setError(STRINGS.auth.errorPolicyNotAgreed);
 
     setLoading(true);
     try {
@@ -477,23 +467,23 @@ function renderAuthScreen(mode = "login") {
   [usernameInput, passwordInput].forEach((input) => input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); }));
 
   const card = el("div", { class: "card" }, [
-    el("h1", {}, [el("span", { html: icon("swords", 18) }), isSignup ? "Create your account" : "Welcome back"]),
-    el("p", { class: "subtitle" }, isSignup ? "Takes about ten seconds." : "Log in to pick up where you left off."),
+    el("h1", {}, [el("span", { html: icon("swords", 18) }), isSignup ? STRINGS.auth.headingSignup : STRINGS.auth.headingLogin]),
+    el("p", { class: "subtitle" }, isSignup ? STRINGS.auth.subtitleSignup : STRINGS.auth.subtitleLogin),
     errorBox,
-    el("div", { class: "field" }, [el("label", { for: "username" }, "Username"), usernameInput]),
+    el("div", { class: "field" }, [el("label", { for: "username" }, STRINGS.auth.usernameLabel), usernameInput]),
     el("div", { class: "field" }, [
-      el("label", { for: "password" }, "Password"),
+      el("label", { for: "password" }, STRINGS.auth.passwordLabel),
       el("div", { class: "input-row" }, [passwordInput, toggleBtn]),
     ]),
     ...(isSignup ? [
-      el("div", { class: "checkbox-field" }, [ageCheckbox, el("label", { for: "age-confirm" }, "I confirm I am 13 years of age or older.")]),
-      el("div", { class: "checkbox-field" }, [agreeCheckbox, el("label", { for: "agree-policy" }, ["I agree to the ", el("a", { onclick: (e) => { e.preventDefault(); e.stopPropagation(); renderPrivacyScreen("signup"); } }, "Privacy Policy"), "."])]),
+      el("div", { class: "checkbox-field" }, [ageCheckbox, el("label", { for: "age-confirm" }, STRINGS.auth.ageConfirmLabel)]),
+      el("div", { class: "checkbox-field" }, [agreeCheckbox, el("label", { for: "agree-policy" }, [STRINGS.auth.agreePolicyPrefix, el("a", { onclick: (e) => { e.preventDefault(); e.stopPropagation(); renderPrivacyScreen("signup"); } }, STRINGS.auth.agreePolicyLinkText), STRINGS.auth.agreePolicySuffix])]),
     ] : []),
     submitBtn,
     el("div", { class: "switch-mode" }, isSignup
-      ? ["Already have an account? ", el("a", { onclick: () => renderAuthScreen("login") }, "Log in")]
-      : ["New here? ", el("a", { onclick: () => renderAuthScreen("signup") }, "Create an account")]),
-    el("div", { class: "switch-mode" }, [el("a", { onclick: () => renderPrivacyScreen(mode) }, "Privacy Policy")]),
+      ? [STRINGS.auth.switchToLoginPrompt, el("a", { onclick: () => renderAuthScreen("login") }, STRINGS.auth.switchToLoginLink)]
+      : [STRINGS.auth.switchToSignupPrompt, el("a", { onclick: () => renderAuthScreen("signup") }, STRINGS.auth.switchToSignupLink)]),
+    el("div", { class: "switch-mode" }, [el("a", { onclick: () => renderPrivacyScreen(mode) }, STRINGS.auth.privacyPolicyLink)]),
   ]);
   root.appendChild(card);
   usernameInput.focus();
@@ -541,18 +531,18 @@ async function fetchAbilityOptions(cls, aff) {
 }
 
 function replayLink(battleId) {
-  return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}`, target: "_blank" }, "Watch replay →");
+  return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}`, target: "_blank" }, STRINGS.battle.watchReplay);
 }
 // score is "yourAlive-theirAlive" (e.g. "0-3") -- how many characters each side had left standing
 // when the battle ended, not just who won. Derived from the record's own last-turn bench state,
 // no server change needed since battleEngine.js already snapshots alive/dead per bench slot.
 function resultBanner(winner, score, extraText) {
   const cls = winner === "L" ? "win" : winner === "R" ? "loss" : "draw";
-  const label = winner === "L" ? "Victory" : winner === "R" ? "Defeat" : "Draw";
+  const label = winner === "L" ? STRINGS.battle.resultVictory : winner === "R" ? STRINGS.battle.resultDefeat : STRINGS.battle.resultDraw;
   const glyph = winner === "L" ? "check" : winner === "R" ? "x" : "minus";
   return el("div", { class: `result-banner ${cls}` }, [
     el("span", { html: icon(glyph, 15) }),
-    `${label}${score ? ": " + score : ""}${extraText ? " — " + extraText : ""}`,
+    STRINGS.battle.resultBannerText(label, score, extraText),
   ]);
 }
 function survivorScore(record) {
@@ -585,13 +575,13 @@ function sidebarToggle(side, sidebarEl) {
   const glyphFor = (c) => (side === "left") === c ? "&#9654;" : "&#9664;";
   const glyph = el("span", { class: "icon", html: glyphFor(collapsed) });
   const rail = el("div", { class: "sidebar-rail" }, [glyph]);
-  rail.title = `${collapsed ? "Expand" : "Collapse"} ${side} panel`;
+  rail.title = collapsed ? STRINGS.sidebar.expandPanelTitle(side) : STRINGS.sidebar.collapsePanelTitle(side);
   rail.addEventListener("click", () => {
     collapsed = sidebarEl.classList.toggle("collapsed");
     localStorage.setItem(collapsedKey, String(collapsed));
     applyWidth();
     glyph.innerHTML = glyphFor(collapsed);
-    rail.title = `${collapsed ? "Expand" : "Collapse"} ${side} panel`;
+    rail.title = collapsed ? STRINGS.sidebar.expandPanelTitle(side) : STRINGS.sidebar.collapsePanelTitle(side);
   });
 
   const resizeHandle = el("div", { class: "sidebar-resize-handle" });
@@ -640,10 +630,10 @@ function renderDashboard(user) {
   const statMagic = el("div", { class: "value" }, String(user.magic_tokens));
   const statMelee = el("div", { class: "value" }, String(user.melee_tokens));
   const statRanged = el("div", { class: "value" }, String(user.ranged_tokens));
-  const subtitle = el("p", { class: "subtitle" }, `Tier ${user.tier}, Level ${user.level}`);
+  const subtitle = el("p", { class: "subtitle" }, STRINGS.battle.tierLevel(user.tier, user.level));
 
   const teamStrip = el("div", { class: "team-strip" });
-  const rosterBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, "Loading your roster…")]);
+  const rosterBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, STRINGS.roster.loading)]);
   const createError = el("div", { class: "error-box" });
 
   // Placeholder creation flow -- just class + affinity. Boots and the ability slots are all
@@ -657,7 +647,7 @@ function renderDashboard(user) {
   }
   classSelect.addEventListener("change", refreshAffOptions);
   refreshAffOptions();
-  const createBtn = el("button", { class: "secondary" }, "Create Character");
+  const createBtn = el("button", { class: "secondary" }, STRINGS.roster.createCharacter);
   createBtn.addEventListener("click", async () => {
     createError.classList.remove("show");
     createBtn.disabled = true;
@@ -674,8 +664,8 @@ function renderDashboard(user) {
 
   const battleError = el("div", { class: "error-box" });
   const battleResult = el("div", {});
-  const campaignBtn = el("button", { class: "secondary" }, "Fight Campaign");
-  const ladderBtns = Object.fromEntries(LADDER_CLASSES.map((cls) => [cls, el("button", { class: "secondary" }, `Farm ${cls} Ladder`)]));
+  const campaignBtn = el("button", { class: "secondary" }, STRINGS.battle.fightCampaign);
+  const ladderBtns = Object.fromEntries(LADDER_CLASSES.map((cls) => [cls, el("button", { class: "secondary" }, STRINGS.battle.farmLadder(cls))]));
 
   async function runAttempt(path, btn) {
     setCenterView("activity");
@@ -685,7 +675,7 @@ function renderDashboard(user) {
     allBtns.forEach((b) => (b.disabled = true));
     try {
       const data = await api(path, { method: "POST" });
-      const extra = data.coinAwarded ? `+${data.coinAwarded} coin` : data.tokensAwarded ? `+${data.tokensAwarded} tokens` : (data.coin !== undefined ? `${data.coin} coin` : "");
+      const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : (data.coin !== undefined ? STRINGS.battle.rewardPlainCoin(data.coin) : "");
       battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
       battleResult.appendChild(replayLink(data.battleId));
       await refreshAll();
@@ -699,7 +689,7 @@ function renderDashboard(user) {
   campaignBtn.addEventListener("click", () => runAttempt("/campaign/attempt", campaignBtn));
   for (const cls of LADDER_CLASSES) ladderBtns[cls].addEventListener("click", () => runAttempt(`/ladder/${cls}/attempt`, ladderBtns[cls]));
 
-  const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, "Loading battle history…")]);
+  const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, STRINGS.battle.loadingHistory)]);
 
   // ---- Chat: one global room, polled every few seconds. Lives in the center column, between
   // the two sidebars, per the layout brief -- not a modal, not full-width. ----
@@ -726,12 +716,12 @@ function renderDashboard(user) {
     );
   }
 
-  const chatLog = el("div", { class: "chat-log" }, [el("div", { class: "chat-empty" }, "No messages yet — say hello.")]);
+  const chatLog = el("div", { class: "chat-log" }, [el("div", { class: "chat-empty" }, STRINGS.chat.emptyState)]);
   const chatInput = el("input", {
-    type: "text", placeholder: "Message the room…", maxlength: "500",
-    title: "Supports **bold**, *italic*, ~~strikethrough~~, and emoji",
+    type: "text", placeholder: STRINGS.chat.inputPlaceholder, maxlength: "500",
+    title: STRINGS.chat.inputTooltip,
   });
-  const chatSendBtn = el("button", { class: "primary" }, "Send");
+  const chatSendBtn = el("button", { class: "primary" }, STRINGS.chat.sendButton);
   let lastMessageId = 0;
   let chatLoaded = false;
 
@@ -802,7 +792,7 @@ function renderDashboard(user) {
     el("div", { class: "chat-input-row" }, [chatInput, chatSendBtn]),
   ]);
   const collapseGlyph = el("span", { class: "icon" });
-  const chatCollapseBtn = el("button", { class: "chat-collapse-btn", title: "Collapse chat" }, [collapseGlyph]);
+  const chatCollapseBtn = el("button", { class: "chat-collapse-btn", title: STRINGS.chat.collapseButtonTitle }, [collapseGlyph]);
   const chatBar = el("div", { class: "chat-bar" }, [
     el("span", {}), // left spacer so the grip visually centers
     el("div", { class: "grip" }, [el("div", { class: "grip-line" })]),
@@ -814,7 +804,7 @@ function renderDashboard(user) {
     chatPanel.classList.toggle("collapsed", chatCollapsed);
     chatPanel.style.height = chatCollapsed ? "" : `${chatHeight}px`;
     collapseGlyph.innerHTML = chatCollapsed ? "&#9650;" : "&#9660;";
-    chatCollapseBtn.title = chatCollapsed ? "Expand chat" : "Collapse chat";
+    chatCollapseBtn.title = chatCollapsed ? STRINGS.chat.expandButtonTitle : STRINGS.chat.collapseButtonTitle;
   }
   chatCollapseBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -862,20 +852,20 @@ function renderDashboard(user) {
   let marketSide = "buy";
 
   const marketTabButtons = Object.fromEntries(MARKET_TOKEN_TYPES.map((t) => [t, el("button", { class: `slot-btn ${t === marketTokenType ? "selected" : ""}` }, t)]));
-  const marketLastTrade = el("div", { class: "market-last-trade" }, "Loading market…");
+  const marketLastTrade = el("div", { class: "market-last-trade" }, STRINGS.market.loadingMarket);
   const marketBuyCol = el("div", { class: "market-book-col" });
   const marketSellCol = el("div", { class: "market-book-col" });
   const marketError = el("div", { class: "error-box" });
-  const marketMyOrdersBox = el("div", { class: "roster-list market-my-orders" }, [el("div", { class: "history-row empty" }, "Loading your orders…")]);
+  const marketMyOrdersBox = el("div", { class: "roster-list market-my-orders" }, [el("div", { class: "history-row empty" }, STRINGS.market.loadingMyOrders)]);
 
-  const sideBuyBtn = el("button", { class: "slot-btn buy selected" }, "Buy");
-  const sideSellBtn = el("button", { class: "slot-btn sell" }, "Sell");
+  const sideBuyBtn = el("button", { class: "slot-btn buy selected" }, STRINGS.market.buyToggle);
+  const sideSellBtn = el("button", { class: "slot-btn sell" }, STRINGS.market.sellToggle);
   sideBuyBtn.addEventListener("click", () => { marketSide = "buy"; sideBuyBtn.classList.add("selected"); sideSellBtn.classList.remove("selected"); });
   sideSellBtn.addEventListener("click", () => { marketSide = "sell"; sideSellBtn.classList.add("selected"); sideBuyBtn.classList.remove("selected"); });
 
   const qtyInput = el("input", { type: "number", min: "1", step: "1", value: "1" });
   const priceInput = el("input", { type: "number", min: "1", step: "1", value: "1" });
-  const placeOrderBtn = el("button", { class: "primary" }, "Place Order");
+  const placeOrderBtn = el("button", { class: "primary" }, STRINGS.market.placeOrder);
   placeOrderBtn.style.width = "auto";
   placeOrderBtn.style.marginTop = "0";
   placeOrderBtn.addEventListener("click", async () => {
@@ -896,12 +886,12 @@ function renderDashboard(user) {
 
   function renderBookColumn(col, levels, side) {
     col.innerHTML = "";
-    col.appendChild(el("h4", {}, side === "buy" ? "Buy orders" : "Sell orders"));
-    if (!levels.length) { col.appendChild(el("div", { class: "market-empty-book" }, `No open ${side} orders.`)); return; }
+    col.appendChild(el("h4", {}, side === "buy" ? STRINGS.market.buyOrdersHeading : STRINGS.market.sellOrdersHeading));
+    if (!levels.length) { col.appendChild(el("div", { class: "market-empty-book" }, STRINGS.market.noOpenOrders(side))); return; }
     for (const level of levels) {
       col.appendChild(el("div", { class: `market-level ${side}` }, [
-        el("span", {}, `${level.price} coin`),
-        el("span", {}, `× ${level.quantity}`),
+        el("span", {}, STRINGS.market.bookLevelPrice(level.price)),
+        el("span", {}, STRINGS.market.bookLevelQuantity(level.quantity)),
       ]));
     }
   }
@@ -911,16 +901,16 @@ function renderDashboard(user) {
     renderBookColumn(marketBuyCol, book.buys, "buy");
     renderBookColumn(marketSellCol, book.sells, "sell");
     marketLastTrade.innerHTML = book.lastTrade
-      ? `Last trade: <strong>${book.lastTrade.price} coin</strong> × ${book.lastTrade.quantity}`
-      : "No trades yet for this token.";
+      ? STRINGS.market.lastTrade(book.lastTrade.price, book.lastTrade.quantity)
+      : STRINGS.market.noTradesYet;
 
     marketMyOrdersBox.innerHTML = "";
     if (!mine.orders.length) {
-      marketMyOrdersBox.appendChild(el("div", { class: "history-row empty" }, "You have no open orders."));
+      marketMyOrdersBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.market.noOpenOrdersOfMine));
       return;
     }
     for (const o of mine.orders) {
-      const cancelBtn = el("button", { class: "secondary" }, "Cancel");
+      const cancelBtn = el("button", { class: "secondary" }, STRINGS.market.cancelOrder);
       cancelBtn.addEventListener("click", async () => {
         cancelBtn.disabled = true;
         try {
@@ -933,7 +923,7 @@ function renderDashboard(user) {
         }
       });
       marketMyOrdersBox.appendChild(el("div", { class: "history-row" }, [
-        el("span", {}, [el("span", { class: `side-tag ${o.side}` }, o.side), `${o.token_type}: ${o.remaining}/${o.quantity} @ ${o.price} coin`]),
+        el("span", {}, [el("span", { class: `side-tag ${o.side}` }, o.side), STRINGS.market.myOrderLine(o.token_type, o.remaining, o.quantity, o.price)]),
         cancelBtn,
       ]));
     }
@@ -947,75 +937,67 @@ function renderDashboard(user) {
   }
 
   const marketPanel = el("div", { class: "panel" }, [
-    sectionLabel("coins", "Token Market"),
+    sectionLabel("coins", STRINGS.market.sectionLabel),
     el("div", { class: "market-tabs" }, MARKET_TOKEN_TYPES.map((t) => marketTabButtons[t])),
     marketLastTrade,
     el("div", { class: "market-book" }, [marketBuyCol, marketSellCol]),
     el("div", { class: "market-form" }, [
       el("div", { class: "side-toggle" }, [sideBuyBtn, sideSellBtn]),
-      el("div", { class: "field-small" }, [el("label", {}, "Quantity"), qtyInput]),
-      el("div", { class: "field-small" }, [el("label", {}, "Price/unit"), priceInput]),
+      el("div", { class: "field-small" }, [el("label", {}, STRINGS.market.quantityLabel), qtyInput]),
+      el("div", { class: "field-small" }, [el("label", {}, STRINGS.market.priceLabel), priceInput]),
       placeOrderBtn,
     ]),
     marketError,
-    sectionLabel("history", "My open orders"),
+    sectionLabel("history", STRINGS.market.myOpenOrdersSectionLabel),
     marketMyOrdersBox,
   ]);
   marketPanel.style.display = "none";
 
   const activityView = el("div", {}, [
-    el("div", { class: "panel" }, [sectionLabel("swords", "What's going on"), battleResult]),
-    el("div", { class: "panel" }, [sectionLabel("history", "Recent battles"), historyBox]),
+    el("div", { class: "panel" }, [sectionLabel("swords", STRINGS.battle.whatsGoingOn), battleResult]),
+    el("div", { class: "panel" }, [sectionLabel("history", STRINGS.battle.recentBattles), historyBox]),
   ]);
 
   // ---- Leaderboard: ranked by progression (tier, then level), coin as the tiebreaker --
   // matches exactly what the server itself ranks by. ----
-  const leaderboardBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, "Loading leaderboard…")]);
+  const leaderboardBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, STRINGS.leaderboard.loading)]);
   async function refreshLeaderboard() {
     const data = await api("/leaderboard");
     leaderboardBox.innerHTML = "";
-    if (!data.entries.length) { leaderboardBox.appendChild(el("div", { class: "history-row empty" }, "No players yet.")); return; }
+    if (!data.entries.length) { leaderboardBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.leaderboard.empty)); return; }
     for (const e of data.entries) {
       const mine = e.username === user.username;
       leaderboardBox.appendChild(el("div", { class: `history-row ${mine ? "leaderboard-mine" : ""}` }, [
-        el("span", {}, `#${e.rank} ${e.username}`),
-        el("span", {}, `Tier ${e.tier}, Lv ${e.level} — ${e.coin} coin`),
+        el("span", {}, STRINGS.leaderboard.rankLine(e.rank, e.username)),
+        el("span", {}, STRINGS.leaderboard.progressLine(e.tier, e.level, e.coin)),
       ]));
     }
   }
-  const leaderboardPanel = el("div", { class: "panel" }, [sectionLabel("leaderboard", "Leaderboard"), leaderboardBox]);
+  const leaderboardPanel = el("div", { class: "panel" }, [sectionLabel("leaderboard", STRINGS.leaderboard.sectionLabel), leaderboardBox]);
   leaderboardPanel.style.display = "none";
 
-  // ---- Game guide: static content, written for a first-timer, not a dry mechanics dump. ----
-  const GUIDE_SECTIONS = [
-    { title: "The shape of a fight", body: "Every battle comes down to three classes chasing each other in a circle: Magic beats Melee, Melee beats Ranged, and Ranged beats Magic. Land a hit with the class that counters your opponent's and you'll deal 25% more damage than usual — miss that matchup and you're the one eating the bonus instead. Wark sits outside the triangle entirely: no bonus, no penalty against anyone, just a tanky, dependable wall of a class with nothing to exploit." },
-    { title: "Affinities: the fight underneath the fight", body: "Beneath the three classes sit nine real affinities — Water/Fire/Nature for Magic, Slash/Stab/Smash for Melee, Bow/Light Crossbow/Heavy Crossbow for Ranged — each with its own favorable and unfavorable matchups, worth double or half damage. Your own affinity's basic attack also hits 25% harder than an off-affinity one, so a fighter built around Water will always want Water's own basic in its kit." },
-    { title: "Building a fighter", body: "Every fighter has four move slots plus a Special. Slot 1 is always your own affinity's basic attack, and Slot 2 is a fixed signature move tied to that affinity — neither is a choice, they come free. Slot 3 draws from your class's own ability pool (or one of your class's other two basics, if you'd rather diversify your damage type). Slot 4 is generic — Protect, Cleanse, Haste, Slow, Purge, or Toxin — the same six options no matter what you're playing. Special is a once-per-battle move from a shared pool of five: Insanity, Invincible, Revival Chant, Mystic, or Fierce. Boots round things out, trading speed for power or survivability. None of it is locked in at creation — open the team editor any time to reshuffle a fighter's loadout." },
-    { title: "Tiers and the campaign", body: "Your tier doubles as your team size — Tier 1 is a 1v1, Tier 5 is a full 5v5. Each tier has 10 levels: the first nine are freshly generated every attempt, so a loss just means try again, not face the exact same wall twice. Level 10 is a hand-authored boss fight." },
-    { title: "Farming the ladders", body: "Each of the three farming ladders is locked to one class, and winning earns that class's token. Bringing the class that counters the ladder's is the efficient way to farm it — anything else still works, just less cleanly. Wark costs one token of every type to field, which is deliberate: if Wark becomes the strongest pick, demand for all three tokens rises, and the economy pulls itself back into balance." },
-    { title: "The token market", body: "Can't farm what you're short on fast enough? Trade for it. The market is a real order book — place a buy order naming the price you'll pay, or a sell order naming the price you'll accept, and it matches automatically against the best available offer the moment it can. Anything that doesn't fully fill just sits in the book until it does, or until you cancel it and get back whatever's left unfilled." },
-    { title: "Replays", body: "Every battle you fight is saved. Open one from Recent Battles or your match history to watch it turn by turn — including, for most turns, a finer-grained view of each side's action resolving one at a time before the next begins." },
-  ];
+  // ---- Game guide: static content, written for a first-timer, not a dry mechanics dump.
+  // Content lives in strings.js (STRINGS.guide.sections). ----
   const guidePanel = el("div", { class: "panel" }, [
-    sectionLabel("guide", "Game Guide"),
-    ...GUIDE_SECTIONS.map((s) => el("div", { class: "guide-section" }, [el("h4", {}, s.title), el("p", {}, s.body)])),
+    sectionLabel("guide", STRINGS.guide.sectionLabel),
+    ...STRINGS.guide.sections.map((s) => el("div", { class: "guide-section" }, [el("h4", {}, s.title), el("p", {}, s.body)])),
   ]);
   guidePanel.style.display = "none";
 
   // ---- Settings: account info + password change. ----
-  const currentPwInput = el("input", { type: "password", placeholder: "Current password", autocomplete: "current-password" });
-  const newPwInput = el("input", { type: "password", placeholder: "New password (min 6 characters)", autocomplete: "new-password" });
-  const confirmPwInput = el("input", { type: "password", placeholder: "Confirm new password", autocomplete: "new-password" });
+  const currentPwInput = el("input", { type: "password", placeholder: STRINGS.settings.currentPasswordPlaceholder, autocomplete: "current-password" });
+  const newPwInput = el("input", { type: "password", placeholder: STRINGS.settings.newPasswordPlaceholder, autocomplete: "new-password" });
+  const confirmPwInput = el("input", { type: "password", placeholder: STRINGS.settings.confirmPasswordPlaceholder, autocomplete: "new-password" });
   const settingsError = el("div", { class: "error-box" });
-  const settingsSuccess = el("div", { class: "result-banner win" }, "Password changed.");
+  const settingsSuccess = el("div", { class: "result-banner win" }, STRINGS.settings.passwordChanged);
   settingsSuccess.style.display = "none";
-  const changePwBtn = el("button", { class: "primary" }, "Change Password");
+  const changePwBtn = el("button", { class: "primary" }, STRINGS.settings.changePasswordButton);
   changePwBtn.style.width = "auto";
   changePwBtn.addEventListener("click", async () => {
     settingsError.classList.remove("show");
     settingsSuccess.style.display = "none";
     if (!newPwInput.value || newPwInput.value !== confirmPwInput.value) {
-      settingsError.textContent = "New password and confirmation don't match.";
+      settingsError.textContent = STRINGS.settings.errorPasswordMismatch;
       settingsError.classList.add("show");
       return;
     }
@@ -1036,19 +1018,19 @@ function renderDashboard(user) {
   // anonymized). Two-step: reveal a confirm form requiring the real password before the
   // destructive action itself is reachable, matching how the password-change flow already
   // requires re-authentication for a sensitive account change. ----
-  const deleteConfirmPwInput = el("input", { type: "password", placeholder: "Enter your password to confirm", autocomplete: "current-password" });
+  const deleteConfirmPwInput = el("input", { type: "password", placeholder: STRINGS.settings.deleteConfirmPasswordPlaceholder, autocomplete: "current-password" });
   const deleteError = el("div", { class: "error-box" });
-  const deleteConfirmBtn = el("button", { class: "primary btn-danger" }, "Permanently Delete My Account");
+  const deleteConfirmBtn = el("button", { class: "primary btn-danger" }, STRINGS.settings.deleteConfirmButton);
   deleteConfirmBtn.style.width = "auto";
-  const deleteCancelBtn = el("button", { class: "secondary" }, "Cancel");
+  const deleteCancelBtn = el("button", { class: "secondary" }, STRINGS.settings.deleteCancelButton);
   const deleteConfirmForm = el("div", { class: "danger-confirm" }, [
-    el("p", {}, "This permanently deletes your account, characters, battle history, and chat messages. Trades you've made stay on record for the other trader, with your identity removed from them. This can't be undone."),
+    el("p", {}, STRINGS.settings.deleteConfirmWarning),
     el("div", { class: "field" }, [deleteConfirmPwInput]),
     deleteError,
     el("div", { class: "btn-row" }, [deleteConfirmBtn, deleteCancelBtn]),
   ]);
   deleteConfirmForm.style.display = "none";
-  const deleteStartBtn = el("button", { class: "secondary btn-danger" }, "Delete Account");
+  const deleteStartBtn = el("button", { class: "secondary btn-danger" }, STRINGS.settings.deleteAccountButton);
   deleteStartBtn.addEventListener("click", () => { deleteStartBtn.style.display = "none"; deleteConfirmForm.style.display = "block"; });
   deleteCancelBtn.addEventListener("click", () => {
     deleteConfirmForm.style.display = "none";
@@ -1059,7 +1041,7 @@ function renderDashboard(user) {
   deleteConfirmBtn.addEventListener("click", async () => {
     deleteError.classList.remove("show");
     if (!deleteConfirmPwInput.value) {
-      deleteError.textContent = "Enter your password to confirm.";
+      deleteError.textContent = STRINGS.settings.errorDeletePasswordRequired;
       deleteError.classList.add("show");
       return;
     }
@@ -1076,18 +1058,18 @@ function renderDashboard(user) {
   });
 
   const settingsPanel = el("div", { class: "panel" }, [
-    sectionLabel("settings", "Settings"),
-    el("div", { class: "roster-list" }, [el("div", { class: "history-row" }, [el("span", {}, "Username"), el("span", {}, user.username)])]),
-    el("label", { class: "section-label", style: "margin-top:22px" }, "Change password"),
+    sectionLabel("settings", STRINGS.settings.sectionLabel),
+    el("div", { class: "roster-list" }, [el("div", { class: "history-row" }, [el("span", {}, STRINGS.settings.usernameFieldLabel), el("span", {}, user.username)])]),
+    el("label", { class: "section-label", style: "margin-top:22px" }, STRINGS.settings.changePasswordSectionLabel),
     el("div", { class: "field" }, [currentPwInput]),
     el("div", { class: "field" }, [newPwInput]),
     el("div", { class: "field" }, [confirmPwInput]),
     settingsSuccess,
     settingsError,
     changePwBtn,
-    sectionLabel("guide", "Privacy Policy"),
+    sectionLabel("guide", STRINGS.settings.privacyPolicySectionLabel),
     ...privacySections(),
-    el("label", { class: "section-label danger-label", style: "margin-top:26px" }, "Danger zone"),
+    el("label", { class: "section-label danger-label", style: "margin-top:26px" }, STRINGS.settings.dangerZoneSectionLabel),
     deleteStartBtn,
     deleteConfirmForm,
   ]);
@@ -1096,10 +1078,10 @@ function renderDashboard(user) {
   // ---- Center view switching: Activity is home; Market/Leaderboard/Guide/Settings each swap
   // in over it rather than living as separate pages, so the layout (header/sidebars/chat) never
   // has to rebuild. ----
-  const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("coins", 15) }), "Market"]);
-  const leaderboardNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("leaderboard", 15) }), "Leaderboard"]);
-  const guideNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("guide", 15) }), "Game Guide"]);
-  const settingsNavBtn = el("button", { class: "nav-btn settings-nav-btn" }, [el("span", { html: icon("settings", 15) }), "Settings"]);
+  const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("coins", 15) }), STRINGS.battle.navMarket]);
+  const leaderboardNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("leaderboard", 15) }), STRINGS.battle.navLeaderboard]);
+  const guideNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("guide", 15) }), STRINGS.battle.navGuide]);
+  const settingsNavBtn = el("button", { class: "nav-btn settings-nav-btn" }, [el("span", { html: icon("settings", 15) }), STRINGS.battle.navSettings]);
 
   const CENTER_VIEWS = { activity: activityView, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, settings: settingsPanel };
   const NAV_BUTTONS = { market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, settings: settingsNavBtn };
@@ -1121,11 +1103,11 @@ function renderDashboard(user) {
   const leftSidebar = el("div", { class: "sidebar left" }, [
     el("div", { class: "sidebar-panel sidebar-panel-column" }, [
       el("div", {}, [
-        sectionLabel("swords", "Battle"),
+        sectionLabel("swords", STRINGS.battle.sectionLabel),
         subtitle,
         el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
         battleError,
-        sectionLabel("coins", "Browse"),
+        sectionLabel("coins", STRINGS.battle.browseSectionLabel),
         marketNavBtn,
         leaderboardNavBtn,
         guideNavBtn,
@@ -1142,7 +1124,7 @@ function renderDashboard(user) {
 
   const rightSidebar = el("div", { class: "sidebar right" }, [
     el("div", { class: "sidebar-panel" }, [
-      sectionLabel("users", "Your team"),
+      sectionLabel("users", STRINGS.roster.sectionLabel),
       teamStrip,
       rosterBox,
       el("div", { class: "create-form" }, [classSelect, affSelect, createBtn]),
@@ -1156,16 +1138,16 @@ function renderDashboard(user) {
   const shell = el("div", { class: "app-shell" }, [
     el("div", { class: "app-header" }, [
       el("div", { class: "identity" }, [
-        el("h1", {}, [el("span", { html: icon("swords", 18) }), `Welcome, ${user.username}`]),
+        el("h1", {}, [el("span", { html: icon("swords", 18) }), STRINGS.dashboard.header.welcome(user.username)]),
       ]),
       el("div", { class: "header-stats" }, [
-        el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Coin"), statCoin]),
-        el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Magic"), statMagic]),
-        el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Melee"), statMelee]),
-        el("div", { class: "header-stat" }, [el("div", { class: "label" }, "Ranged"), statRanged]),
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.coin), statCoin]),
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.magic), statMagic]),
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.melee), statMelee]),
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.ranged), statRanged]),
       ]),
       el("div", { class: "header-actions" }, [
-        el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, [el("span", { html: icon("logOut", 14) }), "Log out"]),
+        el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, [el("span", { html: icon("logOut", 14) }), STRINGS.dashboard.header.logOut]),
       ]),
     ]),
     el("div", { class: "app-body" }, [
@@ -1184,7 +1166,7 @@ function renderDashboard(user) {
     ]),
   ]);
   root.appendChild(shell);
-  if (!battleResult.childNodes.length) battleResult.appendChild(el("div", { class: "empty-note" }, "Fight from the Battle panel to see the result here."));
+  if (!battleResult.childNodes.length) battleResult.appendChild(el("div", { class: "empty-note" }, STRINGS.battle.noResultYet));
 
   // The active team's affinity composition at a glance -- one swatch per tier slot. This reads
   // a real mechanical fact (does this team have any coverage diversity, or is it one affinity
@@ -1200,7 +1182,7 @@ function renderDashboard(user) {
       }
       const color = AFFINITY_COLOR[c.aff] || "#8B8F98";
       teamStrip.appendChild(el("div", {
-        class: "team-swatch", title: `${c.aff} ${c.cls}`,
+        class: "team-swatch", title: STRINGS.roster.nameDisplay(c.aff, c.cls),
         style: `background:${color}; color:${textColorFor(color)};`,
       }, AFFINITY_LABEL[c.aff] || c.aff));
     }
@@ -1209,7 +1191,7 @@ function renderDashboard(user) {
   function renderRoster(roster, tier) {
     rosterBox.innerHTML = "";
     if (!roster.length) {
-      rosterBox.appendChild(el("div", { class: "roster-row empty" }, "No characters yet."));
+      rosterBox.appendChild(el("div", { class: "roster-row empty" }, STRINGS.roster.empty));
       return;
     }
     const takenSlots = new Set(roster.filter((c) => c.slot_position !== null).map((c) => c.slot_position));
@@ -1220,7 +1202,7 @@ function renderDashboard(user) {
       const isActive = c.slot_position !== null;
       const isOpen = expandedCharId === c.id;
 
-      const toggleBtn = el("button", { class: "secondary" }, isActive ? "Bench" : "Activate");
+      const toggleBtn = el("button", { class: "secondary" }, isActive ? STRINGS.roster.benchButton : STRINGS.roster.activateButton);
       if (!isActive && nextFreeSlot === null) toggleBtn.disabled = true;
       toggleBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
@@ -1246,10 +1228,10 @@ function renderDashboard(user) {
       }, [
         el("span", { class: "name" }, [
           el("span", { class: "aff-dot", style: `background:${affColor}` }),
-          `${c.aff} ${c.cls}`,
+          STRINGS.roster.nameDisplay(c.aff, c.cls),
         ]),
         el("div", { class: "actions" }, [
-          el("span", { class: `badge ${isActive ? "active" : ""}` }, isActive ? `Active (slot ${c.slot_position})` : "Benched"),
+          el("span", { class: `badge ${isActive ? "active" : ""}` }, isActive ? STRINGS.roster.activeSlot(c.slot_position) : STRINGS.roster.benched),
           toggleBtn,
           el("span", { class: `chevron ${isOpen ? "open" : ""}`, html: "&#9656;" }),
         ]),
@@ -1264,10 +1246,10 @@ function renderDashboard(user) {
   // Slot 1/2 are shown for context but aren't choices -- they're automatic (own basic, fixed
   // signature), same as the real battle engine treats them.
   function buildCharEditor(c) {
-    const container = el("div", { class: "char-editor" }, [el("div", { class: "editor-loading" }, "Loading ability options…")]);
+    const container = el("div", { class: "char-editor" }, [el("div", { class: "editor-loading" }, STRINGS.roster.editorLoading)]);
 
     const bootsRow = el("div", { class: "slot-block" }, [
-      el("div", { class: "slot-label" }, "Boots"),
+      el("div", { class: "slot-label" }, STRINGS.roster.editorBoots),
       el("div", { class: "slot-options" }, BOOTS_OPTIONS.map((b) => {
         const btn = el("button", { class: `slot-btn ${c.boots === b ? "selected" : ""}` }, b);
         btn.addEventListener("click", () => saveLoadout(c, { boots: b }, btn));
@@ -1280,19 +1262,19 @@ function renderDashboard(user) {
       container.appendChild(bootsRow);
 
       container.appendChild(el("div", { class: "slot-block" }, [
-        el("div", { class: "slot-label" }, "Slot 1 & 2 — automatic"),
+        el("div", { class: "slot-label" }, STRINGS.roster.editorAutoSlots),
         el("div", { class: "slot-options" }, [
-          el("span", { class: "auto-slot" }, [opts.slot1.name, el("span", { class: "tag" }, "own basic")]),
-          opts.slot2 ? el("span", { class: "auto-slot" }, [opts.slot2.name, el("span", { class: "tag" }, "signature")]) : null,
+          el("span", { class: "auto-slot" }, [opts.slot1.name, el("span", { class: "tag" }, STRINGS.roster.editorOwnBasicTag)]),
+          opts.slot2 ? el("span", { class: "auto-slot" }, [opts.slot2.name, el("span", { class: "tag" }, STRINGS.roster.editorSignatureTag)]) : null,
         ]),
       ]));
 
-      container.appendChild(slotBlock("Slot 3", opts.slot3choices, c.slot3, (id, btn) => saveLoadout(c, { slot3: id }, btn)));
-      container.appendChild(slotBlock("Slot 4", opts.slot4choices, c.slot4, (id, btn) => saveLoadout(c, { slot4: id }, btn)));
-      container.appendChild(slotBlock("Special", opts.specialChoices, c.special, (id, btn) => saveLoadout(c, { special: id }, btn)));
+      container.appendChild(slotBlock(STRINGS.roster.editorSlot3, opts.slot3choices, c.slot3, (id, btn) => saveLoadout(c, { slot3: id }, btn)));
+      container.appendChild(slotBlock(STRINGS.roster.editorSlot4, opts.slot4choices, c.slot4, (id, btn) => saveLoadout(c, { slot4: id }, btn)));
+      container.appendChild(slotBlock(STRINGS.roster.editorSpecial, opts.specialChoices, c.special, (id, btn) => saveLoadout(c, { special: id }, btn)));
     }).catch((e) => {
       container.innerHTML = "";
-      container.appendChild(el("div", { class: "editor-loading" }, `Couldn't load ability options: ${e.message}`));
+      container.appendChild(el("div", { class: "editor-loading" }, STRINGS.roster.editorCouldntLoad(e.message)));
     });
 
     return container;
@@ -1302,7 +1284,7 @@ function renderDashboard(user) {
     return el("div", { class: "slot-block" }, [
       el("div", { class: "slot-label" }, label),
       el("div", { class: "slot-options" }, choices.map((a) => {
-        const btn = el("button", { class: `slot-btn ${selectedId === a.id ? "selected" : ""}`, title: a.note || "" }, `${a.name} (${a.manaCost ?? 0} mana)`);
+        const btn = el("button", { class: `slot-btn ${selectedId === a.id ? "selected" : ""}`, title: a.note || "" }, STRINGS.roster.slotOptionLabel(a.name, a.manaCost));
         btn.addEventListener("click", () => onPick(a.id, btn));
         return btn;
       })),
@@ -1326,14 +1308,14 @@ function renderDashboard(user) {
   function renderHistory(battles) {
     historyBox.innerHTML = "";
     if (!battles.length) {
-      historyBox.appendChild(el("div", { class: "history-row empty" }, "No battles yet."));
+      historyBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.battle.noBattlesYet));
       return;
     }
     for (const b of battles) {
       historyBox.appendChild(el("div", { class: "history-row" }, [
         el("span", {}, [
-          `${b.opponent_kind} (${b.opponent_ref}) — `,
-          el("span", { class: `badge ${b.winner === "L" ? "active" : ""}` }, b.winner === "L" ? "Won" : b.winner === "R" ? "Lost" : "Draw"),
+          STRINGS.battle.historyOpponentLine(b.opponent_kind, b.opponent_ref),
+          el("span", { class: `badge ${b.winner === "L" ? "active" : ""}` }, b.winner === "L" ? STRINGS.battle.outcomeWon : b.winner === "R" ? STRINGS.battle.outcomeLost : STRINGS.battle.outcomeDraw),
           el("div", { class: "history-meta" }, b.created_at),
         ]),
         replayLink(b.id),
@@ -1348,9 +1330,9 @@ function renderDashboard(user) {
     statMagic.textContent = String(me.user.magic_tokens);
     statMelee.textContent = String(me.user.melee_tokens);
     statRanged.textContent = String(me.user.ranged_tokens);
-    subtitle.textContent = `Tier ${me.user.tier}, Level ${me.user.level}`;
+    subtitle.textContent = STRINGS.battle.tierLevel(me.user.tier, me.user.level);
     campaignBtn.disabled = me.user.level === 10;
-    campaignBtn.title = me.user.level === 10 ? "Tier boss not implemented yet" : "";
+    campaignBtn.title = me.user.level === 10 ? STRINGS.battle.tierBossNotImplemented : "";
     renderTeamStrip(me.roster, me.user.tier);
     renderRoster(me.roster, me.user.tier);
     renderHistory(historyData.battles);
@@ -1358,9 +1340,9 @@ function renderDashboard(user) {
 
   refreshAll().catch(() => {
     rosterBox.innerHTML = "";
-    rosterBox.appendChild(el("div", { class: "roster-row empty" }, "Couldn't load your roster."));
+    rosterBox.appendChild(el("div", { class: "roster-row empty" }, STRINGS.dashboard.couldntLoadRoster));
     historyBox.innerHTML = "";
-    historyBox.appendChild(el("div", { class: "history-row empty" }, "Couldn't load battle history."));
+    historyBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.dashboard.couldntLoadHistory));
   });
 }
 
@@ -1368,7 +1350,7 @@ function renderDashboard(user) {
 async function boot() {
   const token = localStorage.getItem(TOKEN_KEY);
   if (!token) return renderAuthScreen("login");
-  document.getElementById("root").appendChild(el("p", { class: "loading-note" }, "Restoring your session…"));
+  document.getElementById("root").appendChild(el("p", { class: "loading-note" }, STRINGS.dashboard.restoringSession));
   try {
     const data = await api("/me");
     renderDashboard(data.user);

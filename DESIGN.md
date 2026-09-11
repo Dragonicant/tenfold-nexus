@@ -251,11 +251,17 @@ future help with.** Don't assume this is solved.
   differentiator here.
 - The in-game guide/tutorial text needs to be **extremely well-written and human**, not dry or
   robotic.
-- **Future request, not started yet**: every piece of user-facing text should live in an external
-  reference file, never hardcoded inline, specifically so it can be humanly audited in one pass
-  and so translation is easy later "if I cared." Worth setting up as a convention from the start
-  of any new UI work rather than retrofitting later, but nothing currently in the codebase does
-  this yet -- the login page built so far still has inline strings.
+- **Text externalization: established, standing convention.** Every piece of user-facing text in
+  `index.html` and `battle-replay-viewer.html` lives in `server/public/strings.js`, not inline --
+  a single flat file organized by feature area (`STRINGS.auth`, `STRINGS.market`, `STRINGS.guide`,
+  etc.), loaded via `<script src="strings.js">` before each page's own inline script. Static copy
+  is a plain string; text needing a real value baked in (a username, a price, a tier number) is a
+  small function returning a template literal, e.g. `STRINGS.battle.tierLevel(tier, level)`.
+  **Any new UI copy goes into strings.js first, referenced by key -- never a string literal
+  inline in the HTML/JS.** The point isn't translation infrastructure (no i18n library, no
+  build step, and none is planned) -- it's that the wording itself was largely AI-drafted and the
+  person building this wants one file where it can all be found and rewritten by hand, without
+  hunting through render logic to find where a given sentence lives.
 
 ### Community feature-priority signal (informal poll, in progress, 66 votes at last check, multi-
 select, "what does *your* essential PBBG include")
@@ -341,9 +347,7 @@ against a genuinely running server, not calling internal functions directly.
    issue rather than just changing its shape.
 4. **Tactics' player-facing conditional vocabulary.** What's actually checkable/scriptable has not
    been designed.
-5. **Text externalization.** Explicitly requested for later, not started -- current UI code
-   (the login page) still has inline strings.
-6. **The real coin/token numbers.** Every reward curve currently in the backend (`tier * 10` coin,
+5. **The real coin/token numbers.** Every reward curve currently in the backend (`tier * 10` coin,
    `tier` tokens) is a clearly-flagged placeholder, not a considered balance pass.
 
 ---
@@ -365,3 +369,9 @@ against a genuinely running server, not calling internal functions directly.
 - **There's a real appetite for switching between deep simulation/verification work and pure
   design conversation** depending on what's being decided -- when the conversation is about
   direction rather than mechanics, prefer talking it through over immediately building something.
+- **All user-facing text goes in `server/public/strings.js`, never inline -- no exceptions, this
+  is a firm standing rule, not a preference to weigh against convenience.** Any new label, button,
+  error message, or block of copy gets added there first and referenced by key. The reason is
+  practical, not architectural: a lot of this project's wording was AI-drafted, and the person
+  building this wants exactly one place to find and rewrite any sentence in the game by hand,
+  without having to trace through render logic to find where it lives.

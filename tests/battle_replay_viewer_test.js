@@ -13,7 +13,12 @@ function check(name, cond, detail) {
 }
 
 async function main() {
-  const html = fs.readFileSync(path.join(__dirname, "..", "public", "battle-replay-viewer.html"), "utf8");
+  let html = fs.readFileSync(path.join(__dirname, "..", "public", "battle-replay-viewer.html"), "utf8");
+  // The page now loads its text from strings.js via <script src>, but this test intentionally
+  // runs fully offline (no running server, no network) -- jsdom won't fetch an external script
+  // without a real fetch behind it, so inline the same file's content directly instead.
+  const stringsJs = fs.readFileSync(path.join(__dirname, "..", "public", "strings.js"), "utf8");
+  html = html.replace('<script src="strings.js"></script>', `<script>${stringsJs}</script>`);
   const dom = new JSDOM(html, { runScripts: "dangerously", url: "http://localhost/" });
   const { window } = dom;
 

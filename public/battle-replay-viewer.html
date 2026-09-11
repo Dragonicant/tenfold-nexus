@@ -100,14 +100,14 @@
 <div class="wrap">
   <a class="back-link" href="index.html">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-    Back to dashboard
+    <span id="back-link-label"></span>
   </a>
-  <h1>Battle Replay Viewer</h1>
-  <p class="subtitle">Loads a battle record JSON produced by capture_battle.js and plays it back turn by turn.</p>
+  <h1 id="page-heading"></h1>
+  <p class="subtitle" id="page-subtitle"></p>
 
   <div id="dropzone">
-    <div>Drop a battle_record.json file here, or click to choose one</div>
-    <div class="hint">Generate one with: node capture_battle.js "&lt;LeftPreset&gt;" Hard "&lt;RightPreset&gt;" Hard out.json</div>
+    <div id="dropzone-label"></div>
+    <div class="hint" id="dropzone-hint"></div>
     <input type="file" id="file-input" accept=".json">
   </div>
 
@@ -125,32 +125,50 @@
     <div id="turn-log"></div>
 
     <div class="controls">
-      <button id="btn-first" title="First turn">|&lt;</button>
-      <button id="btn-prev" title="Previous turn">&lt;</button>
-      <button id="btn-play" class="primary" title="Play/Pause">▶ Play</button>
-      <button id="btn-next" title="Next turn">&gt;</button>
-      <button id="btn-last" title="Last turn">&gt;|</button>
+      <button id="btn-first">|&lt;</button>
+      <button id="btn-prev">&lt;</button>
+      <button id="btn-play" class="primary"></button>
+      <button id="btn-next">&gt;</button>
+      <button id="btn-last">&gt;|</button>
       <input type="range" id="turn-slider" min="0" max="0" value="0">
-      <div id="turn-counter">Turn 0 / 0</div>
+      <div id="turn-counter"></div>
       <select id="speed">
-        <option value="1200">Slow</option>
-        <option value="700" selected>Normal</option>
-        <option value="350">Fast</option>
+        <option value="1200" id="speed-slow"></option>
+        <option value="700" selected id="speed-normal"></option>
+        <option value="350" id="speed-fast"></option>
       </select>
     </div>
 
-    <div class="load-new"><button id="btn-load-new">Load a different battle</button></div>
+    <div class="load-new"><button id="btn-load-new"></button></div>
   </div>
 </div>
 
+<script src="strings.js"></script>
 <script>
+document.getElementById("back-link-label").textContent = STRINGS.replay.backToDashboard;
+document.getElementById("page-heading").textContent = STRINGS.replay.heading;
+document.getElementById("page-subtitle").textContent = STRINGS.replay.subtitle;
+document.getElementById("dropzone-label").textContent = STRINGS.replay.dropzoneLabel;
+document.getElementById("dropzone-hint").innerHTML = STRINGS.replay.dropzoneHint;
+document.getElementById("btn-first").title = STRINGS.replay.firstTurnTitle;
+document.getElementById("btn-prev").title = STRINGS.replay.prevTurnTitle;
+document.getElementById("btn-play").title = STRINGS.replay.playPauseTitle;
+document.getElementById("btn-play").textContent = STRINGS.replay.playLabel;
+document.getElementById("btn-next").title = STRINGS.replay.nextTurnTitle;
+document.getElementById("btn-last").title = STRINGS.replay.lastTurnTitle;
+document.getElementById("turn-counter").textContent = STRINGS.replay.turnCounter(0, 0);
+document.getElementById("speed-slow").textContent = STRINGS.replay.speedSlow;
+document.getElementById("speed-normal").textContent = STRINGS.replay.speedNormal;
+document.getElementById("speed-fast").textContent = STRINGS.replay.speedFast;
+document.getElementById("btn-load-new").textContent = STRINGS.replay.loadDifferentBattle;
+
 const AFFINITY_COLOR = {
   Water: "#4CADE0", Fire: "#E8623A", Nature: "#6FAE4F",
   Slash: "#D9B23C", Stab: "#C97B3D", Smash: "#C13B3B",
   Bow: "#4F9E7A", LightCrossbow: "#6E82C9", HeavyCrossbow: "#9A6A3A",
   Wark: "#8B8F98",
 };
-const CLASS_LABEL = { Magic: "Mage", Melee: "Fighter", Ranged: "Ranger", Wark: "Wark" };
+const CLASS_LABEL = STRINGS.replay.classLabel;
 const AFFINITY_LABEL = {
   Water: "Water", Fire: "Fire", Nature: "Nature", Slash: "Slash", Stab: "Stab", Smash: "Smash",
   Bow: "Bow", LightCrossbow: "Light Crossbow", HeavyCrossbow: "Heavy Crossbow", Wark: "Wark",
@@ -176,7 +194,7 @@ function flattenToSteps(data) {
   // captured after this was added -- an older stored record without it just starts at Turn 1,
   // same as before.
   if (data.initial) {
-    out.push({ turnNum: 0, part: 1, totalParts: 1, log: ["Starting positions — no actions yet."], left: data.initial.left, right: data.initial.right });
+    out.push({ turnNum: 0, part: 1, totalParts: 1, log: [STRINGS.replay.startingPositions], left: data.initial.left, right: data.initial.right });
   }
   for (const turn of data.turns) {
     if (turn.half) {
@@ -214,7 +232,7 @@ function loadFile(file) {
       const data = JSON.parse(e.target.result);
       loadBattleData(data);
     } catch (err) {
-      alert("Couldn't load that file: " + err.message);
+      alert(STRINGS.replay.couldntLoadFile(err.message));
     }
   };
   reader.readAsText(file);
@@ -242,11 +260,11 @@ window.__replayViewer = { loadBattleData, goTo: (i) => goTo(i), getState: () => 
   const battleId = new URLSearchParams(location.search).get("battleId");
   if (!battleId) return;
   const token = localStorage.getItem("pbbg_token");
-  dropzone.querySelector("div").textContent = `Loading battle #${battleId}…`;
+  dropzone.querySelector("div").textContent = STRINGS.replay.loadingBattle(battleId);
   fetch(`/battles/${battleId}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
     .then((res) => res.json().then((data) => { if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`); return data; }))
     .then((data) => loadBattleData(data.battle.record))
-    .catch((err) => { dropzone.querySelector("div").textContent = `Couldn't load battle #${battleId}: ${err.message}`; });
+    .catch((err) => { dropzone.querySelector("div").textContent = STRINGS.replay.couldntLoadBattle(battleId, err.message); });
 })();
 
 function statusColorFor(hpFrac) {
@@ -316,7 +334,7 @@ function render() {
   if (isLastStep) {
     const w = battleData.winner;
     winnerTag.style.display = "inline-block";
-    winnerTag.textContent = w === "draw" ? "Draw" : w === "L" ? `${battleData.leftName} wins` : `${battleData.rightName} wins`;
+    winnerTag.textContent = w === "draw" ? STRINGS.replay.draw : w === "L" ? STRINGS.replay.sideWins(battleData.leftName) : STRINGS.replay.sideWins(battleData.rightName);
   } else {
     winnerTag.style.display = "none";
   }
@@ -326,15 +344,15 @@ function render() {
   renderSide(step.right, "panel-right", true, prevStep && prevStep.right);
 
   const logEl = document.getElementById("turn-log");
-  const marker = step.turnNum === 0 ? "— Start —" : `— Turn ${step.turnNum} —`;
+  const marker = step.turnNum === 0 ? STRINGS.replay.startMarker : STRINGS.replay.turnMarker(step.turnNum);
   logEl.innerHTML = `<div class="turn-marker">${marker}</div>` + step.log.filter((l) => !l.startsWith("—")).map((l) => `<div class="line">${l}</div>`).join("");
   logEl.scrollTop = logEl.scrollHeight;
 
   const lastTurnNum = steps[steps.length - 1].turnNum;
-  let counterText = step.turnNum === 0 ? "Before Turn 1" : `Turn ${step.turnNum} / ${lastTurnNum}`;
+  let counterText = step.turnNum === 0 ? STRINGS.replay.beforeTurn1 : STRINGS.replay.turnCounter(step.turnNum, lastTurnNum);
   if (step.totalParts > 1) {
     const actorName = step.firstSide === "L" ? battleData.leftName : battleData.rightName;
-    counterText += step.part === 1 ? ` — ${actorName} acts` : ` — turn resolves`;
+    counterText += step.part === 1 ? STRINGS.replay.actsSuffix(actorName) : STRINGS.replay.resolvesSuffix;
   }
   document.getElementById("turn-slider").value = currentIndex;
   document.getElementById("turn-counter").textContent = counterText;
@@ -362,11 +380,11 @@ document.getElementById("btn-load-new").onclick = () => {
 
 function stopPlaying() {
   if (playTimer) { clearInterval(playTimer); playTimer = null; }
-  document.getElementById("btn-play").textContent = "▶ Play";
+  document.getElementById("btn-play").textContent = STRINGS.replay.playLabel;
 }
 function startPlaying() {
   const speed = parseInt(document.getElementById("speed").value, 10);
-  document.getElementById("btn-play").textContent = "⏸ Pause";
+  document.getElementById("btn-play").textContent = STRINGS.replay.pauseLabel;
   playTimer = setInterval(() => {
     if (currentIndex >= steps.length - 1) { stopPlaying(); return; }
     goTo(currentIndex + 1);

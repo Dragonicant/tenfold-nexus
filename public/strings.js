@@ -1,0 +1,248 @@
+// ---------------------------------------------------------------------------------------------
+// All user-facing text for the game lives here, not inline in index.html/battle-replay-viewer.html.
+// This is a standing project convention (see DESIGN.md section 8), not a one-time cleanup: any
+// new UI copy -- a label, a button, an error message, a tooltip -- goes here first, then gets
+// referenced by key. The payoff is exactly what DESIGN.md names: every piece of player-facing
+// text can be audited in one pass by reading this one file top to bottom, and if the game is
+// ever localized, this is the one file that needs to change.
+//
+// No build step/bundler exists in this project, so this is a plain global, loaded via
+// <script src="strings.js"> before the page's own inline <script> runs.
+//
+// Two kinds of entries:
+//   - STATIC:  a plain string, used as-is:                        STRINGS.auth.usernameLabel
+//   - DYNAMIC: a function that returns a string, for text that needs a real value baked in at
+//     render time (a username, a tier number, a price): STRINGS.battle.tierLevel(tier, level).
+//     To hand-edit dynamic copy, just rewrite the text inside the template literal -- the
+//     ${...} parts are the only bits that have to stay put.
+// ---------------------------------------------------------------------------------------------
+const STRINGS = {
+  auth: {
+    usernamePlaceholder: "At least 3 characters",
+    passwordPlaceholderSignup: "At least 6 characters",
+    passwordPlaceholderLogin: "",
+    passwordShow: "show",
+    passwordHide: "hide",
+    submitSignup: "Create Account",
+    submitSignupLoading: "Creating account…",
+    submitLogin: "Log In",
+    submitLoginLoading: "Logging in…",
+    headingSignup: "Create your account",
+    headingLogin: "Welcome back",
+    subtitleSignup: "Takes about ten seconds.",
+    subtitleLogin: "Log in to pick up where you left off.",
+    usernameLabel: "Username",
+    passwordLabel: "Password",
+    ageConfirmLabel: "I confirm I am 13 years of age or older.",
+    agreePolicyPrefix: "I agree to the ",
+    agreePolicyLinkText: "Privacy Policy",
+    agreePolicySuffix: ".",
+    switchToLoginPrompt: "Already have an account? ",
+    switchToLoginLink: "Log in",
+    switchToSignupPrompt: "New here? ",
+    switchToSignupLink: "Create an account",
+    privacyPolicyLink: "Privacy Policy",
+    backLink: "← Back",
+    errorUsernameTooShort: "Username must be at least 3 characters.",
+    errorPasswordTooShort: "Password must be at least 6 characters.",
+    errorAgeNotConfirmed: "You must confirm you are 13 or older to create an account.",
+    errorPolicyNotAgreed: "You must agree to the Privacy Policy to create an account.",
+  },
+
+  privacy: {
+    heading: "Privacy Policy",
+    operator: "Thessaloniki Games",
+    // Real gap, not a stylistic placeholder -- replace with a real, monitored address before
+    // this is ever shown to a real user.
+    contactEmail: "[YOUR-CONTACT-EMAIL]",
+    // sections[0].body is a function -- bakes in operator + contactEmail at render time.
+    sections: [
+      { title: "Who we are", body: (operator, email) => `This Privacy Policy explains what data ${operator} ("we", "us") collects when you play the Game, why, and the rights you have over it. For any privacy request, contact ${email}.` },
+      { title: "What we collect", body: "Your username and a password — we only ever store a salted hash of it, never the password itself. Your coin and token balances, tier and level progress, and the characters you build (class, affinity, boots, and ability choices). The full turn-by-turn result of every battle you fight. Anything you post in the shared chat room, stored with your username and a timestamp — chat is visible to every other player, so treat it that way. The buy and sell orders you place and the trades you complete on the token market. A signed login token is kept in your own browser's storage to keep you logged in; we don't use tracking cookies and we don't log your IP address." },
+      { title: "Why we collect it", body: "Every piece of data above exists to run the game itself — your account, your team, your progress, the market, the chat room. None of it is used for advertising, and none of it is sold or given to anyone else." },
+      { title: "Who we share it with", body: "Nobody. We don't share, sell, or disclose your data to third parties. If that ever changes, this policy changes first, before we do it." },
+      { title: "How long we keep it", body: "For as long as your account exists. We don't currently delete inactive accounts automatically — your data stays until you ask us to remove it." },
+      { title: "Your rights", body: "You can change your password at any time from Settings. You can permanently delete your account, also from Settings — doing so erases your characters, battle history, and chat messages outright. Trades you've completed stay on record (the other trader's own history shouldn't disappear because you deleted your account), but your identity is removed from them first, so nothing left behind can be traced back to you." },
+      { title: "Who this is for", body: "The Game is not intended for players under 13. If we learn an account belongs to someone younger, we'll remove it." },
+      { title: "Changes to this policy", body: "If this policy changes in a way that matters, we'll make that clear the next time you log in, not just quietly edit this page." },
+    ],
+  },
+
+  dashboard: {
+    header: {
+      welcome: (username) => `Welcome, ${username}`,
+      logOut: "Log out",
+      coin: "Coin",
+      magic: "Magic",
+      melee: "Melee",
+      ranged: "Ranged",
+    },
+    restoringSession: "Restoring your session…",
+    couldntLoadRoster: "Couldn't load your roster.",
+    couldntLoadHistory: "Couldn't load battle history.",
+  },
+
+  battle: {
+    sectionLabel: "Battle",
+    tierLevel: (tier, level) => `Tier ${tier}, Level ${level}`,
+    fightCampaign: "Fight Campaign",
+    farmLadder: (cls) => `Farm ${cls} Ladder`,
+    browseSectionLabel: "Browse",
+    navMarket: "Market",
+    navLeaderboard: "Leaderboard",
+    navGuide: "Game Guide",
+    navSettings: "Settings",
+    tierBossNotImplemented: "Tier boss not implemented yet",
+    watchReplay: "Watch replay →",
+    whatsGoingOn: "What's going on",
+    noResultYet: "Fight from the Battle panel to see the result here.",
+    recentBattles: "Recent battles",
+    loadingHistory: "Loading battle history…",
+    noBattlesYet: "No battles yet.",
+    resultVictory: "Victory",
+    resultDefeat: "Defeat",
+    resultDraw: "Draw",
+    outcomeWon: "Won",
+    outcomeLost: "Lost",
+    outcomeDraw: "Draw",
+    resultBannerText: (label, score, extraText) => `${label}${score ? ": " + score : ""}${extraText ? " — " + extraText : ""}`,
+    rewardCoin: (amount) => `+${amount} coin`,
+    rewardTokens: (amount) => `+${amount} tokens`,
+    rewardPlainCoin: (coin) => `${coin} coin`,
+    historyOpponentLine: (kind, ref) => `${kind} (${ref}) — `,
+  },
+
+  roster: {
+    sectionLabel: "Your team",
+    loading: "Loading your roster…",
+    empty: "No characters yet.",
+    benchButton: "Bench",
+    activateButton: "Activate",
+    benched: "Benched",
+    activeSlot: (slot) => `Active (slot ${slot})`,
+    createCharacter: "Create Character",
+    editorLoading: "Loading ability options…",
+    editorBoots: "Boots",
+    editorAutoSlots: "Slot 1 & 2 — automatic",
+    editorOwnBasicTag: "own basic",
+    editorSignatureTag: "signature",
+    editorSlot3: "Slot 3",
+    editorSlot4: "Slot 4",
+    editorSpecial: "Special",
+    editorCouldntLoad: (message) => `Couldn't load ability options: ${message}`,
+    nameDisplay: (aff, cls) => `${aff} ${cls}`,
+    slotOptionLabel: (name, manaCost) => `${name} (${manaCost ?? 0} mana)`,
+  },
+
+  market: {
+    sectionLabel: "Token Market",
+    loadingMarket: "Loading market…",
+    loadingMyOrders: "Loading your orders…",
+    buyOrdersHeading: "Buy orders",
+    sellOrdersHeading: "Sell orders",
+    noOpenOrders: (side) => `No open ${side} orders.`,
+    quantityLabel: "Quantity",
+    priceLabel: "Price/unit",
+    buyToggle: "Buy",
+    sellToggle: "Sell",
+    placeOrder: "Place Order",
+    lastTrade: (price, quantity) => `Last trade: <strong>${price} coin</strong> × ${quantity}`,
+    noTradesYet: "No trades yet for this token.",
+    myOpenOrdersSectionLabel: "My open orders",
+    noOpenOrdersOfMine: "You have no open orders.",
+    cancelOrder: "Cancel",
+    bookLevelPrice: (price) => `${price} coin`,
+    bookLevelQuantity: (quantity) => `× ${quantity}`,
+    myOrderLine: (tokenType, remaining, quantity, price) => `${tokenType}: ${remaining}/${quantity} @ ${price} coin`,
+  },
+
+  leaderboard: {
+    sectionLabel: "Leaderboard",
+    loading: "Loading leaderboard…",
+    empty: "No players yet.",
+    rankLine: (rank, username) => `#${rank} ${username}`,
+    progressLine: (tier, level, coin) => `Tier ${tier}, Lv ${level} — ${coin} coin`,
+  },
+
+  guide: {
+    sectionLabel: "Game Guide",
+    sections: [
+      { title: "The shape of a fight", body: "Every battle comes down to three classes chasing each other in a circle: Magic beats Melee, Melee beats Ranged, and Ranged beats Magic. Land a hit with the class that counters your opponent's and you'll deal 25% more damage than usual — miss that matchup and you're the one eating the bonus instead. Wark sits outside the triangle entirely: no bonus, no penalty against anyone, just a tanky, dependable wall of a class with nothing to exploit." },
+      { title: "Affinities: the fight underneath the fight", body: "Beneath the three classes sit nine real affinities — Water/Fire/Nature for Magic, Slash/Stab/Smash for Melee, Bow/Light Crossbow/Heavy Crossbow for Ranged — each with its own favorable and unfavorable matchups, worth double or half damage. Your own affinity's basic attack also hits 25% harder than an off-affinity one, so a fighter built around Water will always want Water's own basic in its kit." },
+      { title: "Building a fighter", body: "Every fighter has four move slots plus a Special. Slot 1 is always your own affinity's basic attack, and Slot 2 is a fixed signature move tied to that affinity — neither is a choice, they come free. Slot 3 draws from your class's own ability pool (or one of your class's other two basics, if you'd rather diversify your damage type). Slot 4 is generic — Protect, Cleanse, Haste, Slow, Purge, or Toxin — the same six options no matter what you're playing. Special is a once-per-battle move from a shared pool of five: Insanity, Invincible, Revival Chant, Mystic, or Fierce. Boots round things out, trading speed for power or survivability. None of it is locked in at creation — open the team editor any time to reshuffle a fighter's loadout." },
+      { title: "Tiers and the campaign", body: "Your tier doubles as your team size — Tier 1 is a 1v1, Tier 5 is a full 5v5. Each tier has 10 levels: the first nine are freshly generated every attempt, so a loss just means try again, not face the exact same wall twice. Level 10 is a hand-authored boss fight." },
+      { title: "Farming the ladders", body: "Each of the three farming ladders is locked to one class, and winning earns that class's token. Bringing the class that counters the ladder's is the efficient way to farm it — anything else still works, just less cleanly. Wark costs one token of every type to field, which is deliberate: if Wark becomes the strongest pick, demand for all three tokens rises, and the economy pulls itself back into balance." },
+      { title: "The token market", body: "Can't farm what you're short on fast enough? Trade for it. The market is a real order book — place a buy order naming the price you'll pay, or a sell order naming the price you'll accept, and it matches automatically against the best available offer the moment it can. Anything that doesn't fully fill just sits in the book until it does, or until you cancel it and get back whatever's left unfilled." },
+      { title: "Replays", body: "Every battle you fight is saved. Open one from Recent Battles or your match history to watch it turn by turn — including, for most turns, a finer-grained view of each side's action resolving one at a time before the next begins." },
+    ],
+  },
+
+  settings: {
+    sectionLabel: "Settings",
+    usernameFieldLabel: "Username",
+    changePasswordSectionLabel: "Change password",
+    currentPasswordPlaceholder: "Current password",
+    newPasswordPlaceholder: "New password (min 6 characters)",
+    confirmPasswordPlaceholder: "Confirm new password",
+    changePasswordButton: "Change Password",
+    passwordChanged: "Password changed.",
+    errorPasswordMismatch: "New password and confirmation don't match.",
+    privacyPolicySectionLabel: "Privacy Policy",
+    dangerZoneSectionLabel: "Danger zone",
+    deleteAccountButton: "Delete Account",
+    deleteConfirmWarning: "This permanently deletes your account, characters, battle history, and chat messages. Trades you've made stay on record for the other trader, with your identity removed from them. This can't be undone.",
+    deleteConfirmPasswordPlaceholder: "Enter your password to confirm",
+    deleteConfirmButton: "Permanently Delete My Account",
+    deleteCancelButton: "Cancel",
+    errorDeletePasswordRequired: "Enter your password to confirm.",
+  },
+
+  chat: {
+    emptyState: "No messages yet — say hello.",
+    inputPlaceholder: "Message the room…",
+    inputTooltip: "Supports **bold**, *italic*, ~~strikethrough~~, and emoji",
+    sendButton: "Send",
+    collapseButtonTitle: "Collapse chat",
+    expandButtonTitle: "Expand chat",
+  },
+
+  sidebar: {
+    expandPanelTitle: (side) => `Expand ${side} panel`,
+    collapsePanelTitle: (side) => `Collapse ${side} panel`,
+  },
+
+  // battle-replay-viewer.html is a separate page with its own <script src="strings.js">, not
+  // loaded through index.html -- kept in this same file rather than a second one, so there is
+  // still exactly one place to find and hand-edit any piece of text in the game.
+  replay: {
+    backToDashboard: "Back to dashboard",
+    heading: "Battle Replay Viewer",
+    subtitle: "Loads a battle record JSON produced by capture_battle.js and plays it back turn by turn.",
+    dropzoneLabel: "Drop a battle_record.json file here, or click to choose one",
+    dropzoneHint: 'Generate one with: node capture_battle.js "&lt;LeftPreset&gt;" Hard "&lt;RightPreset&gt;" Hard out.json',
+    loadingBattle: (id) => `Loading battle #${id}…`,
+    couldntLoadBattle: (id, message) => `Couldn't load battle #${id}: ${message}`,
+    couldntLoadFile: (message) => `Couldn't load that file: ${message}`,
+    firstTurnTitle: "First turn",
+    prevTurnTitle: "Previous turn",
+    playPauseTitle: "Play/Pause",
+    nextTurnTitle: "Next turn",
+    lastTurnTitle: "Last turn",
+    playLabel: "▶ Play",
+    pauseLabel: "⏸ Pause",
+    speedSlow: "Slow",
+    speedNormal: "Normal",
+    speedFast: "Fast",
+    loadDifferentBattle: "Load a different battle",
+    classLabel: { Magic: "Mage", Melee: "Fighter", Ranged: "Ranger", Wark: "Wark" },
+    startMarker: "— Start —",
+    turnMarker: (n) => `— Turn ${n} —`,
+    startingPositions: "Starting positions — no actions yet.",
+    beforeTurn1: "Before Turn 1",
+    turnCounter: (n, last) => `Turn ${n} / ${last}`,
+    actsSuffix: (name) => ` — ${name} acts`,
+    resolvesSuffix: " — turn resolves",
+    draw: "Draw",
+    sideWins: (name) => `${name} wins`,
+  },
+};
