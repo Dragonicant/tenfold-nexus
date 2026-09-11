@@ -1,0 +1,13 @@
+{
+  "teamLeft": [
+    { "cls": "Magic", "aff": "Nature", "boots": "Power", "overrides": { "hp": 100 } },
+    { "cls": "Ranged", "aff": "Bow", "boots": "Fast" }
+  ],
+  "teamRight": [
+    { "cls": "Wark", "aff": "Wark", "boots": "Power" }
+  ],
+  "turns": [
+    { "L": { "switch": 1 }, "R": "taunt" },
+    { "L": "basic_own", "R": "basic_own" }
+  ]
+}

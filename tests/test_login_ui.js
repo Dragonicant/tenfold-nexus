@@ -1,0 +1,188 @@
+// Drives the REAL login/signup page against the REAL running server with jsdom, simulating
+// actual typing and clicking -- not calling internal functions directly. Requires the server to
+// already be running on :3001 (node index.js). Run: node test_login_ui.js
+const fs = require("fs");
+const path = require("path");
+const { JSDOM } = require("jsdom");
+
+let passed = 0, failed = 0;
+function check(name, cond, detail) {
+  if (cond) { passed++; } else { failed++; console.log(`FAIL: ${name}${detail ? " -- " + detail : ""}`); }
+}
+
+function newPage(presetLocalStorage) {
+  const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
+  const dom = new JSDOM(html, {
+    runScripts: "dangerously",
+    url: "http://localhost:3001/",
+    pretendToBeVisual: true,
+    // JSDOM executes inline <script> tags synchronously DURING parsing -- by the time the
+    // constructor call above returns, the page's own boot() has already run and already
+    // checked localStorage. Setting localStorage AFTER construction (as this used to do) meant
+    // every "restore an existing session" test was seeding the token too late for boot() to
+    // ever see it. beforeParse fires on the window before any parsing/script execution starts,
+    // which is the only point pre-seeded state actually arrives in time.
+    beforeParse(window) {
+      window.fetch = (url, opts) => fetch(new URL(url, "http://localhost:3001/"), opts);
+      if (presetLocalStorage) for (const [k, v] of Object.entries(presetLocalStorage)) window.localStorage.setItem(k, v);
+    },
+  });
+  return dom;
+}
+function type(input, value) {
+  const setter = Object.getOwnPropertyDescriptor(input.__proto__, "value").set;
+  setter.call(input, value);
+  input.dispatchEvent(new input.ownerDocument.defaultView.Event("input", { bubbles: true }));
+}
+async function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
+async function waitFor(fn, timeoutMs = 2000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (fn()) return true;
+    await wait(20);
+  }
+  return false;
+}
+
+async function testSignupValidation() {
+  const dom = newPage();
+  await wait(50);
+  const { document } = dom.window;
+  type(document.getElementById("username"), "ab"); // too short
+  type(document.getElementById("password"), "longenough");
+  document.querySelector("button.primary").click();
+  await wait(30);
+  check("Short username is rejected client-side without hitting the server", document.querySelector(".error-box").classList.contains("show") && document.querySelector(".error-box").textContent.includes("3 characters"));
+
+  type(document.getElementById("username"), "realuser1");
+  type(document.getElementById("password"), "short");
+  document.querySelector("button.primary").click();
+  await wait(30);
+  check("Short password is rejected client-side", document.querySelector(".error-box").textContent.includes("6 characters"));
+  await wait(200); dom.window.close();
+}
+
+async function testRealSignupAndDashboard() {
+  const dom = newPage();
+  await wait(50);
+  const { document } = dom.window;
+  document.querySelector(".switch-mode a").click(); // page defaults to login -- switch to signup first
+  await wait(20);
+  const uniqueName = "player_" + Date.now();
+  type(document.getElementById("username"), uniqueName);
+  type(document.getElementById("password"), "hunter22");
+  document.querySelector("button.primary").click();
+
+  const reachedDashboard = await waitFor(() => document.querySelector("h1")?.textContent.includes("Welcome, " + uniqueName));
+  check("Real signup against the live server reaches the dashboard", reachedDashboard, document.body.textContent.slice(0, 200));
+  check("Dashboard shows starting coin (100)", document.body.textContent.includes("100"));
+  check("Token was actually stored for session persistence", !!dom.window.localStorage.getItem("pbbg_token"));
+
+  const rosterLoaded = await waitFor(() => document.querySelector(".roster-row")?.textContent.includes("No characters yet"));
+  check("Empty roster shows the real empty-state message (fetched from /me, not hardcoded)", rosterLoaded);
+
+  await wait(200); dom.window.close();
+  return { uniqueName };
+}
+
+async function testDuplicateUsernameShowsRealServerError(uniqueName) {
+  const dom = newPage();
+  await wait(50);
+  const { document } = dom.window;
+  document.querySelector(".switch-mode a").click(); // switch to signup
+  await wait(20);
+  type(document.getElementById("username"), uniqueName); // already taken from the previous test
+  type(document.getElementById("password"), "hunter22");
+  document.querySelector("button.primary").click();
+  const gotError = await waitFor(() => document.querySelector(".error-box")?.textContent.includes("already taken"));
+  check("Signing up with a taken username shows the REAL server error, not a generic one", gotError, document.querySelector(".error-box")?.textContent);
+  await wait(200); dom.window.close();
+}
+
+async function testLoginWrongPasswordThenCorrect(uniqueName) {
+  const dom = newPage();
+  await wait(50);
+  const { document } = dom.window; // page defaults to the login screen already
+
+  type(document.getElementById("username"), uniqueName);
+  type(document.getElementById("password"), "wrongpassword");
+  document.querySelector("button.primary").click();
+  const gotError = await waitFor(() => document.querySelector(".error-box")?.textContent.includes("Invalid username or password"));
+  check("Wrong password on login shows the real server rejection", gotError);
+
+  type(document.getElementById("password"), "hunter22");
+  document.querySelector("button.primary").click();
+  const loggedIn = await waitFor(() => document.querySelector("h1")?.textContent.includes("Welcome, " + uniqueName));
+  check("Correct password after a failed attempt still logs in successfully", loggedIn);
+  await wait(200); dom.window.close();
+}
+
+async function testPasswordShowHideToggle() {
+  const dom = newPage();
+  await wait(50);
+  const { document } = dom.window;
+  const pwInput = document.getElementById("password");
+  check("Password field starts masked", pwInput.type === "password");
+  document.querySelector(".toggle-pw").click();
+  check("Clicking the toggle reveals the password as plain text", pwInput.type === "text");
+  document.querySelector(".toggle-pw").click();
+  check("Clicking it again re-masks it", pwInput.type === "password");
+  await wait(200); dom.window.close();
+}
+
+async function testModeToggleBetweenLoginAndSignup() {
+  const dom = newPage();
+  await wait(50);
+  const { document } = dom.window;
+  check("Page defaults to the login screen", document.querySelector("h1").textContent.includes("Welcome back"));
+  document.querySelector(".switch-mode a").click();
+  check("Clicking the link switches to signup", document.querySelector("h1").textContent.includes("Create your account"));
+  document.querySelector(".switch-mode a").click();
+  check("Clicking it again switches back to login", document.querySelector("h1").textContent.includes("Welcome back"));
+  await wait(200); dom.window.close();
+}
+
+async function testSessionRestoresOnFreshPageLoad(uniqueName) {
+  // Log in once to get a real, valid token.
+  const dom1 = newPage();
+  await wait(50);
+  type(dom1.window.document.getElementById("username"), uniqueName);
+  type(dom1.window.document.getElementById("password"), "hunter22");
+  dom1.window.document.querySelector("button.primary").click();
+  await waitFor(() => dom1.window.document.querySelector("h1")?.textContent.includes("Welcome, "));
+  const token = dom1.window.localStorage.getItem("pbbg_token");
+  check("Got a real token from login to test persistence with", !!token);
+  await wait(200); dom1.window.close();
+
+  // Simulate a fresh page load (new JSDOM instance) with that token already in localStorage,
+  // exactly like a real browser tab reopening the page after the token was saved.
+  const dom2 = newPage({ pbbg_token: token });
+  const restored = await waitFor(() => dom2.window.document.querySelector("h1")?.textContent.includes("Welcome, " + uniqueName));
+  check("A fresh page load with a valid stored token restores the session automatically, no re-login needed", restored);
+
+  // And logging out should clear it and return to login on a subsequent load.
+  dom2.window.document.querySelector("button.logout").click();
+  check("Logout returns to the login screen immediately", dom2.window.document.querySelector("h1").textContent.includes("Welcome back"));
+  check("Logout actually clears the stored token", !dom2.window.localStorage.getItem("pbbg_token"));
+  await wait(200); dom2.window.close();
+
+  const dom4 = newPage({ pbbg_token: "garbage.token" });
+  const fellBackToLogin = await waitFor(() => dom4.window.document.querySelector("h1")?.textContent.includes("Welcome back"));
+  check("A garbage/invalid stored token gracefully falls back to the login screen, not an error page", fellBackToLogin);
+  await wait(200); dom4.window.close();
+}
+
+async function main() {
+  await testSignupValidation();
+  const { uniqueName } = await testRealSignupAndDashboard();
+  await testDuplicateUsernameShowsRealServerError(uniqueName);
+  await testLoginWrongPasswordThenCorrect(uniqueName);
+  await testPasswordShowHideToggle();
+  await testModeToggleBetweenLoginAndSignup();
+  await testSessionRestoresOnFreshPageLoad(uniqueName);
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exitCode = failed ? 1 : 0;
+}
+
+main().catch((e) => { console.error("CRASHED:", e); process.exitCode = 1; });

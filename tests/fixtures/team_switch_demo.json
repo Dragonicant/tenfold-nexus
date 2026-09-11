@@ -1,0 +1,18 @@
+{
+  "teamLeft": [
+    { "cls": "Magic", "aff": "Water", "boots": "Power" },
+    { "cls": "Magic", "aff": "Nature", "boots": "Power" },
+    { "cls": "Ranged", "aff": "Bow", "boots": "Fast" }
+  ],
+  "teamRight": [
+    { "cls": "Melee", "aff": "Smash", "boots": "Fast" },
+    { "cls": "Wark", "aff": "Wark", "boots": "Power" }
+  ],
+  "turns": [
+    { "L": "basic_own", "R": "basic_own" },
+    { "L": { "switch": 1 }, "R": "basic_own" },
+    { "L": "natures_callus", "R": { "switch": 1 } },
+    { "L": { "switch": 2 }, "R": "taunt" },
+    { "L": "basic_own", "R": "basic_own" }
+  ]
+}

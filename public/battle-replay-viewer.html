@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Battle Replay Viewer</title>
+<style>
+  :root {
+    --bg: #020617; --panel: #0f172a; --panel2: #0b1120; --border: #334155;
+    --text: #e2e8f0; --muted: #94a3b8; --amber: #fbbf24; --red: #ef4444; --green: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    min-height: 100vh; padding: 24px;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 1.15rem; font-weight: 600; margin: 0 0 4px; color: var(--amber); }
+  .subtitle { color: var(--muted); font-size: 0.85rem; margin-bottom: 18px; }
+
+  #dropzone {
+    border: 1.5px dashed var(--border); border-radius: 8px; padding: 40px; text-align: center;
+    color: var(--muted); cursor: pointer; transition: border-color 0.15s, background 0.15s;
+  }
+  #dropzone:hover, #dropzone.drag { border-color: var(--amber); background: var(--panel); }
+  #dropzone input { display: none; }
+  #dropzone .hint { font-size: 0.8rem; margin-top: 6px; }
+
+  #viewer { display: none; }
+  #viewer.active { display: block; }
+
+  .matchup-header {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .matchup-header .names { font-size: 1rem; font-weight: 500; }
+  .matchup-header .winner-tag {
+    font-size: 0.8rem; padding: 3px 10px; border-radius: 4px; border: 1px solid var(--amber); color: var(--amber);
+  }
+
+  .fighters-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 14px; }
+  .side-panel { border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: var(--panel); }
+  .side-panel.right { text-align: right; }
+  .fighter-name { font-size: 0.95rem; font-weight: 500; margin-bottom: 8px; }
+  .side-panel.left .fighter-name { color: #7fb7d9; }
+  .side-panel.right .fighter-name { color: #d97757; }
+
+  .bar-row { margin-bottom: 6px; }
+  .bar-label { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); margin-bottom: 2px; }
+  .side-panel.right .bar-label { flex-direction: row-reverse; }
+  .bar-track { height: 10px; border-radius: 5px; background: #000; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 5px; transition: width 0.25s ease; }
+  .side-panel.right .bar-fill { margin-left: auto; }
+
+  .status-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .side-panel.right .status-tags { justify-content: flex-end; }
+  .tag { font-size: 0.68rem; padding: 2px 7px; border-radius: 4px; background: #1e293b; color: var(--amber); border: 1px solid var(--border); }
+
+  .bench-strip { display: flex; gap: 5px; margin-top: 12px; }
+  .side-panel.right .bench-strip { flex-direction: row-reverse; }
+  .bench-pip {
+    flex: 1; height: 6px; border-radius: 3px; background: #1e293b; border: 1px solid var(--border); position: relative; overflow: hidden;
+  }
+  .bench-pip.active { border-color: var(--amber); }
+  .bench-pip.dead { opacity: 0.3; }
+  .bench-pip .fill { position: absolute; inset: 0; }
+
+  #turn-log {
+    border: 1px solid var(--border); border-radius: 8px; background: #000; padding: 12px;
+    font-family: ui-monospace, monospace; font-size: 0.78rem; line-height: 1.6; max-height: 220px; overflow-y: auto; margin-bottom: 14px;
+  }
+  #turn-log .turn-marker { color: var(--amber); margin-top: 8px; }
+  #turn-log .turn-marker:first-child { margin-top: 0; }
+  #turn-log .line { color: #cbd5e1; }
+
+  .controls { display: flex; align-items: center; gap: 10px; }
+  .controls button {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 7px 14px; cursor: pointer; font-size: 0.85rem;
+  }
+  .controls button:hover:not(:disabled) { border-color: var(--amber); }
+  .controls button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .controls button.primary { background: var(--amber); color: #020617; border-color: var(--amber); font-weight: 600; }
+  #turn-slider { flex: 1; }
+  #turn-counter { font-size: 0.8rem; color: var(--muted); min-width: 90px; text-align: center; }
+  select#speed { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px; font-size: 0.8rem; }
+
+  .load-new { text-align: center; margin-top: 14px; }
+  .load-new button { background: none; border: none; color: var(--muted); font-size: 0.78rem; text-decoration: underline; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Battle Replay Viewer</h1>
+  <p class="subtitle">Loads a battle record JSON produced by capture_battle.js and plays it back turn by turn.</p>
+
+  <div id="dropzone">
+    <div>Drop a battle_record.json file here, or click to choose one</div>
+    <div class="hint">Generate one with: node capture_battle.js "&lt;LeftPreset&gt;" Hard "&lt;RightPreset&gt;" Hard out.json</div>
+    <input type="file" id="file-input" accept=".json">
+  </div>
+
+  <div id="viewer">
+    <div class="matchup-header">
+      <div class="names" id="matchup-names"></div>
+      <div class="winner-tag" id="winner-tag"></div>
+    </div>
+
+    <div class="fighters-grid">
+      <div class="side-panel left" id="panel-left"></div>
+      <div class="side-panel right" id="panel-right"></div>
+    </div>
+
+    <div id="turn-log"></div>
+
+    <div class="controls">
+      <button id="btn-first" title="First turn">|&lt;</button>
+      <button id="btn-prev" title="Previous turn">&lt;</button>
+      <button id="btn-play" class="primary" title="Play/Pause">▶ Play</button>
+      <button id="btn-next" title="Next turn">&gt;</button>
+      <button id="btn-last" title="Last turn">&gt;|</button>
+      <input type="range" id="turn-slider" min="0" max="0" value="0">
+      <div id="turn-counter">Turn 0 / 0</div>
+      <select id="speed">
+        <option value="1200">Slow</option>
+        <option value="700" selected>Normal</option>
+        <option value="350">Fast</option>
+      </select>
+    </div>
+
+    <div class="load-new"><button id="btn-load-new">Load a different battle</button></div>
+  </div>
+</div>
+
+<script>
+const AFFINITY_COLOR = {
+  Water: "#4CADE0", Fire: "#E8623A", Nature: "#6FAE4F",
+  Slash: "#D9B23C", Stab: "#C97B3D", Smash: "#C13B3B",
+  Bow: "#4F9E7A", LightCrossbow: "#6E82C9", HeavyCrossbow: "#9A6A3A",
+  Wark: "#8B8F98",
+};
+const CLASS_LABEL = { Magic: "Mage", Melee: "Fighter", Ranged: "Ranger", Wark: "Wark" };
+const AFFINITY_LABEL = {
+  Water: "Water", Fire: "Fire", Nature: "Nature", Slash: "Slash", Stab: "Stab", Smash: "Smash",
+  Bow: "Bow", LightCrossbow: "Light Crossbow", HeavyCrossbow: "Heavy Crossbow", Wark: "Wark",
+};
+function displayName(aff, cls) {
+  return aff === "Wark" ? "Wark" : `${AFFINITY_LABEL[aff]} ${CLASS_LABEL[cls]}`;
+}
+
+let battleData = null;
+let currentIndex = 0;
+let playTimer = null;
+
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("file-input");
+const viewer = document.getElementById("viewer");
+
+dropzone.addEventListener("click", () => fileInput.click());
+dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropzone.classList.remove("drag");
+  const file = e.dataTransfer.files[0];
+  if (file) loadFile(file);
+});
+fileInput.addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (file) loadFile(file);
+});
+
+function loadFile(file) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      loadBattleData(data);
+    } catch (err) {
+      alert("Couldn't load that file: " + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+// Exposed separately from loadFile (which depends on the browser FileReader API) so this can be
+// driven directly -- both by "load a different battle" and by an automated test harness that
+// feeds in a real captured battle record without needing to simulate file I/O.
+function loadBattleData(data) {
+  if (!data.turns || !Array.isArray(data.turns)) throw new Error("Not a valid battle record (missing turns array).");
+  battleData = data;
+  currentIndex = 0;
+  dropzone.style.display = "none";
+  viewer.classList.add("active");
+  document.getElementById("turn-slider").max = data.turns.length - 1;
+  render();
+}
+window.__replayViewer = { loadBattleData, goTo: (i) => goTo(i), getState: () => ({ battleData, currentIndex }) };
+
+function statusColorFor(hpFrac) {
+  if (hpFrac > 0.5) return "#3ED17A";
+  if (hpFrac > 0.2) return "#facc15";
+  return "#ef4444";
+}
+
+function renderSide(side, panelId, isRight) {
+  const panel = document.getElementById(panelId);
+  const f = side.active;
+  const hpFrac = f.maxHp > 0 ? f.hp / f.maxHp : 0;
+  const manaFrac = f.maxMana > 0 ? f.mana / f.maxMana : 0;
+  const affColor = AFFINITY_COLOR[f.aff] || "#8B8F98";
+
+  const benchHtml = side.bench.map((b) => {
+    const frac = b.maxHp > 0 ? b.hp / b.maxHp : 0;
+    const cls = ["bench-pip"];
+    if (b.isActive) cls.push("active");
+    if (!b.alive) cls.push("dead");
+    const color = b.alive ? (AFFINITY_COLOR[b.aff] || "#8B8F98") : "#334155";
+    return `<div class="${cls.join(" ")}" title="${displayName(b.aff, b.cls)}: ${b.hp}/${b.maxHp}"><div class="fill" style="width:${Math.max(0, frac * 100)}%; background:${color};"></div></div>`;
+  }).join("");
+
+  panel.innerHTML = `
+    <div class="fighter-name">${displayName(f.aff, f.cls)} <span style="color:${affColor}; font-size:0.75em;">&#9679;</span></div>
+    <div class="bar-row">
+      <div class="bar-label"><span>HP</span><span>${f.hp}/${f.maxHp}</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(0, hpFrac * 100)}%; background:${statusColorFor(hpFrac)};"></div></div>
+    </div>
+    <div class="bar-row">
+      <div class="bar-label"><span>Mana</span><span>${f.mana}/${f.maxMana}</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(0, manaFrac * 100)}%; background:#5a9bc9;"></div></div>
+    </div>
+    <div class="status-tags">${f.statuses.map((s) => `<span class="tag">${s}</span>`).join("")}</div>
+    <div class="bench-strip">${benchHtml}</div>
+  `;
+}
+
+function render() {
+  const turn = battleData.turns[currentIndex];
+  document.getElementById("matchup-names").textContent = battleData.title;
+  const isLastTurn = currentIndex === battleData.turns.length - 1;
+  const winnerTag = document.getElementById("winner-tag");
+  if (isLastTurn) {
+    const w = battleData.winner;
+    winnerTag.style.display = "inline-block";
+    winnerTag.textContent = w === "draw" ? "Draw" : w === "L" ? `${battleData.leftName} wins` : `${battleData.rightName} wins`;
+  } else {
+    winnerTag.style.display = "none";
+  }
+
+  renderSide(turn.left, "panel-left", false);
+  renderSide(turn.right, "panel-right", true);
+
+  const logEl = document.getElementById("turn-log");
+  logEl.innerHTML = `<div class="turn-marker">— Turn ${turn.turnNum} —</div>` + turn.log.filter((l) => !l.startsWith("—")).map((l) => `<div class="line">${l}</div>`).join("");
+  logEl.scrollTop = logEl.scrollHeight;
+
+  document.getElementById("turn-slider").value = currentIndex;
+  document.getElementById("turn-counter").textContent = `Turn ${turn.turnNum} / ${battleData.turns[battleData.turns.length - 1].turnNum}`;
+  document.getElementById("btn-first").disabled = currentIndex === 0;
+  document.getElementById("btn-prev").disabled = currentIndex === 0;
+  document.getElementById("btn-next").disabled = currentIndex === battleData.turns.length - 1;
+  document.getElementById("btn-last").disabled = currentIndex === battleData.turns.length - 1;
+}
+
+function goTo(idx) {
+  currentIndex = Math.max(0, Math.min(battleData.turns.length - 1, idx));
+  render();
+}
+document.getElementById("btn-first").onclick = () => goTo(0);
+document.getElementById("btn-prev").onclick = () => goTo(currentIndex - 1);
+document.getElementById("btn-next").onclick = () => goTo(currentIndex + 1);
+document.getElementById("btn-last").onclick = () => goTo(battleData.turns.length - 1);
+document.getElementById("turn-slider").oninput = (e) => goTo(parseInt(e.target.value, 10));
+document.getElementById("btn-load-new").onclick = () => {
+  stopPlaying();
+  viewer.classList.remove("active");
+  dropzone.style.display = "block";
+  fileInput.value = "";
+};
+
+function stopPlaying() {
+  if (playTimer) { clearInterval(playTimer); playTimer = null; }
+  document.getElementById("btn-play").textContent = "▶ Play";
+}
+function startPlaying() {
+  const speed = parseInt(document.getElementById("speed").value, 10);
+  document.getElementById("btn-play").textContent = "⏸ Pause";
+  playTimer = setInterval(() => {
+    if (currentIndex >= battleData.turns.length - 1) { stopPlaying(); return; }
+    goTo(currentIndex + 1);
+  }, speed);
+}
+document.getElementById("btn-play").onclick = () => {
+  if (playTimer) stopPlaying(); else startPlaying();
+};
+document.getElementById("speed").onchange = () => {
+  if (playTimer) { stopPlaying(); startPlaying(); }
+};
+
+document.addEventListener("keydown", (e) => {
+  if (!battleData) return;
+  if (e.key === "ArrowRight") goTo(currentIndex + 1);
+  if (e.key === "ArrowLeft") goTo(currentIndex - 1);
+  if (e.key === " ") { e.preventDefault(); if (playTimer) stopPlaying(); else startPlaying(); }
+});
+</script>
+</body>
+</html>

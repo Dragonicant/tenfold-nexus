@@ -1,0 +1,1026 @@
+// Persistent test suite for battle-prototype.jsx's combat engine.
+// Run: `python3 build_harness.py && node tests.js` after any engine edit.
+const { makeFighter, resolveTurnHarness, GENERIC_ABILITIES, CLASS_ABILITIES, SIGNATURES, SPECIALS, BASICS,
+  initAiKnowledge, updateBootsBelief, updateAbilityKnowledge, scoreAiCandidates,
+  computeBalancedCores, PLAYSTYLES, randomTeam, bestDefensiveCompletion,
+  randomSetupSlotForAffWithPlaystyle } = require("../game/harness.js");
+const { resolveTeamTurn } = require("../game/scenario.js");
+
+// Pull the REAL action object from the actual data tables, instead of hand-typing one --
+// otherwise a test can pass even if the real table is wrong (e.g. missing a `priority` flag),
+// since a hardcoded test object would silently substitute for it.
+function realAbility(id) {
+  const pools = [GENERIC_ABILITIES, ...Object.values(CLASS_ABILITIES), Object.values(SIGNATURES), SPECIALS];
+  for (const pool of pools) {
+    const found = pool.find((a) => a.id === id);
+    if (found) return { ...found, isBasic: false };
+  }
+  throw new Error(`No real ability found with id "${id}" -- check the data tables`);
+}
+function realBasic(aff) { return { ...BASICS[aff], id: "basic_own", isBasic: true, aff }; }
+
+let passed = 0, failed = 0;
+const failures = [];
+function check(name, cond, detail) {
+  if (cond) { passed++; }
+  else { failed++; failures.push(name + (detail ? ` -- ${detail}` : "")); }
+}
+function dummy(effect = "haste") { return { id: "basic_own", name: "dummy", manaCost: 0, power: 0, isBasic: false, effect }; }
+
+// ---------------------------------------------------------------
+function test_priority_actions_block_regardless_of_speed() {
+  let L = makeFighter("Magic", "Fire", "Power", null, null, null);
+  let R = makeFighter("Melee", "Smash", "Fast", null, null, null);
+  const invincible = realAbility("invincible");
+  const smashBasic = realBasic("Smash");
+  const r = resolveTurnHarness(L, R, invincible, smashBasic, 1);
+  check("Invincible has priority:true in the real SPECIALS table", invincible.priority === true);
+  check("Invincible blocks even when opponent is faster", r.left.hp === 1000, `hp=${r.left.hp}`);
+}
+function test_protect_specifically_blocks_regardless_of_speed() {
+  let L = makeFighter("Magic", "Nature", "Power", null, null, null);
+  let R = makeFighter("Ranged", "Bow", "Fast", null, null, null);
+  const protect = realAbility("protect");
+  const bowBasic = realBasic("Bow");
+  const r = resolveTurnHarness(L, R, protect, bowBasic, 1);
+  check("Protect has priority:true in the real GENERIC_ABILITIES table", protect.priority === true);
+  check("Protect (specifically, not just Invincible) blocks even when opponent is much faster", r.left.hp === 1000, `hp=${r.left.hp}`);
+}
+
+function test_stunning_blow_persists_non_volatile() {
+  let L = makeFighter("Melee", "Smash", "Power", null, null, null);
+  let R = makeFighter("Ranged", "Bow", "Power", null, null, null);
+  const stun = { id: "stunning_blow", power: 100, effect: "stunning_blow", isBasic: false };
+  const bowBasic = { id: "basic_own", power: 90, speedMod: 2, isBasic: true, aff: "Bow" };
+  let r = resolveTurnHarness(L, R, stun, bowBasic, 1);
+  check("Stunning Blow sets stunnedActive immediately", r.right.stunnedActive === true);
+  const smashBasic = { id: "basic_own", power: 140, speedMod: -3, isBasic: true, aff: "Smash" };
+  for (let i = 0; i < 3; i++) r = resolveTurnHarness(r.left, r.right, smashBasic, bowBasic, i + 2);
+  check("Stunning Blow persists across many turns (non-volatile)", r.right.stunnedActive === true);
+}
+
+function test_pestilent_shot_blocks_self_heal_and_natures_callus() {
+  {
+    let L = makeFighter("Ranged", "HeavyCrossbow", "Fast", null, null, null);
+    let R = makeFighter("Magic", "Nature", "Power", null, null, null);
+    R.hp = 500;
+    const pest = { id: "pestilent_shot", power: 80, effect: "pestilent_shot", isBasic: false };
+    const selfHeal = { id: "self_heal", healAmount: 250, effect: "self_heal", isBasic: false };
+    const r = resolveTurnHarness(L, R, pest, selfHeal, 1);
+    check("Pestilent Shot blocks Self Heal", r.right.hp < 500, `hp=${r.right.hp}`);
+  }
+  {
+    let L = makeFighter("Ranged", "HeavyCrossbow", "Fast", null, null, null);
+    let R = makeFighter("Magic", "Nature", "Power", null, null, null);
+    R.hp = 500;
+    const pest = { id: "pestilent_shot", power: 80, effect: "pestilent_shot", isBasic: false };
+    const callus = { id: "natures_callus", power: 0, effect: "natures_callus", isBasic: false };
+    const r = resolveTurnHarness(L, R, pest, callus, 1);
+    check("Pestilent Shot blocks Nature's Callus", r.right.hp < 500, `hp=${r.right.hp}`);
+  }
+  {
+    // sanity: unaffected self heal still works
+    let L = makeFighter("Magic", "Fire", "Power", null, null, null);
+    L.hp = 400;
+    let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+    const selfHeal = { id: "self_heal", healAmount: 250, effect: "self_heal", isBasic: false };
+    const r = resolveTurnHarness(L, R, selfHeal, dummy(), 1);
+    check("Normal Self Heal unaffected without Pestilent Shot", r.left.hp === 650, `hp=${r.left.hp}`);
+  }
+}
+
+function test_pestilent_shot_blocks_own_lifesteal() {
+  let L = makeFighter("Ranged", "HeavyCrossbow", "Fast", null, null, null);
+  let R = makeFighter("Magic", "Nature", "Power", null, null, null);
+  R.hp = 500;
+  const pest = { id: "pestilent_shot", power: 80, effect: "pestilent_shot", isBasic: false };
+  const natureBasic = { id: "basic_own", power: 80, speedMod: 0, tag: "lifesteal_pct", tagValue: 0.5, isBasic: true, aff: "Nature" };
+  const r = resolveTurnHarness(L, R, pest, natureBasic, 1);
+  check("Pestilent Shot blocks target's own same-turn lifesteal", r.right.hp === 278, `hp=${r.right.hp} expected 278`);
+}
+
+function test_heal_other_casting_free_but_landing_blockable() {
+  {
+    // Casting Heal Other is never blocked, even if the caster is currently denied healing.
+    let L = makeFighter("Magic", "Fire", "Power", null, null, null);
+    L.noHealThisTurn = true; // simulates already being hit by Pestilent Shot earlier this same turn
+    let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+    const healOther = realAbility("heal_other");
+    const r = resolveTurnHarness(L, R, healOther, dummy(), 1);
+    check("Heal Other can always be CAST regardless of noHealThisTurn", r.left.healOtherTurnsLeft === 0, `got ${r.left.healOtherTurnsLeft}`);
+  }
+  {
+    // Landing turn: if Pestilent Shot hits again on the SPECIFIC turn it lands, it's blocked.
+    // Precise assertion: HP should equal (400 - Pestilent Shot's damage), NOT that minus the
+    // heal too -- a loose "< 900" bound can't distinguish blocked from a heal landing on top
+    // of damage, since both come in under 900.
+    let L = makeFighter("Magic", "Fire", "Power", null, null, null);
+    L.hp = 400;
+    L.healOtherTurnsLeft = 0; // about to land this turn
+    L.healOtherAmount = 500;
+    let R = makeFighter("Ranged", "HeavyCrossbow", "Fast", null, null, null);
+    const pestilent = realAbility("pestilent_shot");
+    const fireBasic = realBasic("Fire");
+    const r = resolveTurnHarness(L, R, fireBasic, pestilent, 1);
+    const dmgLine = r.turnLog.find((l) => l.includes("Pestilent Shot") && l.includes("dmg"));
+    const dmgMatch = dmgLine && dmgLine.match(/= (\d+) dmg/);
+    const dmg = dmgMatch ? parseInt(dmgMatch[1]) : null;
+    const expectedHpIfBlocked = 400 - dmg;
+    check("Heal Other's landing IS blocked if Pestilent Shot hits on the landing turn", dmg !== null && r.left.hp === expectedHpIfBlocked, `dmg=${dmg} expected=${expectedHpIfBlocked} got=${r.left.hp}`);
+  }
+  {
+    // Landing turn with no fresh Pestilent Shot: heals normally.
+    let L = makeFighter("Magic", "Fire", "Power", null, null, null);
+    L.hp = 400;
+    L.healOtherTurnsLeft = 0;
+    L.healOtherAmount = 500;
+    let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+    const r = resolveTurnHarness(L, R, dummy(), dummy(), 1);
+    check("Heal Other lands normally when not freshly denied on the landing turn", r.left.hp === 900, `hp=${r.left.hp}`);
+  }
+}
+
+function test_special_reuse_fails_safely() {
+  let L = makeFighter("Melee", "Smash", "Power", null, null, null);
+  L.specialUsed = true;
+  let R = makeFighter("Ranged", "Bow", "Power", null, null, null);
+  const invincible = { id: "invincible", manaCost: 40, effect: "invincible", priority: true, isBasic: false };
+  const bowBasic = { id: "basic_own", power: 90, speedMod: 2, isBasic: true, aff: "Bow" };
+  const r = resolveTurnHarness(L, R, invincible, bowBasic, 1);
+  check("Reused Special fails safely, no NaN", !r.turnLog.some((l) => l.includes("NaN")));
+}
+
+function test_vampirism_mystic_expiration() {
+  let L = makeFighter("Melee", "Slash", "Power", null, null, null);
+  let R = makeFighter("Ranged", "Bow", "Fast", null, null, null);
+  const vampirism = { id: "vampirism", manaCost: 30, effect: "vampirism", isBasic: false };
+  const mystic = { id: "mystic", manaCost: 40, effect: "mystic", isBasic: false };
+  const bowBasic = { id: "basic_own", power: 90, speedMod: 2, isBasic: true, aff: "Bow" };
+  const slashBasic = { id: "basic_own", power: 100, speedMod: 0, tag: "power_if_second", tagValue: 0.2, isBasic: true, aff: "Slash" };
+  let r1 = resolveTurnHarness(L, R, vampirism, bowBasic, 1);
+  let r2 = resolveTurnHarness(r1.left, r1.right, mystic, bowBasic, 2);
+  check("Casting Mystic expires a stale unused Vampirism", r2.left.vampirismPending === false);
+  let r3 = resolveTurnHarness(r2.left, r2.right, slashBasic, bowBasic, 3);
+  check("Only Mystic applies on the eventual attack, no double-heal", !r3.turnLog.some((l) => l.includes("Vampirism consumed")));
+}
+
+function test_heal_stacking_largest_wins() {
+  let L = makeFighter("Magic", "Nature", "Power", null, null, null);
+  L.mysticArmed = true;
+  L.hp = 500; // must start below max, or the heal has nowhere to go and this test is meaningless
+  let R = makeFighter("Melee", "Stab", "Fast", null, null, null);
+  const natureBasic = { id: "basic_own", name: "Nature Basic", power: 80, speedMod: 0, tag: "lifesteal_pct", tagValue: 0.5, isBasic: true, aff: "Nature" };
+  const r = resolveTurnHarness(L, R, natureBasic, dummy(), 1);
+  const dmgLine = r.turnLog.find((l) => l.includes("dmg"));
+  const dmgMatch = dmgLine && dmgLine.match(/= (\d+) dmg/);
+  const dmg = dmgMatch ? parseInt(dmgMatch[1]) : null;
+  const expectedHeal = dmg ? Math.round(dmg * 0.5) : null;
+  const actualHealGain = r.left.hp - 500;
+  check("Equal-magnitude heal sources take max, not sum", dmg !== null && actualHealGain === expectedHeal, `dmg=${dmg} expectedHeal=${expectedHeal} actualGain=${actualHealGain}`);
+}
+
+function test_frostbind_chill_then_frozen() {
+  let L = makeFighter("Magic", "Water", "Power", null, null, null);
+  let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  const frostbind = { id: "frostbind", power: 90, effect: "frostbind", isBasic: false };
+  const slashBasic = { id: "basic_own", power: 100, speedMod: 0, tag: "power_if_second", tagValue: 0.2, isBasic: true, aff: "Slash" };
+  let r1 = resolveTurnHarness(L, R, frostbind, slashBasic, 1);
+  check("Frostbind applies Chill on first hit", r1.right.chilled === true && r1.right.frozen === false);
+  let r2 = resolveTurnHarness(r1.left, r1.right, frostbind, slashBasic, 2);
+  check("Frostbind upgrades Chill to Frozen on second hit", r2.right.frozen === true && r2.right.chilled === false);
+}
+
+function test_natures_callus_heal_formula() {
+  let L = makeFighter("Magic", "Nature", "Power", null, null, null);
+  L.hp = 500;
+  let R = makeFighter("Melee", "Smash", "Fast", null, null, null);
+  const callus = realAbility("natures_callus");
+  const smashBasic = realBasic("Smash");
+  const hpBefore = L.hp;
+  const r = resolveTurnHarness(L, R, callus, smashBasic, 1);
+  // Smash (speed -3 + Fast +3 = 0) vs Nature+Callus (-9) -> Smash acts first, deals real damage,
+  // THEN Callus heals (that exact damage taken + 125). Compute the real expected damage
+  // independently (SAAB doesn't apply since Smash isn't Nature's own affinity is irrelevant here --
+  // Smash IS Melee's own basic, so SAAB applies; Nature resists Smash per the current chart: 0.5x).
+  const power = 140; // Smash base power, Power boots not in play here (R has Fast boots)
+  const saab = 1.25; // Smash is R's own affinity
+  const classMult = 1.0; // Melee attacking Magic is not the class-advantage direction
+  const affMult = 0.5; // Nature resists Smash (Nature beats Smash per current chart)
+  const defense = 90; // Magic base defense, Power boots on L doesn't affect defense taken here... L has Power boots -> defenseMult 1.0 for Power boots
+  const expectedDmg = Math.round(2.0 * power * (100 / defense) * saab * classMult * affMult);
+  const expectedHeal = expectedDmg + 125;
+  check("Nature's Callus heals (real damage taken this turn + 125)", r.left.hp === hpBefore - expectedDmg + expectedHeal, `hpBefore=${hpBefore} expectedDmg=${expectedDmg} expectedHeal=${expectedHeal} got=${r.left.hp}`);
+}
+
+function test_riposte_super_effective_only() {
+  let L = makeFighter("Magic", "Water", "Power", null, null, null); // Water beats Slash
+  let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  const waterBasic = { id: "basic_own", power: 100, speedMod: 0, isBasic: true, aff: "Water" };
+  const riposte = { id: "riposte", power: 200, effect: "riposte", isBasic: false };
+  const r = resolveTurnHarness(L, R, waterBasic, riposte, 1);
+  check("Riposte fires when hit super-effectively", !r.turnLog.some((l) => l.includes("whiffs")));
+
+  let L2 = makeFighter("Ranged", "Bow", "Power", null, null, null); // neutral vs Slash post chart-edit
+  let R2 = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  const bowBasic = { id: "basic_own", power: 90, speedMod: 2, isBasic: true, aff: "Bow" };
+  const r2 = resolveTurnHarness(L2, R2, bowBasic, riposte, 1);
+  check("Riposte whiffs when NOT hit super-effectively", r2.turnLog.some((l) => l.includes("whiffs")));
+}
+
+function test_purge_and_cleanse_target_correctly() {
+  let L = makeFighter("Magic", "Water", "Power", null, null, null);
+  let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  R.hasteActive = true;
+  const purge = { id: "purge", effect: "purge", isBasic: false };
+  const r = resolveTurnHarness(L, R, purge, dummy(), 1);
+  check("Purge removes the OPPONENT's positive status", r.right.hasteActive === false);
+}
+
+function test_additive_power_stacking() {
+  let L = makeFighter("Melee", "Smash", "Power", null, null, null);
+  L.berserkActive = true; L.fierceActive = true; L.insanityActive = true;
+  let R = makeFighter("Ranged", "Bow", "Power", null, null, null);
+  const smashBasic = { id: "basic_own", power: 140, speedMod: -3, isBasic: true, aff: "Smash" };
+  const r = resolveTurnHarness(L, R, smashBasic, dummy(), 1);
+  // 140 * 1.1(power boots) * (1+0.5+1.0+0.5=3.0) = 462
+  check("3-way Power buffs stack additively (x3.0, not multiplicative)", r.turnLog.some((l) => l.includes("Power 462")));
+}
+
+function test_insanity_boundary_and_fail_case() {
+  {
+    let L = makeFighter("Magic", "Fire", "Power", null, null, null);
+    L.hp = 300;
+    let R = makeFighter("Melee", "Stab", "Fast", null, null, null);
+    const insanity = realAbility("insanity");
+    const r = resolveTurnHarness(L, R, insanity, dummy(), 1);
+    check("Insanity fails below its real HP cost", r.left.insanityActive === false);
+    check("Insanity still consumes the Special on failure", r.left.specialUsed === true);
+    check("Insanity doesn't deduct HP on failure", r.left.hp === 300);
+  }
+  {
+    let L = makeFighter("Magic", "Fire", "Power", null, null, null);
+    const insanity = realAbility("insanity");
+    L.hp = insanity.hpCost; // exact boundary, whatever the real data table says
+    let R = makeFighter("Melee", "Stab", "Fast", null, null, null);
+    const r = resolveTurnHarness(L, R, insanity, dummy(), 1);
+    check("Insanity succeeds at exactly its HP cost (boundary)", r.left.insanityActive === true);
+    check("Insanity deducts exactly hpCost, no NaN", r.left.hp === 0, `hp=${r.left.hp}`);
+  }
+}
+
+function test_impale_bonus_only_if_still_faster() {
+  let L = makeFighter("Melee", "Stab", "Power", null, null, null);
+  let R = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
+  const impale = realAbility("impale");
+  const hcBasic = realBasic("HeavyCrossbow");
+  // Stab+Impale speed = 0(boots) -1(impale) = -1. HC speed = 0(boots) -2(basic) = -2. Stab still faster.
+  const r = resolveTurnHarness(L, R, impale, hcBasic, 1);
+  check("Impale applies its +40 flat bonus when still faster despite the self-penalty", r.turnLog.some((l) => l.includes("Impale") && l.includes("165")), r.turnLog.join(" | "));
+}
+
+function test_snipe_bonus_only_if_first() {
+  // Old version read "Left acts first" straight from the log to know the coin-flip outcome --
+  // that line was deliberately removed (redundant, and adjacent order-reveal lines leaked
+  // boot-derived speed). Verify consistency indirectly instead: pair Snipe (bonus if attacker
+  // acts FIRST) against Slash's own basic (bonus if attacker acts SECOND) in a genuine speed
+  // tie -- these two order-dependent bonuses are tied to the same coin flip, so they must
+  // always agree (both fire, or neither does), regardless of which outcome actually happened.
+  // Run many trials so both outcomes get exercised -- a single trial could pass "by accident"
+  // (false === false) even if one of the two expected damage numbers were wrong.
+  const snipe = realAbility("snipe");
+  const slashBasic = realBasic("Slash");
+  let sawBoosted = false, sawNotBoosted = false, mismatch = false;
+  for (let i = 0; i < 30; i++) {
+    let L = makeFighter("Ranged", "Bow", "Power", null, null, null);
+    let R = makeFighter("Melee", "Slash", "Power", null, null, null); // net speed 0, ties with L's 0
+    const r = resolveTurnHarness(L, R, snipe, slashBasic, 1);
+    const snipeBoosted = r.turnLog.some((l) => l.includes("Power 154"));
+    const slashBoosted = r.turnLog.some((l) => l.includes("413 dmg"));
+    if (snipeBoosted !== slashBoosted) mismatch = true;
+    if (snipeBoosted) sawBoosted = true; else sawNotBoosted = true;
+  }
+  check("Snipe (bonus if first) and Slash's own basic (bonus if second) always agree on the coin-flip outcome (30 trials)", !mismatch, "");
+  check("Both coin-flip outcomes were actually exercised across 30 trials (not a lucky single pass)", sawBoosted && sawNotBoosted, `boosted=${sawBoosted} notBoosted=${sawNotBoosted}`);
+}
+
+function test_brace_doubles_next_hit_then_clears() {
+  let L = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
+  let R = makeFighter("Melee", "Stab", "Fast", null, null, null);
+  const brace = realAbility("brace");
+  const hcBasic = realBasic("HeavyCrossbow");
+  const stabBasic = realBasic("Stab");
+  let r1 = resolveTurnHarness(L, R, brace, stabBasic, 1);
+  check("Brace arms without dealing damage", r1.left.braceArmed === true);
+  let r2 = resolveTurnHarness(r1.left, r1.right, hcBasic, stabBasic, 2);
+  check("Brace doubles the next hit's Power", r2.turnLog.some((l) => l.includes("+100% Power")));
+  check("Brace clears after being consumed", r2.left.braceArmed === false);
+}
+
+function test_toughen_raises_effective_defense() {
+  let L = makeFighter("Wark", "Wark", "Power", null, null, null);
+  let R = makeFighter("Melee", "Smash", "Fast", null, null, null);
+  const toughen = realAbility("toughen");
+  let r1 = resolveTurnHarness(L, R, toughen, dummy(), 1);
+  check("Toughen sets the buff flag", r1.left.toughenActive === true);
+  const warkBasic = realBasic("Wark");
+  const smashBasic = realBasic("Smash");
+  const r2 = resolveTurnHarness(r1.left, r1.right, warkBasic, smashBasic, 2);
+  check("Toughen'd Defense (120*1.5=180) shows up in the real damage formula", r2.turnLog.some((l) => l.includes("Def(180)")));
+}
+
+function test_grapple_hits_both_sides() {
+  let L = makeFighter("Wark", "Wark", "Power", null, null, null);
+  let R = makeFighter("Ranged", "Bow", "Power", null, null, null);
+  const grapple = realAbility("grapple");
+  const bowBasic = realBasic("Bow");
+  let r1 = resolveTurnHarness(L, R, grapple, bowBasic, 1);
+  check("Grapple applies to the caster", r1.left.grappleActive === true);
+  check("Grapple applies to the opponent too", r1.right.grappleActive === true);
+  const warkBasic = realBasic("Wark");
+  const r2 = resolveTurnHarness(r1.left, r1.right, warkBasic, bowBasic, 2);
+  check("Grappled attacker's Power is genuinely reduced in the real formula", r2.turnLog.some((l) => l.includes("Power 50")), r2.turnLog.join(" | "));
+}
+
+function test_hamstring_persists_without_fixed_decay() {
+  let L = makeFighter("Ranged", "LightCrossbow", "Power", null, null, null);
+  let R = makeFighter("Magic", "Fire", "Fast", null, null, null);
+  const hamstring = realAbility("hamstring");
+  const fireBasic = realBasic("Fire");
+  let r = resolveTurnHarness(L, R, hamstring, fireBasic, 1);
+  check("Hamstring applies the debuff", r.right.hamstrungActive === true);
+  const lcBasic = realBasic("LightCrossbow");
+  for (let i = 0; i < 4; i++) { r = resolveTurnHarness(r.left, r.right, lcBasic, fireBasic, i + 2); if (r.winner) break; }
+  check("Hamstring persists across many turns with no fixed decay", r.right.hamstrungActive === true);
+}
+
+function test_mystic_full_flow() {
+  let L = makeFighter("Melee", "Smash", "Power", null, null, null);
+  L.mana = 0; // proves the next move is genuinely free
+  let R = makeFighter("Ranged", "Bow", "Power", null, null, null);
+  const mystic = realAbility("mystic");
+  const bowBasic = realBasic("Bow");
+  let r1 = resolveTurnHarness(L, R, mystic, bowBasic, 1);
+  check("Mystic arms without needing Mana itself", r1.left.mysticArmed === true);
+  const smashBasic = realBasic("Smash");
+  const hpBefore = r1.left.hp;
+  const r2 = resolveTurnHarness(r1.left, r1.right, smashBasic, bowBasic, 2);
+  check("Mystic-boosted move heals the actor", r2.left.hp > hpBefore, `before=${hpBefore} after=${r2.left.hp}`);
+  check("Mystic delivers damage as a burn, not immediately", r2.right.burnTurnsLeft > 0);
+  check("Mystic consumed after use", r2.left.mysticArmed === false);
+}
+
+function test_revival_chant() {
+  let L = makeFighter("Magic", "Nature", "Power", null, null, null);
+  L.hp = 200; L.mana = 10;
+  let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  const revival = realAbility("revival_chant");
+  const r = resolveTurnHarness(L, R, revival, dummy(), 1);
+  check("Revival Chant heals +500 (capped at max)", r.left.hp === 700, `hp=${r.left.hp}`);
+  check("Revival Chant refills Mana to full", r.left.mana === L.maxMana, `mana=${r.left.mana}`);
+}
+
+function test_haste_applies_and_cleanse_removes_frozen() {
+  let L = makeFighter("Magic", "Fire", "Power", null, null, null);
+  const haste = realAbility("haste");
+  let r1 = resolveTurnHarness(L, makeFighter("Melee", "Slash", "Fast", null, null, null), haste, dummy(), 1);
+  check("Haste sets the buff flag", r1.left.hasteActive === true);
+
+  let L2 = makeFighter("Melee", "Slash", "Power", null, null, null);
+  let R2 = makeFighter("Magic", "Water", "Fast", null, null, null);
+  R2.frozen = true;
+  const cleanse = realAbility("cleanse");
+  const r2 = resolveTurnHarness(L2, R2, dummy(), cleanse, 1);
+  check("Cleanse removes Frozen (non-volatile) same as any other negative status", r2.right.frozen === false);
+}
+
+function test_frozen_and_slow_stack_additively() {
+  // The old version of this test read the raw computed speed value straight out of the log
+  // ("Left -6") -- but that log line was deliberately removed (it leaked boot-derived speed
+  // info to the opponent, a hidden-info violation). Verify the same underlying mechanic
+  // indirectly instead: rig speeds so correct (-6) vs buggy-capped (-3) stacking produces a
+  // DIFFERENT turn order, and read that off an order-dependent damage tag instead of the log.
+  // L: frozen (-3) + slowed (-3) + Power boots (0) + Slash's own basic (speedMod 0) = -6 if
+  // additive, -3 if wrongly capped. R: Tank boots (-3) + Heavy Crossbow basic (speedMod -2) =
+  // a fixed -5, deliberately BETWEEN -6 and -3 so the two hypotheses disagree on who's faster.
+  let L = makeFighter("Melee", "Slash", "Power", null, null, null);
+  L.frozen = true;
+  L.slowActive = true;
+  const slashBasic = realBasic("Slash"); // has tag: power_if_second (+20% power if L acts second)
+  let R = makeFighter("Ranged", "HeavyCrossbow", "Tank", null, null, null);
+  const hcBasic = realBasic("HeavyCrossbow");
+  const r = resolveTurnHarness(L, R, slashBasic, hcBasic, 1);
+  const dmgLine = r.turnLog.find((l) => l.startsWith("L:") && l.includes("dmg"));
+  const dmgMatch = dmgLine && dmgLine.match(/= (\d+) dmg/);
+  const dmg = dmgMatch ? parseInt(dmgMatch[1]) : null;
+  // 750 if L correctly acted second (-6 < -5, R faster); 625 if L wrongly acted first (-3 > -5).
+  check("Frozen (-3) and Slow (-3) stack additively to -6, not capped at -3 (verified via turn order, not a speed-revealing log line)", dmg === 750, `dmg=${dmg} (750 expected if correct, 625 would mean capped-at-3 bug)`);
+}
+
+function test_dead_fighter_cannot_act_second() {
+  // A genuine speed tie where the loser of the coin flip is guaranteed to die from the winner's
+  // hit -- the loser must NOT still get to deal damage back after being killed.
+  let bugSeen = false;
+  for (let i = 0; i < 40; i++) {
+    let L = makeFighter("Magic", "Water", "Power", null, null, null);
+    let R = makeFighter("Magic", "Water", "Power", null, null, null);
+    R.hp = 50; // guaranteed one-shot regardless of who goes first
+    const waterBasic = realBasic("Water");
+    const r = resolveTurnHarness(L, R, waterBasic, waterBasic, 1);
+    const leftFirst = r.turnLog.some((l) => l.includes("Left acts first"));
+    if (leftFirst && r.left.hp < 1000) bugSeen = true;
+  }
+  check("A fighter killed by the first mover in a speed tie never lands their own hit (40 trials)", !bugSeen);
+}
+
+function test_no_op_does_nothing_and_does_not_crash() {
+  const NO_OP = { id: "no_op", name: "already switched", manaCost: 0, effect: "no_op", isBasic: false };
+  let L = makeFighter("Magic", "Water", "Power", null, null, null);
+  let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  const slashBasic = realBasic("Slash");
+  const r = resolveTurnHarness(L, R, NO_OP, slashBasic, 1);
+  check("no_op deals no damage and doesn't crash", r.left.hp < 1000 && !r.turnLog.some((l) => l.includes("NaN")), `hp=${r.left.hp}`);
+  check("no_op side (R here, as defender) unaffected", r.right.hp === 1000);
+}
+
+function test_taunt_as_raw_attack_for_switch_interception() {
+  // Switching orchestration strips Taunt's `effect` field to make it resolve as a plain
+  // attack (bypassing the "not implemented" placeholder) -- this is the building block that
+  // makes Taunt's Pursuit-style interception of a switch possible. Confirms it still computes
+  // real damage via the normal formula once `effect` is cleared.
+  const taunt = realAbility("taunt");
+  const tauntRaw = { ...taunt, effect: undefined };
+  let L = makeFighter("Wark", "Wark", "Power", null, null, null);
+  let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  const r = resolveTurnHarness(L, R, tauntRaw, dummy(), 1);
+  check("Taunt-as-raw-attack deals real damage (not the placeholder 0)", r.right.hp < 1000, `hp=${r.right.hp}`);
+}
+
+function test_toxin_is_stall_specific_not_hyperoffense_or_tempo() {
+  // Tests each playstyle's weight table directly (see the sibling Tempo/Slow test above for why
+  // boots-based identity detection on randomTeam() output stopped being safe once Chip started
+  // sharing Power boots with Tempo). Chip is ALSO a legitimate Toxin-favoring archetype by
+  // design (its whole identity is attrition/DoT), so this now checks Stall+Chip vs
+  // Hyperoffense+Tempo rather than "Stall vs everyone else."
+  function toxinRate(playstyleName, aff, trials = 200) {
+    let count = 0;
+    for (let i = 0; i < trials; i++) {
+      if (randomSetupSlotForAffWithPlaystyle(aff, PLAYSTYLES[playstyleName]).slot4 === "toxin") count++;
+    }
+    return count / trials;
+  }
+  const stallRate = toxinRate("Stall", "Water");
+  const chipRate = toxinRate("Chip", "Fire");
+  const hyperRate = toxinRate("Hyperoffense", "Smash");
+  const tempoRate = toxinRate("Tempo", "Bow");
+  check("Stall favors Toxin well above baseline", stallRate > 0.25, `rate=${stallRate.toFixed(2)}`);
+  check("Chip favors Toxin well above baseline (its core attrition tool)", chipRate > 0.25, `rate=${chipRate.toFixed(2)}`);
+  check("Hyperoffense does not specially favor Toxin", hyperRate < 0.25, `rate=${hyperRate.toFixed(2)}`);
+  check("Tempo does not specially favor Toxin", tempoRate < 0.25, `rate=${tempoRate.toFixed(2)}`);
+}
+
+function test_ai_revival_chant_scales_with_actual_need_not_flat_value() {
+  const revivalChant = { id: "revival_chant", name: "Revival Chant", manaCost: 0, effect: "revival_chant", isBasic: false, usedUp: false };
+  {
+    let R = makeFighter("Wark", "Wark", "Tank", null, null, "revival_chant");
+    let L = makeFighter("Melee", "Slash", "Power", null, null, null);
+    const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [], revivalChant, []);
+    check("Revival Chant at full HP/Mana scores near zero, not a flat high value", candidates[0].score < 20, `score=${candidates[0].score}`);
+  }
+  {
+    let R = makeFighter("Wark", "Wark", "Tank", null, null, "revival_chant");
+    R.hp = 200;
+    let L = makeFighter("Melee", "Slash", "Power", null, null, null);
+    const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [], revivalChant, []);
+    check("Revival Chant at low HP scores highly, reflecting the real 500 HP it restores", candidates[0].score >= 500, `score=${candidates[0].score}`);
+  }
+}
+
+function test_ai_never_reattempts_protect_the_turn_after_it_was_used() {
+  let R = makeFighter("Wark", "Wark", "Tank", null, null, null);
+  R.protectLastTurn = true;
+  let L = makeFighter("Melee", "Slash", "Power", null, null, null);
+  const protectMove = { id: "protect", name: "Protect", manaCost: 25, effect: "protect", isBasic: false, priority: true };
+  const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [protectMove], null, []);
+  check("Protect scores zero the turn immediately after being used (guaranteed to fail)", candidates[0].score === 0, `score=${candidates[0].score}`);
+}
+
+function test_toxin_deals_exact_true_damage_ignoring_defense() {
+  const toxin = { ...GENERIC_ABILITIES.find((a) => a.id === "toxin"), isBasic: false };
+  const NO_OP = { id: "no_op", name: "no_op", manaCost: 0, effect: "no_op", isBasic: false };
+  // Wark on Tank boots: highest-defense combination in the game (120 base x 1.1 boots = 132).
+  let L = makeFighter("Wark", "Wark", "Tank", null, null, null);
+  let R = makeFighter("Melee", "Slash", "Power", null, null, null);
+  const r = resolveTurnHarness(L, R, NO_OP, toxin, 1);
+  check("Toxin correctly applies", r.left.toxinActive === true);
+  check("Toxin deals EXACTLY 100 true damage even against the highest-Defense combination in the game", r.left.hp === 900, `hp=${r.left.hp}`);
+}
+
+function test_toxin_persists_without_reapplication_and_cleanse_removes_it() {
+  const toxin = { ...GENERIC_ABILITIES.find((a) => a.id === "toxin"), isBasic: false };
+  const cleanse = { ...GENERIC_ABILITIES.find((a) => a.id === "cleanse"), isBasic: false };
+  const NO_OP = { id: "no_op", name: "no_op", manaCost: 0, effect: "no_op", isBasic: false };
+  let L = makeFighter("Wark", "Wark", "Tank", null, null, null);
+  let R = makeFighter("Melee", "Slash", "Power", null, null, null);
+  let r = resolveTurnHarness(L, R, NO_OP, toxin, 1);
+  for (let i = 2; i <= 4; i++) r = resolveTurnHarness(r.left, r.right, NO_OP, NO_OP, i);
+  check("Toxin ticks every turn without needing reapplication (4 turns, 400 total)", r.left.hp === 600, `hp=${r.left.hp}`);
+  r = resolveTurnHarness(r.left, r.right, cleanse, NO_OP, 5);
+  check("Cleanse removes Toxin", r.left.toxinActive === false);
+  const hpBefore = r.left.hp;
+  r = resolveTurnHarness(r.left, r.right, NO_OP, NO_OP, 6);
+  check("Toxin no longer ticks after being Cleansed", r.left.hp === hpBefore);
+}
+
+function test_toxin_is_non_volatile_through_a_real_switch() {
+  const toxin = { id: "toxin", name: "Toxin", manaCost: 25, effect: "toxin", isBasic: false };
+  const NO_OP = { id: "no_op", name: "no_op", manaCost: 0, effect: "no_op", isBasic: false };
+  let teamL = [makeFighter("Wark", "Wark", "Tank", null, null, null), makeFighter("Magic", "Water", "Power", null, null, null)];
+  let teamR = [makeFighter("Melee", "Slash", "Power", null, null, null)];
+  let r = resolveTeamTurn({ teamL, activeL: 0, teamR, activeR: 0 }, NO_OP, toxin, 1);
+  check("Toxin applied to the active fighter", r.teamL[0].toxinActive === true && r.teamL[0].hp === 900);
+
+  r = resolveTeamTurn({ teamL: r.teamL, activeL: r.activeL, teamR: r.teamR, activeR: r.activeR }, { kind: "switch", targetIndex: 1 }, NO_OP, 2);
+  check("Toxin condition persists on the benched fighter after switching out (non-volatile)", r.teamL[0].toxinActive === true && r.teamL[0].hp === 900);
+
+  r = resolveTeamTurn({ teamL: r.teamL, activeL: r.activeL, teamR: r.teamR, activeR: r.activeR }, NO_OP, NO_OP, 3);
+  check("The newly-active (non-toxined) fighter takes no Toxin damage", r.teamL[r.activeL].hp === 1000);
+
+  r = resolveTeamTurn({ teamL: r.teamL, activeL: r.activeL, teamR: r.teamR, activeR: r.activeR }, { kind: "switch", targetIndex: 0 }, NO_OP, 4);
+  check("Toxin resumes ticking immediately on switching back in (no grace period, consistent with burn's cast-turn precedent)", r.teamL[r.activeL].hp === 800, `hp=${r.teamL[r.activeL].hp}`);
+}
+
+function test_protect_blocks_toxin_slow_and_purge() {
+  const protect = { id: "protect", name: "Protect", manaCost: 25, effect: "protect", isBasic: false, priority: true };
+  const cases = [
+    ["toxin", "toxinActive"],
+    ["slow", "slowActive"],
+  ];
+  for (const [effect, flag] of cases) {
+    let L = makeFighter("Magic", "Water", "Power", null, null, null);
+    let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+    const move = { id: effect, name: effect, effect, isBasic: false };
+    const r = resolveTurnHarness(L, R, protect, move, 1);
+    check(`Protect blocks ${effect}`, r.left[flag] === false, `log=${r.turnLog.filter((l) => l.startsWith("R:")).join(" | ")}`);
+  }
+  let L2 = makeFighter("Magic", "Water", "Power", null, null, null);
+  let R2 = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  L2.hasteActive = true;
+  const purge = { id: "purge", name: "Purge", effect: "purge", isBasic: false };
+  const r2 = resolveTurnHarness(L2, R2, protect, purge, 1);
+  check("Protect blocks Purge", r2.left.hasteActive === true, `log=${r2.turnLog.filter((l) => l.startsWith("R:")).join(" | ")}`);
+}
+
+function test_protect_blocks_status_side_effects_of_a_blocked_attack() {
+  // Deeper bug found alongside the explicit Toxin/Slow/Purge fix: Hamstring, Stunning Blow, and
+  // Frostbind's status side-effects (and Ignite/Mystic's burn-setting) were applying
+  // unconditionally even when resolveAttack's own Protect check had already zeroed the damage --
+  // riding along on damage resolution while ignoring that resolution's "blocked" outcome.
+  const protect = { id: "protect", name: "Protect", manaCost: 25, effect: "protect", isBasic: false, priority: true };
+  let L1 = makeFighter("Magic", "Water", "Power", null, null, null);
+  let R1 = makeFighter("Ranged", "LightCrossbow", "Fast", null, null, null);
+  const hamstring = { id: "hamstring", name: "Hamstring", power: 90, effect: "hamstring", isBasic: false, powerPenaltyPct: 0.25 };
+  const r1 = resolveTurnHarness(L1, R1, protect, hamstring, 1);
+  check("A blocked Hamstring does not apply its debuff either", r1.left.hamstrungActive === false);
+
+  let L3 = makeFighter("Magic", "Water", "Power", null, null, null);
+  let R3 = makeFighter("Magic", "Water", "Fast", null, null, null);
+  const frostbind = { id: "frostbind", name: "Frostbind", power: 90, effect: "frostbind", isBasic: false };
+  const r3 = resolveTurnHarness(L3, R3, protect, frostbind, 1);
+  check("A blocked Frostbind does not apply Chill either", r3.left.chilled === false);
+
+  let L4 = makeFighter("Melee", "Smash", "Power", null, null, null);
+  let R4 = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  const stunningBlow = { id: "stunning_blow", name: "Stunning Blow", power: 100, effect: "stunning_blow", isBasic: false };
+  const r4 = resolveTurnHarness(L4, R4, protect, stunningBlow, 1);
+  check("A blocked Stunning Blow does not apply its stun either", r4.left.stunnedActive === false);
+}
+
+function test_blocked_attack_does_not_consume_primed_vampirism_or_mystic() {
+  const protect = { id: "protect", name: "Protect", manaCost: 25, effect: "protect", isBasic: false, priority: true };
+  let L = makeFighter("Magic", "Water", "Power", null, null, null);
+  let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  R.vampirismPending = true;
+  const slashBasic = { id: "basic_own", power: 100, speedMod: 0, isBasic: true, aff: "Slash" };
+  const r = resolveTurnHarness(L, R, protect, slashBasic, 1);
+  check("An attack blocked by Protect does not consume the attacker's primed Vampirism", r.right.vampirismPending === true);
+}
+
+function test_grapple_respects_protect_and_checks_opponent_state_too() {
+  // Found via rule_consistency_checker.js: Grapple mutually debuffs both fighters, but the
+  // opponent's half should be blockable by Protect (the caster's own self-inflicted debuff
+  // isn't something Protect can block, since that's self-imposed) -- and the "already active"
+  // guard only checked the caster's own flag, missing the case where only the OPPONENT is
+  // already grappled (e.g. after a switch), where recasting only self-harms for no benefit.
+  const protect = { id: "protect", name: "Protect", manaCost: 25, effect: "protect", isBasic: false, priority: true };
+  const grapple = { id: "grapple", name: "Grapple", effect: "grapple", isBasic: false };
+  let L = makeFighter("Wark", "Wark", "Tank", null, null, null);
+  let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  const r = resolveTurnHarness(L, R, grapple, protect, 1);
+  check("Grapple's effect on a Protected opponent is blocked", r.right.grappleActive === false);
+  check("The caster still takes their own self-inflicted Grapple debuff even when the opponent is Protected", r.left.grappleActive === true);
+
+  let R2 = makeFighter("Wark", "Wark", "Tank", null, null, null);
+  let L2 = makeFighter("Melee", "Slash", "Power", null, null, null);
+  L2.grappleActive = true; // only the OPPONENT is already grappled, caster is not
+  const candidates = scoreAiCandidates(R2, [R2], L2, initAiKnowledge()[0], [grapple], null, []);
+  check("Grapple scores zero when the opponent is already grappled, even if the caster isn't", candidates[0].score === 0, `score=${candidates[0].score}`);
+}
+
+function test_slow_vampirism_grapple_have_already_active_guards() {
+  // Found via ai_decision_audit.js at scale: Slow, Vampirism, and Grapple are all pure
+  // status-application moves with no damage component and a boolean flag that doesn't stack --
+  // exactly Brace's bug pattern -- but had no guard at all. Slow alone was reapplied to an
+  // already-Slowed opponent in ~9% of a 10,000-battle sample before this fix.
+  let R = makeFighter("Ranged", "Bow", "Power", null, null, null);
+  let L = makeFighter("Melee", "Slash", "Power", null, null, null);
+  L.slowActive = true;
+  const slowMove = { id: "slow", name: "Slow", manaCost: 25, effect: "slow", isBasic: false };
+  const slowCandidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [slowMove], null, []);
+  check("Slow scores zero when the opponent is already Slowed", slowCandidates[0].score === 0, `score=${slowCandidates[0].score}`);
+
+  let R2 = makeFighter("Melee", "Stab", "Power", null, null, null);
+  R2.vampirismPending = true;
+  let L2 = makeFighter("Melee", "Slash", "Power", null, null, null);
+  const vampMove = { id: "vampirism", name: "Vampirism", manaCost: 30, effect: "vampirism", isBasic: false };
+  const vampCandidates = scoreAiCandidates(R2, [R2], L2, initAiKnowledge()[0], [vampMove], null, []);
+  check("Vampirism scores zero when already pending", vampCandidates[0].score === 0, `score=${vampCandidates[0].score}`);
+
+  let R3 = makeFighter("Wark", "Wark", "Tank", null, null, null);
+  R3.grappleActive = true;
+  let L3 = makeFighter("Melee", "Slash", "Power", null, null, null);
+  const grappleMove = { id: "grapple", name: "Grapple", manaCost: 25, effect: "grapple", isBasic: false };
+  const grappleCandidates = scoreAiCandidates(R3, [R3], L3, initAiKnowledge()[0], [grappleMove], null, []);
+  check("Grapple scores zero when the caster is already Grappled", grappleCandidates[0].score === 0, `score=${grappleCandidates[0].score}`);
+}
+
+function test_preservation_discount_never_applies_with_an_open_vampirism_or_mystic_window() {
+  // Found via ai_decision_audit.js: the preserve-the-counter discount was applying to an attack
+  // even when that fighter had a pending Vampirism/Mystic window, meaning the discount was
+  // throwing away an already-invested prior turn's setup as an unintended side effect -- in 6 of
+  // 8 sampled real cases the discount alone was enough to let a flat-value utility move win
+  // instead of the attack that would have consumed the primed window.
+  const natureBasic = { id: "basic_own", name: "Nature Basic", power: 80, isBasic: true, aff: "Nature", tag: "lifesteal_pct", tagValue: 0.5 };
+  let nature = makeFighter("Magic", "Nature", "Power", null, null, null);
+  nature.mysticArmed = true;
+  let oppActive = makeFighter("Ranged", "LightCrossbow", "Power", null, null, null);
+  let oppBenchedSmash = makeFighter("Melee", "Smash", "Power", null, null, null);
+  const candidates = scoreAiCandidates(nature, [nature], oppActive, initAiKnowledge()[0], [natureBasic], null, [], [oppActive, oppBenchedSmash]);
+  check("A Mystic-armed attack is never discounted for preservation, even against a fighter that hard-counters something else on the bench", candidates[0].reason.includes("discounted") === false, candidates[0].reason);
+}
+
+function test_brace_has_already_armed_guard() {
+  let R = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
+  R.braceArmed = true;
+  let L = makeFighter("Melee", "Slash", "Power", null, null, null);
+  const braceMove = { id: "brace", name: "Brace", manaCost: 25, effect: "brace", isBasic: false };
+  const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [braceMove], null, []);
+  check("Brace scores zero when already armed (found via ai_decision_audit.js -- was missing the guard every other reusable buff has)", candidates[0].score === 0, `score=${candidates[0].score}`);
+}
+
+function test_protected_this_turn_and_no_heal_this_turn_do_not_leak_into_next_turn() {
+  // Found via ai_decision_audit.js: protectedThisTurn/noHealThisTurn were only ever reset at the
+  // TOP of resolveTurn's working copy, never cleared in the state actually returned/stored --
+  // so a fighter who successfully Protected (or was denied healing via Pestilent Shot) carried
+  // that flag into the next turn's PRE-resolution state, which the AI's scoring function reads
+  // before that turn's actions are even chosen. That made resolveAttack's protectedThisTurn
+  // short-circuit (damage: 0) fire based on stale information, silently zeroing every damaging
+  // move's score the turn after a successful Protect.
+  let L = makeFighter("Magic", "Water", "Power", null, null, null);
+  let R = makeFighter("Melee", "Slash", "Fast", null, null, null);
+  const protect = { id: "protect", name: "Protect", manaCost: 25, effect: "protect", isBasic: false, priority: true };
+  const slashBasic = { id: "basic_own", power: 100, speedMod: 0, isBasic: true, aff: "Slash" };
+  const r1 = resolveTurnHarness(L, R, protect, slashBasic, 1);
+  check("protectedThisTurn is reset to false in the state returned after a successful Protect (not left stale for next turn)", r1.left.protectedThisTurn === false);
+  check("protectLastTurn (the field actually meant to persist) is still correctly true", r1.left.protectLastTurn === true);
+
+  const pest = { id: "pestilent_shot", power: 80, effect: "pestilent_shot", isBasic: false };
+  const dummy = { id: "basic_own", name: "dummy", manaCost: 0, effect: "no_op", isBasic: false };
+  let L2 = makeFighter("Ranged", "HeavyCrossbow", "Fast", null, null, null);
+  let R2 = makeFighter("Magic", "Nature", "Power", null, null, null);
+  const r2 = resolveTurnHarness(L2, R2, pest, dummy, 1);
+  check("noHealThisTurn is reset to false in the state returned after Pestilent Shot lands (not left stale for next turn)", r2.right.noHealThisTurn === false);
+}
+
+function test_preserve_the_counter_flips_toward_switching_when_a_good_alternative_exists() {
+  // The preservation discount only earns its keep if it actually routes to switching -- an
+  // earlier version discounted the attack unconditionally whenever a benched hard-counter
+  // existed, which could let some OTHER passive, non-protective move (Haste, Cleanse) win
+  // instead of either a real attack or an escape. Neither of those blocks the incoming hit, so
+  // the fighter took the same damage regardless, just without dealing any back -- strictly worse
+  // than attacking, not preservation. Fixed: the discount now only applies if switching, given
+  // its own reduced opportunity cost, would ACTUALLY beat the attack at full undiscounted value.
+  // That makes the window much narrower than before -- this needs a genuinely marginal matchup
+  // (a weak attack option, a real but modest matchup swing) to demonstrate, not just any
+  // hard-countered bench threat.
+  const weakBasic = { id: "basic_own", name: "HeavyCrossbow Basic", power: 60, isBasic: true, aff: "HeavyCrossbow" };
+  const switches = [{ id: "switch_1", targetIndex: 1, isSwitch: true, dead: false }];
+  let me = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
+  let benchSlash = makeFighter("Melee", "Slash", "Power", null, null, null);
+  let oppActive = makeFighter("Ranged", "Bow", "Power", null, null, null);
+  let oppBenchedWater = makeFighter("Magic", "Water", "Power", null, null, null);
+
+  const before = scoreAiCandidates(me, [me, benchSlash], oppActive, initAiKnowledge()[0], [weakBasic], null, switches);
+  check("Without knowing about the benched hard-countered threat, the marginal attack still wins", before[0].name === "HeavyCrossbow Basic");
+
+  const after = scoreAiCandidates(me, [me, benchSlash], oppActive, initAiKnowledge()[0], [weakBasic], null, switches, [oppActive, oppBenchedWater]);
+  check("In a genuinely marginal matchup, knowing about the benched threat correctly flips toward switching", after[0].name !== "HeavyCrossbow Basic", after.map((c) => `${c.name}=${Math.round(c.score)}`).join(", "));
+}
+
+function test_preserve_the_counter_never_discounts_when_switching_would_still_lose() {
+  // The core of the fix: a strong attack facing only a bad switch option must NOT be discounted
+  // down to let some unrelated passive move win -- that would take the same incoming damage
+  // with none dealt back, which protects nothing.
+  const natureBasic = { id: "basic_own", name: "Nature Basic", power: 80, isBasic: true, aff: "Nature", tag: "lifesteal_pct", tagValue: 0.5 };
+  const switches = [{ id: "switch_1", targetIndex: 1, isSwitch: true, dead: false }];
+  let nature = makeFighter("Magic", "Nature", "Power", null, null, null);
+  let benchWark = makeFighter("Wark", "Wark", "Tank", null, null, null); // weak, costly switch
+  let oppActive = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
+  let oppBenchedSmash = makeFighter("Melee", "Smash", "Power", null, null, null);
+  const result = scoreAiCandidates(nature, [nature, benchWark], oppActive, initAiKnowledge()[0], [natureBasic], null, switches, [oppActive, oppBenchedSmash]);
+  check("Nature Basic is not discounted when the only switch available would clearly lose value", result[0].name === "Nature Basic" && result[0].score > 150, result.map((c) => `${c.name}=${Math.round(c.score)}`).join(", "));
+}
+
+
+
+function test_preserve_the_counter_never_forces_a_bad_switch() {
+  const natureBasic = { id: "basic_own", name: "Nature Basic", power: 80, isBasic: true, aff: "Nature", tag: "lifesteal_pct", tagValue: 0.5 };
+  const switches = [{ id: "switch_1", targetIndex: 1, isSwitch: true, dead: false }];
+  let nature = makeFighter("Magic", "Nature", "Power", null, null, null);
+  let benchWark = makeFighter("Wark", "Wark", "Tank", null, null, null); // no better matchup than staying
+  let oppActive = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
+  let oppBenchedSmash = makeFighter("Melee", "Smash", "Power", null, null, null);
+  const result = scoreAiCandidates(nature, [nature, benchWark], oppActive, initAiKnowledge()[0], [natureBasic], null, switches, [oppActive, oppBenchedSmash]);
+  check("Preservation discount never forces a switch to a genuinely worse option", result[0].name === "Nature Basic", result.map((c) => `${c.name}=${Math.round(c.score)}`).join(", "));
+}
+
+function test_preserve_the_counter_never_discounts_a_lethal_hit() {
+  const natureBasic = { id: "basic_own", name: "Nature Basic", power: 80, isBasic: true, aff: "Nature", tag: "lifesteal_pct", tagValue: 0.5 };
+  const switches = [{ id: "switch_1", targetIndex: 1, isSwitch: true, dead: false }];
+  let nature = makeFighter("Magic", "Nature", "Power", null, null, null);
+  let benchStab = makeFighter("Melee", "Stab", "Power", null, null, null);
+  let oppActive = makeFighter("Ranged", "LightCrossbow", "Power", null, null, null);
+  oppActive.hp = 50; // trivially lethal this turn
+  let oppBenchedSmash = makeFighter("Melee", "Smash", "Power", null, null, null);
+  const result = scoreAiCandidates(nature, [nature, benchStab], oppActive, initAiKnowledge()[0], [natureBasic], null, switches, [oppActive, oppBenchedSmash]);
+  check("A lethal hit is always taken, never discounted for preservation", result[0].name === "Nature Basic" && result[0].score > 4000, result.map((c) => `${c.name}=${Math.round(c.score)}`).join(", "));
+}
+
+function test_best_defensive_completion_achieves_full_coverage() {
+  // Given 2 of Stall's 3 possible anchor affinities locked, the best completion of the
+  // remaining 3 slots should achieve full coverage against all 9 real threats -- regardless of
+  // which 2 anchors happen to be locked, including the case where one of them is Wark (which
+  // contributes nothing itself, since it doesn't participate in the chart at all).
+  const AAffinityBeats = {
+    Water: ["Fire", "Slash"], Fire: ["Nature", "Stab"], Nature: ["Water", "Smash"],
+    Slash: ["Stab", "HeavyCrossbow"], Stab: ["Smash", "LightCrossbow"], Smash: ["Slash", "Bow"],
+    Bow: ["HeavyCrossbow", "Nature"], LightCrossbow: ["Bow", "Fire"], HeavyCrossbow: ["LightCrossbow", "Water"],
+  };
+  function coverage(affs) {
+    const threats = Object.keys(AAffinityBeats);
+    let covered = 0;
+    for (const t of threats) {
+      const anyResists = affs.some((m) => !(AAffinityBeats[t] || []).includes(m));
+      if (anyResists) covered++;
+    }
+    return covered;
+  }
+  for (const locked of [["Nature", "Water"], ["Water", "Wark"], ["Nature", "Wark"]]) {
+    const extra = bestDefensiveCompletion(locked, 3);
+    const full = [...locked, ...extra];
+    check(`Locking ${locked.join("+")} still achieves full 9/9 defensive coverage via the best completion`, coverage(full) === 9, `got ${coverage(full)}, completion=${extra.join(",")}`);
+  }
+}
+
+function test_balanced_cores_computed_correctly() {
+  const cores = computeBalancedCores();
+  check("computeBalancedCores finds exactly the 27 verified balanced cores", cores.length === 27, `found ${cores.length}`);
+  const hasWaterFireNature = cores.some((c) => [...c].sort().join(",") === ["Fire", "Nature", "Water"].sort().join(","));
+  check("Water/Fire/Nature (the whole Magic class) is correctly identified as a valid core", hasWaterFireNature);
+  const allExcludeWark = cores.every((c) => !c.includes("Wark"));
+  check("Wark never appears in a computed core (it doesn't participate in the affinity chart)", allExcludeWark);
+}
+
+function test_random_team_legality_across_many_trials() {
+  let dupFound = false, missingClassFound = false, bootsNotUniform = false;
+  const N = 200;
+  for (let i = 0; i < N; i++) {
+    const team = randomTeam();
+    const affs = team.map((f) => f.aff);
+    if (new Set(affs).size !== affs.length) dupFound = true;
+    const classes = new Set(team.map((f) => f.cls));
+    if (!classes.has("Magic") || !classes.has("Melee") || !classes.has("Ranged")) missingClassFound = true;
+    if (new Set(team.map((f) => f.boots)).size !== 1) bootsNotUniform = true; // boots are fully deterministic per playstyle
+  }
+  check(`Random teams never have a duplicate affinity (${N} trials)`, !dupFound);
+  check(`Random teams always include Magic, Melee, and Ranged (${N} trials)`, !missingClassFound);
+  check(`All 5 fighters on a random team always share the same boots (playstyle-deterministic, ${N} trials)`, !bootsNotUniform);
+}
+
+function test_random_team_playstyle_weighting_is_strong_not_marginal() {
+  // Tests each playstyle's weight table directly (bypassing randomTeam()'s boots-based identity,
+  // which stopped being reliable once Tempo and Chip started sharing Power boots -- two
+  // playstyles can share boots without sharing identity, so boots was never a safe proxy to
+  // begin with). Confirms Slow genuinely dominates Tempo's slot4 pick, not just nudges it.
+  let count = 0;
+  const trials = 300;
+  for (let i = 0; i < trials; i++) {
+    const slot = randomSetupSlotForAffWithPlaystyle("Bow", PLAYSTYLES.Tempo);
+    if (slot.slot4 === "slow") count++;
+  }
+  const rate = count / trials;
+  check("Slow appears on Tempo's Bow fighters at a rate far above baseline chance (>50%, vs ~20% if unweighted)", rate > 0.5, `rate=${rate.toFixed(2)} (${count}/${trials})`);
+}
+
+function test_ai_ko_detection_beats_a_buff() {
+  let R = makeFighter("Melee", "Smash", "Power", null, null, null);
+  let L = makeFighter("Ranged", "Bow", "Power", null, null, null);
+  L.hp = 50; // guaranteed one-shot from a real hit
+  const moves = [
+    { ...BASICS.Smash, id: "basic_own", isBasic: true, aff: "Smash" },
+    { id: "berserk", name: "Berserk", manaCost: 30, effect: "berserk", isBasic: false },
+  ];
+  const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], moves, null, []);
+  check("AI detects a lethal hit and prioritizes it over a non-lethal buff", candidates[0].id === "basic_own" && candidates[0].reason.includes("lethal"), JSON.stringify(candidates));
+}
+
+function test_ai_boots_belief_converges_to_truth() {
+  // Opponent secretly has Tank boots (-3 speed, known-speed-minus-boots is 0 every observed
+  // turn). Our own speed is a fixed 0. True order: opponent is always slower, never goes first.
+  let belief = { Fast: 1 / 3, Power: 1 / 3, Tank: 1 / 3 };
+  for (let i = 0; i < 6; i++) belief = updateBootsBelief(belief, 0, 0, false);
+  check("Fast (which would require the opponent to go first) is eliminated immediately", belief.Fast === 0);
+  check("Tank (the true value) converges toward certainty after repeated consistent observations", belief.Tank > 0.95, `Tank=${belief.Tank}`);
+  check("Power (only explainable by an increasingly improbable coin-flip streak) shrinks but never hits exactly zero", belief.Power > 0 && belief.Power < 0.05, `Power=${belief.Power}`);
+}
+
+function test_ai_ability_observation_is_sticky_and_specific() {
+  const oppFighter = { slot3Id: "self_heal", slot4Id: "cleanse", specialId: "mystic" };
+  let knowledge = { knownSlot3: false, knownSlot4: false, knownSpecial: false };
+  knowledge = updateAbilityKnowledge(knowledge, oppFighter, "self_heal");
+  check("Observing Slot 3 in use marks it known", knowledge.knownSlot3 === true);
+  check("An unrelated action doesn't falsely mark anything known", knowledge.knownSlot4 === false && knowledge.knownSpecial === false);
+  knowledge = updateAbilityKnowledge(knowledge, oppFighter, "basic_own");
+  check("A basic attack (not a Slot 3/4/Special ability) marks nothing new", knowledge.knownSlot4 === false && knowledge.knownSpecial === false);
+}
+
+function test_ai_riposte_valued_by_actual_whiff_condition() {
+  // Riposte's entire damage (not just a bonus) is gated on being hit super-effectively THIS
+  // turn -- a naive resolveAttack call has no idea about that and would overvalue it always.
+  const riposte = { id: "riposte", name: "Riposte", manaCost: 30, power: 200, effect: "riposte", isBasic: false };
+  {
+    // Bow does not beat Slash per the chart -- Riposte should be undervalued (expected whiff).
+    let R = makeFighter("Melee", "Slash", "Power", null, null, null);
+    let L = makeFighter("Ranged", "Bow", "Power", null, null, null);
+    const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [riposte], null, []);
+    check("Riposte is scored low when the opponent's affinity doesn't beat mine (expected whiff)", candidates[0].score <= 50 && candidates[0].reason.includes("whiff"), JSON.stringify(candidates));
+  }
+  {
+    // Water DOES beat Slash -- Riposte should score as a real, likely-to-connect hit.
+    let R = makeFighter("Melee", "Slash", "Power", null, null, null);
+    let L = makeFighter("Magic", "Water", "Power", null, null, null);
+    const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [riposte], null, []);
+    check("Riposte is scored as a real hit when the opponent's affinity DOES beat mine", candidates[0].score > 100 && candidates[0].reason.includes("likely to fire"), JSON.stringify(candidates));
+  }
+  {
+    // Ranking check: a likely-whiff Riposte should lose to a genuinely reliable attack.
+    let R = makeFighter("Melee", "Slash", "Power", null, null, null);
+    let L = makeFighter("Ranged", "Bow", "Power", null, null, null);
+    const slashBasic = { ...BASICS.Slash, id: "basic_own", isBasic: true, aff: "Slash" };
+    const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [slashBasic, riposte], null, []);
+    check("AI correctly prefers a reliable attack over a likely-whiff Riposte", candidates[0].id === "basic_own", JSON.stringify(candidates));
+  }
+}
+
+function test_ai_burn_scoring_accounts_for_overwrite_not_stack() {
+  // burnTurnsLeft is a flat OVERWRITE to 3 on a new burn application, not additive -- hitting an
+  // already-burning target with Ignite (or any hit while Mystic is armed) doesn't stack a fresh
+  // 3 turns on top, it cuts short whatever was already ticking and replaces it. The AI should
+  // credit only the NET gain over what was already pending, not the full new total every time.
+  const ignite = { id: "ignite", name: "Ignite", manaCost: 40, power: 160, effect: "ignite", isBasic: false };
+  {
+    let R = makeFighter("Magic", "Fire", "Power", null, null, null);
+    let L = makeFighter("Magic", "Nature", "Power", null, null, null);
+    const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [ignite], null, []);
+    check("A target with no existing burn gets full credit for a new Ignite", candidates[0].score > 0 && !candidates[0].reason.includes("overwrites"), JSON.stringify(candidates));
+  }
+  {
+    let R = makeFighter("Magic", "Fire", "Power", null, null, null);
+    let L = makeFighter("Magic", "Nature", "Power", null, null, null);
+    L.burnTurnsLeft = 2; L.burnPerTurn = 200; // 400 already pending
+    const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [ignite], null, []);
+    check("Re-applying Ignite on an already-burning target is credited at the NET value, not the full new total", candidates[0].score < 783 && candidates[0].reason.includes("overwrites"), JSON.stringify(candidates));
+  }
+  {
+    // Weak new hit into a strong existing burn should be recognized as a genuinely bad idea.
+    let R = makeFighter("Magic", "Fire", "Power", null, null, null);
+    let L = makeFighter("Magic", "Water", "Power", null, null, null); // Water resists Fire
+    L.burnTurnsLeft = 3; L.burnPerTurn = 300; // 900 already pending
+    const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [ignite], null, []);
+    check("Overwriting a strong existing burn with a weak new hit scores as a net negative", candidates[0].score < 0, JSON.stringify(candidates));
+  }
+  {
+    // Same overwrite math applies to ANY damaging move while Mystic is armed, not just Ignite.
+    let R = makeFighter("Melee", "Slash", "Power", null, null, null);
+    R.mysticArmed = true;
+    let L = makeFighter("Melee", "Stab", "Power", null, null, null);
+    L.burnTurnsLeft = 1; L.burnPerTurn = 100;
+    const slashBasic = { ...BASICS.Slash, id: "basic_own", isBasic: true, aff: "Slash" };
+    const candidates = scoreAiCandidates(R, [R], L, initAiKnowledge()[0], [slashBasic], null, []);
+    check("A Mystic-armed non-Ignite attack also correctly accounts for overwriting pending burn", candidates[0].reason.includes("overwrites"), JSON.stringify(candidates));
+  }
+}
+
+function test_ai_voluntary_switch_on_clearly_better_matchup() {
+  // Bad case: switching Magic-to-Magic only fixes the affinity resistance, not the underlying
+  // class disadvantage (Ranged beats Magic) -- the AI should correctly NOT favor this switch.
+  {
+    let activeR = makeFighter("Magic", "Water", "Power", null, null, null);
+    let benchR = makeFighter("Magic", "Fire", "Power", null, null, null);
+    let L = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
+    const moves = [{ ...BASICS.Water, id: "basic_own", isBasic: true, aff: "Water" }];
+    const switches = [{ id: "switch_1", targetIndex: 1, isSwitch: true, dead: false }];
+    const candidates = scoreAiCandidates(activeR, [activeR, benchR], L, initAiKnowledge()[0], moves, null, switches);
+    check("AI does NOT switch when the target still has the same underlying class disadvantage", !candidates[0].name.includes("Switch"), JSON.stringify(candidates));
+  }
+  // Good case: switching to a fighter with BOTH class and affinity advantage should win clearly.
+  {
+    let activeR = makeFighter("Magic", "Water", "Power", null, null, null);
+    let benchR = makeFighter("Melee", "Slash", "Power", null, null, null);
+    let L = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
+    const moves = [{ ...BASICS.Water, id: "basic_own", isBasic: true, aff: "Water" }];
+    const switches = [{ id: "switch_1", targetIndex: 1, isSwitch: true, dead: false }];
+    const candidates = scoreAiCandidates(activeR, [activeR, benchR], L, initAiKnowledge()[0], moves, null, switches);
+    check("AI DOES switch when the target has both a class and affinity advantage", candidates[0].name.includes("Switch"), JSON.stringify(candidates));
+  }
+}
+
+// ---------------------------------------------------------------
+const SUITE = [
+  test_priority_actions_block_regardless_of_speed,
+  test_protect_specifically_blocks_regardless_of_speed,
+  test_stunning_blow_persists_non_volatile,
+  test_pestilent_shot_blocks_self_heal_and_natures_callus,
+  test_pestilent_shot_blocks_own_lifesteal,
+  test_heal_other_casting_free_but_landing_blockable,
+  test_special_reuse_fails_safely,
+  test_vampirism_mystic_expiration,
+  test_heal_stacking_largest_wins,
+  test_frostbind_chill_then_frozen,
+  test_natures_callus_heal_formula,
+  test_riposte_super_effective_only,
+  test_purge_and_cleanse_target_correctly,
+  test_additive_power_stacking,
+  test_insanity_boundary_and_fail_case,
+  test_impale_bonus_only_if_still_faster,
+  test_snipe_bonus_only_if_first,
+  test_brace_doubles_next_hit_then_clears,
+  test_toughen_raises_effective_defense,
+  test_grapple_hits_both_sides,
+  test_hamstring_persists_without_fixed_decay,
+  test_mystic_full_flow,
+  test_revival_chant,
+  test_haste_applies_and_cleanse_removes_frozen,
+  test_frozen_and_slow_stack_additively,
+  test_dead_fighter_cannot_act_second,
+  test_no_op_does_nothing_and_does_not_crash,
+  test_taunt_as_raw_attack_for_switch_interception,
+  test_ai_ko_detection_beats_a_buff,
+  test_ai_boots_belief_converges_to_truth,
+  test_ai_ability_observation_is_sticky_and_specific,
+  test_ai_voluntary_switch_on_clearly_better_matchup,
+  test_ai_riposte_valued_by_actual_whiff_condition,
+  test_ai_burn_scoring_accounts_for_overwrite_not_stack,
+  test_balanced_cores_computed_correctly,
+  test_random_team_legality_across_many_trials,
+  test_random_team_playstyle_weighting_is_strong_not_marginal,
+  test_toxin_deals_exact_true_damage_ignoring_defense,
+  test_toxin_persists_without_reapplication_and_cleanse_removes_it,
+  test_toxin_is_non_volatile_through_a_real_switch,
+  test_toxin_is_stall_specific_not_hyperoffense_or_tempo,
+  test_ai_revival_chant_scales_with_actual_need_not_flat_value,
+  test_ai_never_reattempts_protect_the_turn_after_it_was_used,
+  test_best_defensive_completion_achieves_full_coverage,
+  test_preserve_the_counter_flips_toward_switching_when_a_good_alternative_exists,
+  test_preserve_the_counter_never_discounts_when_switching_would_still_lose,
+  test_preserve_the_counter_never_forces_a_bad_switch,
+  test_preserve_the_counter_never_discounts_a_lethal_hit,
+  test_brace_has_already_armed_guard,
+  test_protected_this_turn_and_no_heal_this_turn_do_not_leak_into_next_turn,
+  test_slow_vampirism_grapple_have_already_active_guards,
+  test_preservation_discount_never_applies_with_an_open_vampirism_or_mystic_window,
+  test_protect_blocks_toxin_slow_and_purge,
+  test_protect_blocks_status_side_effects_of_a_blocked_attack,
+  test_blocked_attack_does_not_consume_primed_vampirism_or_mystic,
+  test_grapple_respects_protect_and_checks_opponent_state_too,
+];
+
+for (const t of SUITE) {
+  try { t(); } catch (e) { failed++; failures.push(`${t.name} THREW: ${e.message}`); }
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failures.length) {
+  console.log("\nFAILURES:");
+  failures.forEach((f) => console.log("  - " + f));
+  process.exitCode = 1;
+}

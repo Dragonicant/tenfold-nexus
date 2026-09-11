@@ -1,0 +1,3147 @@
+{
+  "title": "The Fortress (Hard) vs The Blitz (Hard)",
+  "leftName": "The Fortress (Hard)",
+  "rightName": "The Blitz (Hard)",
+  "winner": "L",
+  "turns": [
+    {
+      "turnNum": 1,
+      "log": [
+        "— Turn 1 —",
+        "Right's Invincible has priority — acts first regardless of Speed.",
+        "R: Invincible — Protect up, +50% Defense (volatile).",
+        "L: applies Toxin to the opponent (100 true damage at the end of every turn, non-volatile).",
+        "R: Toxin ticks for 100 true damage."
+      ],
+      "left": {
+        "active": {
+          "aff": "Wark",
+          "cls": "Wark",
+          "boots": "Tank",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 30,
+          "maxMana": 50,
+          "statuses": []
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Smash",
+          "cls": "Melee",
+          "boots": "Fast",
+          "hp": 900,
+          "maxHp": 1000,
+          "mana": 15,
+          "maxMana": 50,
+          "statuses": [
+            "Invincible Def",
+            "Toxin"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 900,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 2,
+      "log": [
+        "— Turn 2 —",
+        "R: Cleanse removes negative status conditions.",
+        "L: Toughen active (+50% Defense, rest of fight)."
+      ],
+      "left": {
+        "active": {
+          "aff": "Wark",
+          "cls": "Wark",
+          "boots": "Tank",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 10,
+          "maxMana": 50,
+          "statuses": [
+            "Toughen"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Smash",
+          "cls": "Melee",
+          "boots": "Fast",
+          "hp": 900,
+          "maxHp": 1000,
+          "mana": 5,
+          "maxMana": 50,
+          "statuses": [
+            "Invincible Def"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 900,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 3,
+      "log": [
+        "— Turn 3 —",
+        "R: Smash Basic: Power 140 x 100/Def(198) x SAAB x1.25 = 177 dmg",
+        "L: Wark Basic: Power 70 x 100/Def(149) x SAAB x1.25 = 118 dmg"
+      ],
+      "left": {
+        "active": {
+          "aff": "Wark",
+          "cls": "Wark",
+          "boots": "Tank",
+          "hp": 823,
+          "maxHp": 1000,
+          "mana": 10,
+          "maxMana": 50,
+          "statuses": [
+            "Toughen"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 823,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Smash",
+          "cls": "Melee",
+          "boots": "Fast",
+          "hp": 782,
+          "maxHp": 1000,
+          "mana": 5,
+          "maxMana": 50,
+          "statuses": [
+            "Invincible Def"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 782,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 4,
+      "log": [
+        "— Turn 4 —",
+        "R: Smash Basic: Power 140 x 100/Def(198) x SAAB x1.25 = 177 dmg",
+        "L: Revival Chant — +500 HP (capped), Mana refilled to full."
+      ],
+      "left": {
+        "active": {
+          "aff": "Wark",
+          "cls": "Wark",
+          "boots": "Tank",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 50,
+          "maxMana": 50,
+          "statuses": [
+            "Toughen"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Smash",
+          "cls": "Melee",
+          "boots": "Fast",
+          "hp": 782,
+          "maxHp": 1000,
+          "mana": 5,
+          "maxMana": 50,
+          "statuses": [
+            "Invincible Def"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 782,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 5,
+      "log": [
+        "— Turn 5 —",
+        "R: Smash Basic: Power 140 x 100/Def(198) x SAAB x1.25 = 177 dmg",
+        "L: applies Toxin to the opponent (100 true damage at the end of every turn, non-volatile).",
+        "R: Toxin ticks for 100 true damage."
+      ],
+      "left": {
+        "active": {
+          "aff": "Wark",
+          "cls": "Wark",
+          "boots": "Tank",
+          "hp": 823,
+          "maxHp": 1000,
+          "mana": 30,
+          "maxMana": 50,
+          "statuses": [
+            "Toughen"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 823,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Smash",
+          "cls": "Melee",
+          "boots": "Fast",
+          "hp": 682,
+          "maxHp": 1000,
+          "mana": 5,
+          "maxMana": 50,
+          "statuses": [
+            "Invincible Def",
+            "Toxin"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 682,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 6,
+      "log": [
+        "— Turn 6 —",
+        "R: Smash Basic: Power 140 x 100/Def(198) x SAAB x1.25 = 177 dmg",
+        "L: Wark Basic: Power 70 x 100/Def(149) x SAAB x1.25 = 118 dmg",
+        "R: Toxin ticks for 100 true damage."
+      ],
+      "left": {
+        "active": {
+          "aff": "Wark",
+          "cls": "Wark",
+          "boots": "Tank",
+          "hp": 646,
+          "maxHp": 1000,
+          "mana": 30,
+          "maxMana": 50,
+          "statuses": [
+            "Toughen"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 646,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Smash",
+          "cls": "Melee",
+          "boots": "Fast",
+          "hp": 464,
+          "maxHp": 1000,
+          "mana": 5,
+          "maxMana": 50,
+          "statuses": [
+            "Invincible Def",
+            "Toxin"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 464,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 7,
+      "log": [
+        "— Turn 7 —",
+        "R: Smash Basic: Power 140 x 100/Def(198) x SAAB x1.25 = 177 dmg",
+        "L: Wark Basic: Power 70 x 100/Def(149) x SAAB x1.25 = 118 dmg",
+        "R: Toxin ticks for 100 true damage."
+      ],
+      "left": {
+        "active": {
+          "aff": "Wark",
+          "cls": "Wark",
+          "boots": "Tank",
+          "hp": 469,
+          "maxHp": 1000,
+          "mana": 30,
+          "maxMana": 50,
+          "statuses": [
+            "Toughen"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 469,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Smash",
+          "cls": "Melee",
+          "boots": "Fast",
+          "hp": 246,
+          "maxHp": 1000,
+          "mana": 5,
+          "maxMana": 50,
+          "statuses": [
+            "Invincible Def",
+            "Toxin"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 246,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 8,
+      "log": [
+        "— Turn 8 —",
+        "R: Smash Basic: Power 140 x 100/Def(198) x SAAB x1.25 = 177 dmg",
+        "L: Wark Basic: Power 70 x 100/Def(149) x SAAB x1.25 = 118 dmg",
+        "R: Toxin ticks for 100 true damage."
+      ],
+      "left": {
+        "active": {
+          "aff": "Wark",
+          "cls": "Wark",
+          "boots": "Tank",
+          "hp": 292,
+          "maxHp": 1000,
+          "mana": 30,
+          "maxMana": 50,
+          "statuses": [
+            "Toughen"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 292,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Smash",
+          "cls": "Melee",
+          "boots": "Fast",
+          "hp": 28,
+          "maxHp": 1000,
+          "mana": 5,
+          "maxMana": 50,
+          "statuses": [
+            "Invincible Def",
+            "Toxin"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 28,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 9,
+      "log": [
+        "— Turn 9 —",
+        "R: Smash Basic: Power 140 x 100/Def(198) x SAAB x1.25 = 177 dmg",
+        "L: Wark Basic: Power 70 x 100/Def(149) x SAAB x1.25 = 28 dmg",
+        "Smash Fighter has fallen.",
+        "R: Toxin ticks for 100 true damage.",
+        "Smash Fighter has fallen.",
+        "-- The Blitz (Hard) forced switch to HeavyCrossbow --"
+      ],
+      "left": {
+        "active": {
+          "aff": "Wark",
+          "cls": "Wark",
+          "boots": "Tank",
+          "hp": 115,
+          "maxHp": 1000,
+          "mana": 30,
+          "maxMana": 50,
+          "statuses": [
+            "Toughen"
+          ]
+        },
+        "activeIndex": 0,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 115,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "HeavyCrossbow",
+          "cls": "Ranged",
+          "boots": "Fast",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 100,
+          "maxMana": 100,
+          "statuses": []
+        },
+        "activeIndex": 1,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 10,
+      "log": [
+        "— Turn 10 —",
+        "R: Heavy Crossbow Basic: Power 130 x 100/Def(198) x SAAB x1.25 = 115 dmg",
+        "Wark has fallen.",
+        "-- The Fortress (Hard) forced switch to Bow --"
+      ],
+      "left": {
+        "active": {
+          "aff": "Bow",
+          "cls": "Ranged",
+          "boots": "Fast",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 100,
+          "maxMana": 100,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "HeavyCrossbow",
+          "cls": "Ranged",
+          "boots": "Fast",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 100,
+          "maxMana": 100,
+          "statuses": []
+        },
+        "activeIndex": 1,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 11,
+      "log": [
+        "— Turn 11 —",
+        "R: Fierce — +100% Power (volatile), stacks additively with Berserk.",
+        "L: Snipe: Power 100 x 100/Def(90) x Affinity x2 = 444 dmg"
+      ],
+      "left": {
+        "active": {
+          "aff": "Bow",
+          "cls": "Ranged",
+          "boots": "Fast",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 85,
+          "maxMana": 100,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "HeavyCrossbow",
+          "cls": "Ranged",
+          "boots": "Fast",
+          "hp": 556,
+          "maxHp": 1000,
+          "mana": 70,
+          "maxMana": 100,
+          "statuses": [
+            "Fierce"
+          ]
+        },
+        "activeIndex": 1,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 556,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 12,
+      "log": [
+        "— Turn 12 —",
+        "L: Snipe: Power 140 x 100/Def(90) x Affinity x2 = 556 dmg",
+        "Heavy Crossbow Ranger has fallen.",
+        "-- The Blitz (Hard) forced switch to Stab --"
+      ],
+      "left": {
+        "active": {
+          "aff": "Bow",
+          "cls": "Ranged",
+          "boots": "Fast",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 70,
+          "maxMana": 100,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Stab",
+          "cls": "Melee",
+          "boots": "Power",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 50,
+          "maxMana": 50,
+          "statuses": []
+        },
+        "activeIndex": 2,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 13,
+      "log": [
+        "— Turn 13 —",
+        "R: Insanity — pays 500 HP for +50% Power, +3 Speed (volatile).",
+        "L: Snipe: Power 140 x 100/Def(110) = 255 dmg",
+        "R: Special already used this battle — action fails."
+      ],
+      "left": {
+        "active": {
+          "aff": "Bow",
+          "cls": "Ranged",
+          "boots": "Fast",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 55,
+          "maxMana": 100,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Stab",
+          "cls": "Melee",
+          "boots": "Power",
+          "hp": 245,
+          "maxHp": 1000,
+          "mana": 50,
+          "maxMana": 50,
+          "statuses": [
+            "Insanity"
+          ]
+        },
+        "activeIndex": 2,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 245,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 14,
+      "log": [
+        "— Turn 14 —",
+        "L: Bow Basic: Power 90 x 100/Def(110) x SAAB x1.25 = 205 dmg",
+        "R: Stab Basic: Power 165 x 100/Def(90) x SAAB x1.25 x Class x1.25 = 573 dmg"
+      ],
+      "left": {
+        "active": {
+          "aff": "Bow",
+          "cls": "Ranged",
+          "boots": "Fast",
+          "hp": 427,
+          "maxHp": 1000,
+          "mana": 55,
+          "maxMana": 100,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 427,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Stab",
+          "cls": "Melee",
+          "boots": "Power",
+          "hp": 40,
+          "maxHp": 1000,
+          "mana": 50,
+          "maxMana": 50,
+          "statuses": [
+            "Insanity"
+          ]
+        },
+        "activeIndex": 2,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 40,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 15,
+      "log": [
+        "— Turn 15 —",
+        "L: Bow Basic: Power 90 x 100/Def(110) x SAAB x1.25 = 40 dmg",
+        "Stab Fighter has fallen.",
+        "-- The Blitz (Hard) forced switch to Slash --"
+      ],
+      "left": {
+        "active": {
+          "aff": "Bow",
+          "cls": "Ranged",
+          "boots": "Fast",
+          "hp": 427,
+          "maxHp": 1000,
+          "mana": 55,
+          "maxMana": 100,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 427,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Slash",
+          "cls": "Melee",
+          "boots": "Power",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 50,
+          "maxMana": 50,
+          "statuses": []
+        },
+        "activeIndex": 4,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 16,
+      "log": [
+        "— Turn 16 —",
+        "L: Snipe: Power 140 x 100/Def(110) = 255 dmg",
+        "R: Slash Basic: Power 132 x 100/Def(90) x SAAB x1.25 x Class x1.25 = 427 dmg",
+        "Bow Ranger has fallen.",
+        "-- The Fortress (Hard) forced switch to Water --"
+      ],
+      "left": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 1,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Slash",
+          "cls": "Melee",
+          "boots": "Power",
+          "hp": 745,
+          "maxHp": 1000,
+          "mana": 50,
+          "maxMana": 50,
+          "statuses": []
+        },
+        "activeIndex": 4,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 745,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 17,
+      "log": [
+        "— Turn 17 —",
+        "R: Stab Basic: Power 110 x 100/Def(99) = 222 dmg",
+        "L: Water Basic: Power 100 x 100/Def(110) x SAAB x1.25 x Class x1.25 x Affinity x2 = 568 dmg"
+      ],
+      "left": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 778,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 1,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 778,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Slash",
+          "cls": "Melee",
+          "boots": "Power",
+          "hp": 177,
+          "maxHp": 1000,
+          "mana": 50,
+          "maxMana": 50,
+          "statuses": []
+        },
+        "activeIndex": 4,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 177,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 18,
+      "log": [
+        "— Turn 18 —",
+        "R: Stab Basic: Power 110 x 100/Def(99) = 222 dmg",
+        "L: Water Basic: Power 100 x 100/Def(110) x SAAB x1.25 x Class x1.25 x Affinity x2 = 177 dmg",
+        "Slash Fighter has fallen.",
+        "-- The Blitz (Hard) forced switch to Water --"
+      ],
+      "left": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 556,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 1,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 556,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 19,
+      "log": [
+        "— Turn 19 —",
+        "L: Revival Chant — +500 HP (capped), Mana refilled to full.",
+        "R: Water Basic: Power 100 x 100/Def(99) x SAAB x1.25 = 253 dmg"
+      ],
+      "left": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 747,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 1,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 747,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 20,
+      "log": [
+        "— Turn 20 —",
+        "L: Water Basic: Power 100 x 100/Def(99) x SAAB x1.25 = 253 dmg",
+        "R: Water Basic: Power 100 x 100/Def(99) x SAAB x1.25 = 253 dmg"
+      ],
+      "left": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 494,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 1,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 494,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 747,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 747,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 21,
+      "log": [
+        "— Turn 21 —",
+        "R: Water Basic: Power 100 x 100/Def(99) x SAAB x1.25 = 253 dmg",
+        "L: Water Basic: Power 100 x 100/Def(99) x SAAB x1.25 = 253 dmg"
+      ],
+      "left": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 241,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 1,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 241,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 494,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 494,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 22,
+      "log": [
+        "— Turn 22 —",
+        "R: Water Basic: Power 100 x 100/Def(99) x SAAB x1.25 = 241 dmg",
+        "Water Mage has fallen.",
+        "-- The Fortress (Hard) forced switch to Nature --"
+      ],
+      "left": {
+        "active": {
+          "aff": "Nature",
+          "cls": "Magic",
+          "boots": "Fast",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 2,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 494,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 494,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 23,
+      "log": [
+        "— Turn 23 —",
+        "L: Nature Basic: Power 80 x 100/Def(99) x SAAB x1.25 x Affinity x2 = 404 dmg",
+        "R: Heal Other queued — lands at the end of R's next turn."
+      ],
+      "left": {
+        "active": {
+          "aff": "Nature",
+          "cls": "Magic",
+          "boots": "Fast",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 2,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 90,
+          "maxHp": 1000,
+          "mana": 120,
+          "maxMana": 200,
+          "statuses": [
+            "Heal Other incoming"
+          ]
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 90,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 24,
+      "log": [
+        "— Turn 24 —",
+        "L: Nature Basic: Power 80 x 100/Def(99) x SAAB x1.25 x Affinity x2 = 90 dmg",
+        "Water Mage has fallen.",
+        "R: Heal Other lands, +500 HP."
+      ],
+      "left": {
+        "active": {
+          "aff": "Nature",
+          "cls": "Magic",
+          "boots": "Fast",
+          "hp": 1000,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 2,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 500,
+          "maxHp": 1000,
+          "mana": 40,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 500,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 25,
+      "log": [
+        "— Turn 25 —",
+        "L: Nature Basic: Power 80 x 100/Def(99) x SAAB x1.25 x Affinity x2 = 404 dmg",
+        "R: applies Toxin to the opponent (100 true damage at the end of every turn, non-volatile).",
+        "L: Toxin ticks for 100 true damage."
+      ],
+      "left": {
+        "active": {
+          "aff": "Nature",
+          "cls": "Magic",
+          "boots": "Fast",
+          "hp": 900,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": [
+            "Toxin"
+          ]
+        },
+        "activeIndex": 2,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 900,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 96,
+          "maxHp": 1000,
+          "mana": 35,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 96,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          }
+        ]
+      }
+    },
+    {
+      "turnNum": 26,
+      "log": [
+        "— Turn 26 —",
+        "L: Nature Basic: Power 80 x 100/Def(99) x SAAB x1.25 x Affinity x2 = 96 dmg",
+        "Water Mage has fallen.",
+        "L: Toxin ticks for 100 true damage."
+      ],
+      "left": {
+        "active": {
+          "aff": "Nature",
+          "cls": "Magic",
+          "boots": "Fast",
+          "hp": 848,
+          "maxHp": 1000,
+          "mana": 200,
+          "maxMana": 200,
+          "statuses": [
+            "Toxin"
+          ]
+        },
+        "activeIndex": 2,
+        "bench": [
+          {
+            "aff": "Wark",
+            "cls": "Wark",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Nature",
+            "cls": "Magic",
+            "hp": 848,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": true
+          },
+          {
+            "aff": "Bow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 1000,
+            "maxHp": 1000,
+            "alive": true,
+            "isActive": false
+          }
+        ]
+      },
+      "right": {
+        "active": {
+          "aff": "Water",
+          "cls": "Magic",
+          "boots": "Tank",
+          "hp": 0,
+          "maxHp": 1000,
+          "mana": 45,
+          "maxMana": 200,
+          "statuses": []
+        },
+        "activeIndex": 3,
+        "bench": [
+          {
+            "aff": "Smash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "HeavyCrossbow",
+            "cls": "Ranged",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Stab",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          },
+          {
+            "aff": "Water",
+            "cls": "Magic",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": true
+          },
+          {
+            "aff": "Slash",
+            "cls": "Melee",
+            "hp": 0,
+            "maxHp": 1000,
+            "alive": false,
+            "isActive": false
+          }
+        ]
+      }
+    }
+  ]
+}

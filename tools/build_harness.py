@@ -8,9 +8,11 @@ ships. Re-run this after ANY edit to battle-prototype.jsx, before testing.
 Usage: python3 build_harness.py
 """
 import re
+from pathlib import Path
 
-SRC = "/mnt/user-data/outputs/battle-prototype.jsx"
-OUT = "/home/claude/harness.js"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SRC = REPO_ROOT / "game" / "battle-prototype.jsx"
+OUT = REPO_ROOT / "game" / "harness.js"
 
 
 def find_matching_brace_end(lines, start_idx):
@@ -35,7 +37,7 @@ def find_line(lines, pattern):
 
 
 def main():
-    with open(SRC) as f:
+    with open(SRC, encoding="utf-8") as f:
         lines = f.readlines()
 
     # 1. Data tables + top-level pure helpers + the AI reasoning engine: from just after the
@@ -80,7 +82,7 @@ def main():
     if open_b != close_b:
         raise ValueError(f"Brace mismatch after extraction: {{={open_b} }}={close_b} -- extraction boundaries likely wrong, inspect manually")
 
-    with open(OUT, "w") as f:
+    with open(OUT, "w", encoding="utf-8") as f:
         f.write(full)
 
     print(f"Wrote {OUT} ({len(full.splitlines())} lines). Brace balance OK ({open_b}={close_b}).")
