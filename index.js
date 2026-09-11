@@ -12,6 +12,19 @@ app.use(express.static(require("path").join(__dirname, "public")));
 const VALID_CLASSES = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
 const VALID_BOOTS = ["Fast", "Power", "Tank"];
 
+// Wraps a runBattle() result into the shape battle-replay-viewer.html expects (same shape
+// capture_battle.js produces), and persists it -- this is what schema.sql's turn_log_json
+// comment always said would happen ("matches the shape capture_battle.js already produces")
+// but wasn't actually true until now; earlier this stored only the flat log array.
+function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, result) {
+  const record = { title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner, turns: result.turnRecords };
+  const saved = run(
+    "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, ?, ?, ?, ?)",
+    [userId, opponentKind, opponentRef, result.winner, JSON.stringify(record)]
+  );
+  return { battleId: Number(saved.lastInsertRowid), record };
+}
+
 // ---- Static game data ----
 // The 12 evolutionarily-extracted AI presets (4 archetypes x Easy/Medium/Hard), see
 // tools/extract_ai_presets.js. Not wired into any opponent-generation endpoint yet -- campaign
@@ -100,6 +113,7 @@ app.post("/characters/:id/activate", requireAuth, (req, res) => {
 
 // ---- Battle (server-authoritative -- the client never supplies a result, only asks for one) ----
 app.post("/battle/vs-ai", requireAuth, (req, res) => {
+  const requester = get("SELECT username FROM users WHERE id = ?", [req.userId]);
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
   if (!roster.length) return res.status(400).json({ error: "You have no active roster to battle with" });
 
@@ -118,14 +132,11 @@ app.post("/battle/vs-ai", requireAuth, (req, res) => {
   const teamR = oppPool.slice(0, teamL.length);
 
   const result = runBattle(teamL, teamR);
-  run(
-    "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, ?, ?, ?, ?)",
-    [req.userId, "ai_preset", "mvp_fixed_opponent", result.winner, JSON.stringify(result.log)]
-  );
+  const { battleId, record } = saveBattle(req.userId, "ai_preset", "mvp_fixed_opponent", requester.username, "Fixed Opponent", result);
   if (result.winner === "L") run("UPDATE users SET coin = coin + 10 WHERE id = ?", [req.userId]);
 
   const user = get("SELECT coin FROM users WHERE id = ?", [req.userId]);
-  res.json({ winner: result.winner, turns: result.turns, log: result.log, coin: user.coin });
+  res.json({ battleId, winner: result.winner, turns: result.turns, log: result.log, record, coin: user.coin });
 });
 
 // ---- Main campaign progression: tier = team size (1v1 through 5v5), 10 levels per tier ----
@@ -145,10 +156,7 @@ app.post("/campaign/attempt", requireAuth, (req, res) => {
   const teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special }));
   const teamR = generateCampaignTeam(user.tier);
   const result = runBattle(teamL, teamR);
-  run(
-    "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, ?, ?, ?, ?)",
-    [req.userId, "campaign", `tier${user.tier}_level${user.level}`, result.winner, JSON.stringify(result.log)]
-  );
+  const { battleId, record } = saveBattle(req.userId, "campaign", `tier${user.tier}_level${user.level}`, user.username, `Campaign T${user.tier} L${user.level}`, result);
 
   let newTier = user.tier, newLevel = user.level, coinAwarded = 0;
   if (result.winner === "L") {
@@ -162,7 +170,7 @@ app.post("/campaign/attempt", requireAuth, (req, res) => {
     run("UPDATE users SET coin = coin + ?, level = ? WHERE id = ?", [coinAwarded, newLevel, req.userId]);
   }
 
-  res.json({ winner: result.winner, turns: result.turns, log: result.log, coinAwarded, tier: newTier, level: newLevel });
+  res.json({ battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tier: newTier, level: newLevel });
 });
 
 // ---- Farming ladders: class-locked opponent, player's own roster (any composition) attacks it.
@@ -180,10 +188,7 @@ app.post("/ladder/:cls/attempt", requireAuth, (req, res) => {
   const teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special }));
   const teamR = generateLadderTeam(ladderClass, user.tier);
   const result = runBattle(teamL, teamR);
-  run(
-    "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, ?, ?, ?, ?)",
-    [req.userId, `ladder_${ladderClass.toLowerCase()}`, `tier${user.tier}`, result.winner, JSON.stringify(result.log)]
-  );
+  const { battleId, record } = saveBattle(req.userId, `ladder_${ladderClass.toLowerCase()}`, `tier${user.tier}`, user.username, `${ladderClass} Ladder T${user.tier}`, result);
 
   let tokensAwarded = 0;
   if (result.winner === "L") {
@@ -192,7 +197,24 @@ app.post("/ladder/:cls/attempt", requireAuth, (req, res) => {
   }
 
   const updated = get("SELECT magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
-  res.json({ winner: result.winner, turns: result.turns, log: result.log, tokensAwarded, tokens: updated });
+  res.json({ battleId, winner: result.winner, turns: result.turns, log: result.log, record, tokensAwarded, tokens: updated });
+});
+
+// ---- Battle history: full history is already stored per battle (see schema.sql), this just
+// exposes it -- list is lightweight (no turn data) so it's cheap to render, detail returns the
+// full replayable record for battle-replay-viewer.html. ----
+app.get("/battles", requireAuth, (req, res) => {
+  const battles = all(
+    "SELECT id, opponent_kind, opponent_ref, winner, created_at FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 50",
+    [req.userId]
+  );
+  res.json({ battles });
+});
+
+app.get("/battles/:id", requireAuth, (req, res) => {
+  const battle = get("SELECT * FROM battles WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
+  if (!battle) return res.status(404).json({ error: "Battle not found" });
+  res.json({ battle: { ...battle, record: JSON.parse(battle.turn_log_json) } });
 });
 
 const PORT = process.env.PORT || 3001;

@@ -72,6 +72,35 @@
   }
   button.logout:hover { color: var(--text); border-color: var(--text); }
   .loading-note { text-align: center; color: var(--muted); font-size: 0.85rem; }
+
+  .section-label { display: block; font-size: 0.78rem; color: var(--muted); margin: 20px 0 6px; text-transform: uppercase; letter-spacing: 0.03em; }
+  .section-label:first-of-type { margin-top: 0; }
+  select {
+    background: #000; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 8px 10px; font-size: 0.82rem; outline: none;
+  }
+  select:focus { border-color: var(--amber); }
+  .create-form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  button.secondary {
+    background: #000; border: 1px solid var(--border); color: var(--text);
+    font-size: 0.8rem; padding: 8px 12px; border-radius: 6px; cursor: pointer;
+  }
+  button.secondary:hover:not(:disabled) { border-color: var(--amber); color: var(--amber); }
+  button.secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .roster-row .actions { display: flex; gap: 6px; align-items: center; }
+  .result-banner { border-radius: 8px; padding: 10px 12px; margin: 4px 0 14px; font-size: 0.85rem; }
+  .result-banner.win { background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.4); color: #86efac; }
+  .result-banner.loss { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; }
+  .result-banner.draw { background: rgba(148,163,184,0.1); border: 1px solid var(--border); color: var(--muted); }
+  .replay-link { color: var(--amber); text-decoration: none; font-size: 0.78rem; margin-top: 6px; display: inline-block; }
+  .replay-link:hover { text-decoration: underline; }
+  .history-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 9px 14px;
+    font-size: 0.8rem; border-bottom: 1px solid var(--border); gap: 10px;
+  }
+  .history-row:last-child { border-bottom: none; }
+  .history-meta { color: var(--muted); font-size: 0.72rem; }
 </style>
 </head>
 <body>
@@ -172,46 +201,184 @@ function renderAuthScreen(mode = "login") {
   usernameInput.focus();
 }
 
-// ---------------- Dashboard (minimal -- just enough to prove the account is real) ----------------
+// ---------------- Dashboard: real roster management + battle attempts + history/replay ----------------
+const CLASS_AFFINITIES = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
+const LADDER_CLASSES = ["Magic", "Melee", "Ranged"];
+
+function replayLink(battleId) {
+  return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}`, target: "_blank" }, "Watch replay →");
+}
+function resultBanner(winner, extraText) {
+  const cls = winner === "L" ? "win" : winner === "R" ? "loss" : "draw";
+  const label = winner === "L" ? "Victory" : winner === "R" ? "Defeat" : "Draw";
+  return el("div", { class: `result-banner ${cls}` }, `${label}${extraText ? " — " + extraText : ""}`);
+}
+
 function renderDashboard(user) {
   const root = document.getElementById("root");
   root.innerHTML = "";
+  let state = { user, roster: [] };
+
+  const statCoin = el("div", { class: "value" }, String(user.coin));
+  const statMagic = el("div", { class: "value" }, String(user.magic_tokens));
+  const statMelee = el("div", { class: "value" }, String(user.melee_tokens));
+  const statRanged = el("div", { class: "value" }, String(user.ranged_tokens));
+  const subtitle = el("p", { class: "subtitle" }, `Tier ${user.tier}, Level ${user.level}`);
 
   const rosterBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, "Loading your roster…")]);
+  const createError = el("div", { class: "error-box" });
+
+  const classSelect = el("select", {}, Object.keys(CLASS_AFFINITIES).map((c) => el("option", { value: c }, c)));
+  const affSelect = el("select", {});
+  const bootsSelect = el("select", {}, ["Power", "Fast", "Tank"].map((b) => el("option", { value: b }, b)));
+  function refreshAffOptions() {
+    affSelect.innerHTML = "";
+    for (const a of CLASS_AFFINITIES[classSelect.value]) affSelect.appendChild(el("option", { value: a }, a));
+  }
+  classSelect.addEventListener("change", refreshAffOptions);
+  refreshAffOptions();
+  const createBtn = el("button", { class: "secondary" }, "Create Character");
+  createBtn.addEventListener("click", async () => {
+    createError.classList.remove("show");
+    createBtn.disabled = true;
+    try {
+      await api("/characters", { method: "POST", body: JSON.stringify({ cls: classSelect.value, aff: affSelect.value, boots: bootsSelect.value }) });
+      await refreshAll();
+    } catch (e) {
+      createError.textContent = e.message;
+      createError.classList.add("show");
+    } finally {
+      createBtn.disabled = false;
+    }
+  });
+
+  const battleError = el("div", { class: "error-box" });
+  const battleResult = el("div", {});
+  const campaignBtn = el("button", { class: "secondary" }, "Fight Campaign");
+  const ladderBtns = Object.fromEntries(LADDER_CLASSES.map((cls) => [cls, el("button", { class: "secondary" }, `Farm ${cls} Ladder`)]));
+
+  async function runAttempt(path, btn) {
+    battleError.classList.remove("show");
+    battleResult.innerHTML = "";
+    const allBtns = [campaignBtn, ...Object.values(ladderBtns)];
+    allBtns.forEach((b) => (b.disabled = true));
+    try {
+      const data = await api(path, { method: "POST" });
+      const extra = data.coinAwarded ? `+${data.coinAwarded} coin` : data.tokensAwarded ? `+${data.tokensAwarded} tokens` : (data.coin !== undefined ? `${data.coin} coin` : "");
+      battleResult.appendChild(resultBanner(data.winner, extra));
+      battleResult.appendChild(replayLink(data.battleId));
+      await refreshAll();
+    } catch (e) {
+      battleError.textContent = e.message;
+      battleError.classList.add("show");
+    } finally {
+      allBtns.forEach((b) => (b.disabled = false));
+    }
+  }
+  campaignBtn.addEventListener("click", () => runAttempt("/campaign/attempt", campaignBtn));
+  for (const cls of LADDER_CLASSES) ladderBtns[cls].addEventListener("click", () => runAttempt(`/ladder/${cls}/attempt`, ladderBtns[cls]));
+
+  const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, "Loading battle history…")]);
 
   const card = el("div", { class: "card dashboard-card" }, [
     el("h1", {}, `Welcome, ${user.username}`),
-    el("p", { class: "subtitle" }, `Tier ${user.tier}, Level ${user.level}`),
+    subtitle,
     el("div", { class: "stat-grid" }, [
-      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Coin"), el("div", { class: "value" }, String(user.coin))]),
-      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Magic Tokens"), el("div", { class: "value" }, String(user.magic_tokens))]),
-      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Melee Tokens"), el("div", { class: "value" }, String(user.melee_tokens))]),
-      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Ranged Tokens"), el("div", { class: "value" }, String(user.ranged_tokens))]),
+      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Coin"), statCoin]),
+      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Magic Tokens"), statMagic]),
+      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Melee Tokens"), statMelee]),
+      el("div", { class: "stat-box" }, [el("div", { class: "label" }, "Ranged Tokens"), statRanged]),
     ]),
-    el("label", {}, "Your roster"),
+
+    el("label", { class: "section-label" }, "Your roster"),
     rosterBox,
+    el("div", { class: "create-form" }, [classSelect, affSelect, bootsSelect, createBtn]),
+    createError,
+
+    el("label", { class: "section-label" }, "Battle"),
+    el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
+    battleError,
+    battleResult,
+
+    el("label", { class: "section-label" }, "Recent battles"),
+    historyBox,
+
     el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, "Log out"),
   ]);
   root.appendChild(card);
 
-  // Roster is fetched separately from /me so the dashboard renders immediately with what we
-  // already have (from login/signup) rather than waiting on a second round trip before showing
-  // anything at all.
-  api("/me").then((data) => {
+  function renderRoster(roster, tier) {
     rosterBox.innerHTML = "";
-    if (!data.roster.length) {
+    if (!roster.length) {
       rosterBox.appendChild(el("div", { class: "roster-row empty" }, "No characters yet."));
       return;
     }
-    for (const c of data.roster) {
+    const takenSlots = new Set(roster.filter((c) => c.slot_position !== null).map((c) => c.slot_position));
+    let nextFreeSlot = null;
+    for (let i = 0; i < tier; i++) if (!takenSlots.has(i)) { nextFreeSlot = i; break; }
+
+    for (const c of roster) {
+      const isActive = c.slot_position !== null;
+      const toggleBtn = el("button", { class: "secondary" }, isActive ? "Bench" : "Activate");
+      if (!isActive && nextFreeSlot === null) toggleBtn.disabled = true;
+      toggleBtn.addEventListener("click", async () => {
+        toggleBtn.disabled = true;
+        try {
+          await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: isActive ? null : nextFreeSlot }) });
+          await refreshAll();
+        } catch (e) {
+          createError.textContent = e.message;
+          createError.classList.add("show");
+          toggleBtn.disabled = false;
+        }
+      });
       rosterBox.appendChild(el("div", { class: "roster-row" }, [
         el("span", {}, `${c.aff} ${c.cls}`),
-        el("span", { class: `badge ${c.slot_position !== null ? "active" : ""}` }, c.slot_position !== null ? `Active (slot ${c.slot_position})` : "Benched"),
+        el("div", { class: "actions" }, [
+          el("span", { class: `badge ${isActive ? "active" : ""}` }, isActive ? `Active (slot ${c.slot_position})` : "Benched"),
+          toggleBtn,
+        ]),
       ]));
     }
-  }).catch(() => {
+  }
+
+  function renderHistory(battles) {
+    historyBox.innerHTML = "";
+    if (!battles.length) {
+      historyBox.appendChild(el("div", { class: "roster-row empty" }, "No battles yet."));
+      return;
+    }
+    for (const b of battles) {
+      historyBox.appendChild(el("div", { class: "history-row" }, [
+        el("span", {}, [
+          `${b.opponent_kind} (${b.opponent_ref}) — `,
+          el("span", { class: `badge ${b.winner === "L" ? "active" : ""}` }, b.winner === "L" ? "Won" : b.winner === "R" ? "Lost" : "Draw"),
+          el("div", { class: "history-meta" }, b.created_at),
+        ]),
+        replayLink(b.id),
+      ]));
+    }
+  }
+
+  async function refreshAll() {
+    const [me, historyData] = await Promise.all([api("/me"), api("/battles").catch(() => ({ battles: [] }))]);
+    state = { user: me.user, roster: me.roster };
+    statCoin.textContent = String(me.user.coin);
+    statMagic.textContent = String(me.user.magic_tokens);
+    statMelee.textContent = String(me.user.melee_tokens);
+    statRanged.textContent = String(me.user.ranged_tokens);
+    subtitle.textContent = `Tier ${me.user.tier}, Level ${me.user.level}`;
+    campaignBtn.disabled = me.user.level === 10;
+    campaignBtn.title = me.user.level === 10 ? "Tier boss not implemented yet" : "";
+    renderRoster(me.roster, me.user.tier);
+    renderHistory(historyData.battles);
+  }
+
+  refreshAll().catch(() => {
     rosterBox.innerHTML = "";
     rosterBox.appendChild(el("div", { class: "roster-row empty" }, "Couldn't load your roster."));
+    historyBox.innerHTML = "";
+    historyBox.appendChild(el("div", { class: "roster-row empty" }, "Couldn't load battle history."));
   });
 }
 

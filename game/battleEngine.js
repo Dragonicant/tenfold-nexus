@@ -8,6 +8,36 @@
 const { makeFighter, abilityOptions, scoreAiCandidates } = require("./harness.js");
 const { resolveTeamTurn, resolveActionId } = require("./scenario.js");
 
+// Same status-tag list and per-turn snapshot shape as capture_battle.js, so a real player's
+// battle can be replayed in battle-replay-viewer.html exactly like an AI-preset matchup can --
+// this is what schema.sql's turn_log_json comment already promises ("matches the shape
+// capture_battle.js already produces") but wasn't actually true until this was added.
+const STATUS_FLAGS = [
+  { key: "frozen", label: "Frozen" },
+  { key: "stunnedActive", label: "Stunned" },
+  { key: "chilled", label: "Chilled" },
+  { key: "slowActive", label: "Slowed" },
+  { key: "hamstrungActive", label: "Hamstrung" },
+  { key: "grappleActive", label: "Grappled" },
+  { key: "toxinActive", label: "Toxin" },
+];
+function statusTagsFor(fighter) {
+  return STATUS_FLAGS.filter(({ key }) => fighter[key]).map(({ label }) => label);
+}
+function snapshotSide(team, activeIdx) {
+  const active = team[activeIdx];
+  return {
+    active: {
+      aff: active.aff, cls: active.cls,
+      hp: active.hp, maxHp: active.maxHp, mana: active.mana, maxMana: active.maxMana,
+      statuses: statusTagsFor(active),
+    },
+    bench: team.map((f, i) => ({
+      aff: f.aff, cls: f.cls, hp: f.hp, maxHp: f.maxHp, isActive: i === activeIdx, alive: f.hp > 0,
+    })),
+  };
+}
+
 function computeFighterMoves(f) {
   const opts = abilityOptions({ cls: f.cls, aff: f.aff });
   const s3 = opts.slot3choices.find((a) => a.id === f.slot3Id);
@@ -54,6 +84,7 @@ function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
   let teamR = teamRSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
   let activeL = 0, activeR = 0;
   const fullLog = [];
+  const turnRecords = [];
 
   for (let turn = 1; turn <= maxTurns; turn++) {
     if (!teamL.some((f) => f.hp > 0) || !teamR.some((f) => f.hp > 0)) break;
@@ -62,19 +93,29 @@ function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
     const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn);
     fullLog.push(...result.turnLog);
     teamL = result.teamL; teamR = result.teamR; activeL = result.activeL; activeR = result.activeR;
-    if (result.winner) return { winner: result.winner, turns: turn, log: fullLog };
+    if (result.winner) {
+      turnRecords.push({ turnNum: turn, log: result.turnLog, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+      return { winner: result.winner, turns: turn, log: fullLog, turnRecords };
+    }
     if (teamL[activeL].hp <= 0 && teamL.some((f) => f.hp > 0)) {
       const t = chooseForcedSwitch(teamL);
-      if (t === null) return { winner: "R", turns: turn, log: fullLog };
+      if (t === null) {
+        turnRecords.push({ turnNum: turn, log: result.turnLog, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+        return { winner: "R", turns: turn, log: fullLog, turnRecords };
+      }
       activeL = t;
     }
     if (teamR[activeR].hp <= 0 && teamR.some((f) => f.hp > 0)) {
       const t = chooseForcedSwitch(teamR);
-      if (t === null) return { winner: "L", turns: turn, log: fullLog };
+      if (t === null) {
+        turnRecords.push({ turnNum: turn, log: result.turnLog, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+        return { winner: "L", turns: turn, log: fullLog, turnRecords };
+      }
       activeR = t;
     }
+    turnRecords.push({ turnNum: turn, log: result.turnLog, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
   }
-  return { winner: "draw", turns: maxTurns, log: fullLog };
+  return { winner: "draw", turns: maxTurns, log: fullLog, turnRecords };
 }
 
 module.exports = { runBattle };

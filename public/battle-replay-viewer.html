@@ -197,6 +197,20 @@ function loadBattleData(data) {
 }
 window.__replayViewer = { loadBattleData, goTo: (i) => goTo(i), getState: () => ({ battleData, currentIndex }) };
 
+// If opened as battle-replay-viewer.html?battleId=N (e.g. from the dashboard's "Watch replay"
+// link), fetch that battle's record from the real server instead of waiting for a manual file
+// drop. Same-origin as index.html, so the stored session token works here too.
+(function loadFromQueryStringIfPresent() {
+  const battleId = new URLSearchParams(location.search).get("battleId");
+  if (!battleId) return;
+  const token = localStorage.getItem("pbbg_token");
+  dropzone.querySelector("div").textContent = `Loading battle #${battleId}…`;
+  fetch(`/battles/${battleId}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+    .then((res) => res.json().then((data) => { if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`); return data; }))
+    .then((data) => loadBattleData(data.battle.record))
+    .catch((err) => { dropzone.querySelector("div").textContent = `Couldn't load battle #${battleId}: ${err.message}`; });
+})();
+
 function statusColorFor(hpFrac) {
   if (hpFrac > 0.5) return "#3ED17A";
   if (hpFrac > 0.2) return "#facc15";
