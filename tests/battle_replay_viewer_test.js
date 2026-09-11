@@ -32,6 +32,18 @@ async function main() {
   check("Loading a battle switches from the dropzone to the player view", window.document.getElementById("viewer").classList.contains("active") === true);
   check("The matchup title renders the real battle's title", window.document.getElementById("matchup-names").textContent === record.title, window.document.getElementById("matchup-names").textContent);
 
+  // --- Turn 0: the record's `initial` snapshot (starting positions, before either side has
+  // acted) should be the very first thing shown, not the first action already resolved.
+  check("Sanity: captureBattle produces an `initial` starting snapshot", !!record.initial, "");
+  const turn0Text = window.document.getElementById("panel-left").textContent;
+  check("Turn 0 shows Left at full starting HP/Mana, not post-action", turn0Text.includes(`${record.initial.left.active.hp}/${record.initial.left.active.maxHp}`) && record.initial.left.active.hp === record.initial.left.active.maxHp, turn0Text);
+  const turn0Counter = window.document.getElementById("turn-counter").textContent;
+  check("The counter reads 'Before Turn 1' on the starting frame", turn0Counter === "Before Turn 1", turn0Counter);
+  const turn0LogText = window.document.getElementById("turn-log").textContent;
+  check("Turn 0's log marker reads '— Start —', not '— Turn 0 —'", turn0LogText.includes("Start") && !turn0LogText.includes("Turn 0"), turn0LogText);
+  check("Turn 0 has no damage/heal delta bar (nothing has happened yet)", window.document.querySelectorAll("#panel-left .bar-delta").length === 0, "");
+
+  window.__replayViewer.goTo(1);
   const firstTurn = record.turns[0];
   const leftPanelText = window.document.getElementById("panel-left").textContent;
   check("Turn 1's Left fighter name renders in the left panel", leftPanelText.includes(firstTurn.left.active.aff) || firstTurn.left.active.aff === "Wark", leftPanelText);
@@ -44,9 +56,27 @@ async function main() {
   check("Turn log shows the real turn marker", logText.includes(`Turn ${firstTurn.turnNum}`), logText.slice(0, 60));
   check("Turn log shows at least one real log line from the captured battle", firstTurn.log.some((l) => !l.startsWith("—") && logText.includes(l)), "");
 
-  window.__replayViewer.goTo(1);
+  // Find the first step where the SAME fighter (still active on the same side, not a fresh
+  // switch-in -- comparing a switch-in's HP to the previous fighter's isn't a meaningful delta,
+  // and the viewer correctly suppresses it there) actually lost or gained HP, and confirm that
+  // step renders a delta trail.
+  const allStepsForDelta = window.__replayViewer.getState().steps;
+  const deltaStepIdx = allStepsForDelta.findIndex((s, i) => {
+    if (i === 0) return false;
+    const prev = allStepsForDelta[i - 1];
+    const sameLeft = s.left.active.aff === prev.left.active.aff && s.left.active.cls === prev.left.active.cls;
+    const sameRight = s.right.active.aff === prev.right.active.aff && s.right.active.cls === prev.right.active.cls;
+    return (sameLeft && s.left.active.hp !== prev.left.active.hp) || (sameRight && s.right.active.hp !== prev.right.active.hp);
+  });
+  check("Sanity: some step in this real battle changes an unswitched fighter's HP from the step before it", deltaStepIdx !== -1, "");
+  if (deltaStepIdx !== -1) {
+    window.__replayViewer.goTo(deltaStepIdx);
+    check("The step where an unswitched fighter's HP changed shows a delta trail", window.document.querySelectorAll("#panel-left .bar-delta, #panel-right .bar-delta").length > 0, "");
+  }
+
+  window.__replayViewer.goTo(2);
   const state = window.__replayViewer.getState();
-  check("Navigating to step index 1 updates the internal current index", state.currentIndex === 1, `${state.currentIndex}`);
+  check("Navigating to step index 2 updates the internal current index", state.currentIndex === 2, `${state.currentIndex}`);
 
   // --- Half-turn (finest-grained) navigation: a turn with a captured `half` (both sides took a
   // real action, no switch involved) should expand into two steps -- first action resolved, then
@@ -55,7 +85,9 @@ async function main() {
   check("Sanity: the real battle we captured includes at least one turn with a half-turn snapshot", !!turnWithHalf, "");
   if (turnWithHalf) {
     const allSteps = window.__replayViewer.getState().steps;
-    check("Flattening produces more steps than raw turns when at least one turn has a half", allSteps.length > record.turns.length, `${allSteps.length} steps vs ${record.turns.length} turns`);
+    // +1 to account for the prepended turn-0 starting frame -- this checks that a real half-split
+    // happened, not just that turn 0 exists.
+    check("Flattening produces more steps than raw turns (+1 for turn 0) when at least one turn has a half", allSteps.length > record.turns.length + 1, `${allSteps.length} steps vs ${record.turns.length} turns`);
 
     const halfStepIdx = allSteps.findIndex((s) => s.turnNum === turnWithHalf.turnNum && s.part === 1);
     check("The first-action step for that turn exists in the flattened steps", halfStepIdx !== -1, "");

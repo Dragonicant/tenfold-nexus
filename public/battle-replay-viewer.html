@@ -48,9 +48,10 @@
   .bar-row { margin-bottom: 6px; }
   .bar-label { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); margin-bottom: 2px; }
   .side-panel.right .bar-label { flex-direction: row-reverse; }
-  .bar-track { height: 10px; border-radius: 5px; background: #000; overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 5px; transition: width 0.25s ease; }
-  .side-panel.right .bar-fill { margin-left: auto; }
+  .bar-track { position: relative; height: 10px; border-radius: 5px; background: #000; overflow: hidden; }
+  .bar-fill { position: absolute; top: 0; height: 100%; border-radius: 5px; transition: width 0.25s ease; z-index: 1; }
+  .bar-delta { position: absolute; top: 0; height: 100%; z-index: 2; }
+  .bar-delta.heal { z-index: 3; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.35); }
 
   .status-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
   .side-panel.right .status-tags { justify-content: flex-end; }
@@ -169,9 +170,15 @@ let playTimer = null;
 // Taunt interception) has no well-defined halfway point and stays a single step. The second
 // step's log is just the delta past the first (turn.log and half.log share the same prefix by
 // construction), so stepping through never repeats a line you already saw.
-function flattenToSteps(turns) {
+function flattenToSteps(data) {
   const out = [];
-  for (const turn of turns) {
+  // Turn 0: starting positions, before either side has acted. `initial` only exists on records
+  // captured after this was added -- an older stored record without it just starts at Turn 1,
+  // same as before.
+  if (data.initial) {
+    out.push({ turnNum: 0, part: 1, totalParts: 1, log: ["Starting positions — no actions yet."], left: data.initial.left, right: data.initial.right });
+  }
+  for (const turn of data.turns) {
     if (turn.half) {
       out.push({ turnNum: turn.turnNum, part: 1, totalParts: 2, firstSide: turn.half.firstSide, log: turn.half.log, left: turn.half.left, right: turn.half.right });
       out.push({ turnNum: turn.turnNum, part: 2, totalParts: 2, firstSide: turn.half.firstSide, log: turn.log.slice(turn.half.log.length), left: turn.left, right: turn.right });
@@ -219,7 +226,7 @@ function loadFile(file) {
 function loadBattleData(data) {
   if (!data.turns || !Array.isArray(data.turns)) throw new Error("Not a valid battle record (missing turns array).");
   battleData = data;
-  steps = flattenToSteps(data.turns);
+  steps = flattenToSteps(data);
   currentIndex = 0;
   dropzone.style.display = "none";
   viewer.classList.add("active");
@@ -248,12 +255,34 @@ function statusColorFor(hpFrac) {
   return "#ef4444";
 }
 
-function renderSide(side, panelId, isRight) {
+// Renders one HP/Mana bar with a delta highlight when prevValue differs from value -- a red
+// trail over the range just lost (damage), a bright green trail over the range just gained
+// (heal), matching what battle-prototype.jsx's own Bar component shows live. prevValue is null
+// when there's no meaningful "before" (turn 0, or the active fighter just switched in).
+function barHtml(fillColor, value, max, prevValue, isRight) {
+  const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+  const prevPct = prevValue != null && max > 0 ? Math.max(0, Math.min(100, (prevValue / max) * 100)) : pct;
+  const damaged = prevPct > pct + 0.01, healed = pct > prevPct + 0.01;
+  const edge = isRight ? "right" : "left";
+  let deltaHtml = "";
+  if (damaged) {
+    deltaHtml = `<div class="bar-delta" style="${edge}:${pct}%; width:${prevPct - pct}%; background:${DAMAGE_COLOR};"></div>`;
+  } else if (healed) {
+    deltaHtml = `<div class="bar-delta heal" style="${edge}:${prevPct}%; width:${pct - prevPct}%; background:${HEAL_COLOR};"></div>`;
+  }
+  return `<div class="bar-track"><div class="bar-fill" style="${edge}:0; width:${pct}%; background:${fillColor};"></div>${deltaHtml}</div>`;
+}
+const DAMAGE_COLOR = "#ef4444";
+const HEAL_COLOR = "#4ade80";
+
+function renderSide(side, panelId, isRight, prevSide) {
   const panel = document.getElementById(panelId);
   const f = side.active;
   const hpFrac = f.maxHp > 0 ? f.hp / f.maxHp : 0;
-  const manaFrac = f.maxMana > 0 ? f.mana / f.maxMana : 0;
   const affColor = AFFINITY_COLOR[f.aff] || "#8B8F98";
+  // Only meaningful as a "delta" if it's still the same fighter -- a fresh switch-in has no
+  // sensible "previous" HP/Mana to compare against.
+  const prevF = prevSide && prevSide.active.aff === f.aff && prevSide.active.cls === f.cls ? prevSide.active : null;
 
   const benchHtml = side.bench.map((b) => {
     const frac = b.maxHp > 0 ? b.hp / b.maxHp : 0;
@@ -268,11 +297,11 @@ function renderSide(side, panelId, isRight) {
     <div class="fighter-name">${displayName(f.aff, f.cls)} <span style="color:${affColor}; font-size:0.75em;">&#9679;</span></div>
     <div class="bar-row">
       <div class="bar-label"><span>HP</span><span>${f.hp}/${f.maxHp}</span></div>
-      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(0, hpFrac * 100)}%; background:${statusColorFor(hpFrac)};"></div></div>
+      ${barHtml(statusColorFor(hpFrac), f.hp, f.maxHp, prevF ? prevF.hp : null, isRight)}
     </div>
     <div class="bar-row">
       <div class="bar-label"><span>Mana</span><span>${f.mana}/${f.maxMana}</span></div>
-      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(0, manaFrac * 100)}%; background:#5a9bc9;"></div></div>
+      ${barHtml("#5a9bc9", f.mana, f.maxMana, prevF ? prevF.mana : null, isRight)}
     </div>
     <div class="status-tags">${f.statuses.map((s) => `<span class="tag">${s}</span>`).join("")}</div>
     <div class="bench-strip">${benchHtml}</div>
@@ -292,15 +321,17 @@ function render() {
     winnerTag.style.display = "none";
   }
 
-  renderSide(step.left, "panel-left", false);
-  renderSide(step.right, "panel-right", true);
+  const prevStep = currentIndex > 0 ? steps[currentIndex - 1] : null;
+  renderSide(step.left, "panel-left", false, prevStep && prevStep.left);
+  renderSide(step.right, "panel-right", true, prevStep && prevStep.right);
 
   const logEl = document.getElementById("turn-log");
-  logEl.innerHTML = `<div class="turn-marker">— Turn ${step.turnNum} —</div>` + step.log.filter((l) => !l.startsWith("—")).map((l) => `<div class="line">${l}</div>`).join("");
+  const marker = step.turnNum === 0 ? "— Start —" : `— Turn ${step.turnNum} —`;
+  logEl.innerHTML = `<div class="turn-marker">${marker}</div>` + step.log.filter((l) => !l.startsWith("—")).map((l) => `<div class="line">${l}</div>`).join("");
   logEl.scrollTop = logEl.scrollHeight;
 
   const lastTurnNum = steps[steps.length - 1].turnNum;
-  let counterText = `Turn ${step.turnNum} / ${lastTurnNum}`;
+  let counterText = step.turnNum === 0 ? "Before Turn 1" : `Turn ${step.turnNum} / ${lastTurnNum}`;
   if (step.totalParts > 1) {
     const actorName = step.firstSide === "L" ? battleData.leftName : battleData.rightName;
     counterText += step.part === 1 ? ` — ${actorName} acts` : ` — turn resolves`;

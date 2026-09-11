@@ -17,7 +17,7 @@ const VALID_BOOTS = ["Fast", "Power", "Tank"];
 // comment always said would happen ("matches the shape capture_battle.js already produces")
 // but wasn't actually true until now; earlier this stored only the flat log array.
 function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, result) {
-  const record = { title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner, turns: result.turnRecords };
+  const record = { title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner, initial: result.initial, turns: result.turnRecords };
   const saved = run(
     "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, ?, ?, ?, ?)",
     [userId, opponentKind, opponentRef, result.winner, JSON.stringify(record)]

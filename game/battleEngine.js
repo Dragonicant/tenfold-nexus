@@ -83,6 +83,7 @@ function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
   let teamL = teamLSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
   let teamR = teamRSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
   let activeL = 0, activeR = 0;
+  const initial = { left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) };
   const fullLog = [];
   const turnRecords = [];
 
@@ -100,13 +101,13 @@ function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
     teamL = result.teamL; teamR = result.teamR; activeL = result.activeL; activeR = result.activeR;
     if (result.winner) {
       turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
-      return { winner: result.winner, turns: turn, log: fullLog, turnRecords };
+      return { winner: result.winner, turns: turn, log: fullLog, initial, turnRecords };
     }
     if (teamL[activeL].hp <= 0 && teamL.some((f) => f.hp > 0)) {
       const t = chooseForcedSwitch(teamL);
       if (t === null) {
         turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
-        return { winner: "R", turns: turn, log: fullLog, turnRecords };
+        return { winner: "R", turns: turn, log: fullLog, initial, turnRecords };
       }
       activeL = t;
     }
@@ -114,13 +115,13 @@ function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
       const t = chooseForcedSwitch(teamR);
       if (t === null) {
         turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
-        return { winner: "L", turns: turn, log: fullLog, turnRecords };
+        return { winner: "L", turns: turn, log: fullLog, initial, turnRecords };
       }
       activeR = t;
     }
     turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
   }
-  return { winner: "draw", turns: maxTurns, log: fullLog, turnRecords };
+  return { winner: "draw", turns: maxTurns, log: fullLog, initial, turnRecords };
 }
 
 module.exports = { runBattle };

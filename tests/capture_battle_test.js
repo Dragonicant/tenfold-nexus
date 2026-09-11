@@ -16,6 +16,12 @@ function test_capture_produces_a_complete_well_formed_record() {
   check("Record has a title, both names, and a winner", !!record.title && !!record.leftName && !!record.rightName && ["L", "R", "draw"].includes(record.winner));
   check("Record has at least one turn", record.turns.length > 0, `${record.turns.length} turns`);
 
+  check("Record has an `initial` starting snapshot for the replay viewer's turn-0 frame", !!record.initial && !!record.initial.left && !!record.initial.right);
+  for (const side of [record.initial.left, record.initial.right]) {
+    check("Initial snapshot's active fighter starts at full HP and Mana (nothing has happened yet)", side.active.hp === side.active.maxHp && side.active.mana === side.active.maxMana, `hp=${side.active.hp}/${side.active.maxHp} mana=${side.active.mana}/${side.active.maxMana}`);
+    check("Initial snapshot has exactly 5 bench entries, all alive", Array.isArray(side.bench) && side.bench.length === 5 && side.bench.every((b) => b.alive));
+  }
+
   for (const turn of record.turns) {
     check(`Turn ${turn.turnNum}: has a turnNum and non-empty log`, typeof turn.turnNum === "number" && Array.isArray(turn.log) && turn.log.length > 0);
     for (const side of [turn.left, turn.right]) {

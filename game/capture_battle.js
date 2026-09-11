@@ -92,10 +92,11 @@ function captureBattle(teamLSetup, teamRSetup, leftName, rightName, maxTurns = 1
   let teamL = teamLSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
   let teamR = teamRSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
   let activeL = 0, activeR = 0;
+  const initial = { left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) };
   const turns = [];
 
   const finish = (winner) => ({
-    title: `${leftName} vs ${rightName}`, leftName, rightName, winner, turns,
+    title: `${leftName} vs ${rightName}`, leftName, rightName, winner, initial, turns,
   });
 
   for (let turn = 1; turn <= maxTurns; turn++) {
