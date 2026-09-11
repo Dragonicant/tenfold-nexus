@@ -1,5 +1,5 @@
 const express = require("express");
-const { run, get, all } = require("./db.js");
+const { run, get, all, transaction } = require("./db.js");
 const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth.js");
 const { runBattle } = require("./game/battleEngine.js");
 const { generateCampaignTeam, generateLadderTeam } = require("./game/rosterGenerator.js");
@@ -282,6 +282,129 @@ app.post("/chat/messages", requireAuth, (req, res) => {
   const saved = run("INSERT INTO chat_messages (user_id, username, body) VALUES (?, ?, ?)", [req.userId, user.username, body]);
   const message = get("SELECT id, user_id, username, body, created_at FROM chat_messages WHERE id = ?", [Number(saved.lastInsertRowid)]);
   res.status(201).json({ message });
+});
+
+// ---- Token market: a real price-time-priority order book for the three class tokens, priced
+// in coin -- the trading half of the token economy DESIGN.md designed around (farm your strong
+// class, trade the surplus for what you're short). See schema.sql for the escrow model: coin/
+// tokens leave a user's balance the instant an order is placed, not when it fills.
+class MarketError extends Error {}
+const MARKET_SIDES = ["buy", "sell"];
+
+// Matches a freshly-placed order against the book, price-time priority (best price first, then
+// oldest), executing every fill at the RESTING order's price -- the standard "maker sets the
+// price" rule. That's why a buyer who bid above the best ask gets a partial coin refund per fill
+// (they escrowed at their own, worse, limit price) while a seller never does (they escrow a
+// fixed token quantity, not a price, so there's nothing to refund -- any price improvement just
+// shows up as extra coin). Self-trades are skipped (ORDER BY still finds the next-best resting
+// order rather than matching a user against their own order).
+function matchOrder(order) {
+  const tokenColumn = LADDER_TOKEN_COLUMN[order.token_type];
+  const oppositeSide = order.side === "buy" ? "sell" : "buy";
+  const priceCmp = order.side === "buy" ? "<=" : ">=";
+  const bestPriceFirst = order.side === "buy" ? "ASC" : "DESC";
+
+  while (order.remaining > 0) {
+    const resting = get(
+      `SELECT * FROM market_orders WHERE status = 'open' AND side = ? AND token_type = ? AND price ${priceCmp} ? AND user_id != ?
+       ORDER BY price ${bestPriceFirst}, created_at ASC, id ASC LIMIT 1`,
+      [oppositeSide, order.token_type, order.price, order.user_id]
+    );
+    if (!resting) break;
+
+    const fillQty = Math.min(order.remaining, resting.remaining);
+    const execPrice = resting.price;
+    const buyOrderId = order.side === "buy" ? order.id : resting.id;
+    const sellOrderId = order.side === "sell" ? order.id : resting.id;
+    const buyerId = order.side === "buy" ? order.user_id : resting.user_id;
+    const sellerId = order.side === "sell" ? order.user_id : resting.user_id;
+
+    run(`UPDATE users SET ${tokenColumn} = ${tokenColumn} + ? WHERE id = ?`, [fillQty, buyerId]);
+    run("UPDATE users SET coin = coin + ? WHERE id = ?", [fillQty * execPrice, sellerId]);
+    if (order.side === "buy" && execPrice < order.price) {
+      run("UPDATE users SET coin = coin + ? WHERE id = ?", [fillQty * (order.price - execPrice), order.user_id]);
+    }
+
+    const restingRemaining = resting.remaining - fillQty;
+    run("UPDATE market_orders SET remaining = ?, status = ? WHERE id = ?", [restingRemaining, restingRemaining === 0 ? "filled" : "open", resting.id]);
+    run(
+      "INSERT INTO market_trades (token_type, price, quantity, buy_order_id, sell_order_id, buyer_id, seller_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [order.token_type, execPrice, fillQty, buyOrderId, sellOrderId, buyerId, sellerId]
+    );
+    order.remaining -= fillQty;
+  }
+
+  order.status = order.remaining === 0 ? "filled" : "open";
+  run("UPDATE market_orders SET remaining = ?, status = ? WHERE id = ?", [order.remaining, order.status, order.id]);
+  return order;
+}
+
+app.get("/market/book/:tokenType", requireAuth, (req, res) => {
+  const tokenType = req.params.tokenType;
+  if (!LADDER_TOKEN_COLUMN[tokenType]) return res.status(400).json({ error: "Token type must be Magic, Melee, or Ranged" });
+  const buys = all("SELECT price, SUM(remaining) AS quantity FROM market_orders WHERE status = 'open' AND side = 'buy' AND token_type = ? GROUP BY price ORDER BY price DESC", [tokenType]);
+  const sells = all("SELECT price, SUM(remaining) AS quantity FROM market_orders WHERE status = 'open' AND side = 'sell' AND token_type = ? GROUP BY price ORDER BY price ASC", [tokenType]);
+  const lastTrade = get("SELECT price, quantity, created_at FROM market_trades WHERE token_type = ? ORDER BY id DESC LIMIT 1", [tokenType]);
+  res.json({ buys, sells, lastTrade: lastTrade || null });
+});
+
+app.get("/market/orders/mine", requireAuth, (req, res) => {
+  res.json({ orders: all("SELECT * FROM market_orders WHERE user_id = ? AND status = 'open' ORDER BY created_at DESC", [req.userId]) });
+});
+
+app.post("/market/orders", requireAuth, (req, res) => {
+  const { side, tokenType, quantity, price } = req.body || {};
+  if (!MARKET_SIDES.includes(side)) return res.status(400).json({ error: "Side must be 'buy' or 'sell'" });
+  if (!LADDER_TOKEN_COLUMN[tokenType]) return res.status(400).json({ error: "Token type must be Magic, Melee, or Ranged" });
+  if (!Number.isInteger(quantity) || quantity < 1) return res.status(400).json({ error: "Quantity must be a positive whole number" });
+  if (!Number.isInteger(price) || price < 1) return res.status(400).json({ error: "Price must be a positive whole number of coin" });
+
+  try {
+    const order = transaction(() => {
+      const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+      const tokenColumn = LADDER_TOKEN_COLUMN[tokenType];
+
+      if (side === "buy") {
+        const cost = quantity * price;
+        if (user.coin < cost) throw new MarketError(`Placing this buy order costs ${cost} coin -- you have ${user.coin}`);
+        run("UPDATE users SET coin = coin - ? WHERE id = ?", [cost, req.userId]);
+      } else {
+        if (user[tokenColumn] < quantity) throw new MarketError(`You have ${user[tokenColumn]} ${tokenType} tokens -- not enough to sell ${quantity}`);
+        run(`UPDATE users SET ${tokenColumn} = ${tokenColumn} - ? WHERE id = ?`, [quantity, req.userId]);
+      }
+
+      const inserted = run(
+        "INSERT INTO market_orders (user_id, side, token_type, price, quantity, remaining) VALUES (?, ?, ?, ?, ?, ?)",
+        [req.userId, side, tokenType, price, quantity, quantity]
+      );
+      return matchOrder(get("SELECT * FROM market_orders WHERE id = ?", [Number(inserted.lastInsertRowid)]));
+    });
+
+    const user = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
+    res.status(201).json({ order, user });
+  } catch (e) {
+    if (e instanceof MarketError) return res.status(402).json({ error: e.message });
+    throw e;
+  }
+});
+
+app.post("/market/orders/:id/cancel", requireAuth, (req, res) => {
+  const order = get("SELECT * FROM market_orders WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  if (order.status !== "open") return res.status(400).json({ error: "Order is no longer open" });
+
+  transaction(() => {
+    if (order.side === "buy") {
+      run("UPDATE users SET coin = coin + ? WHERE id = ?", [order.remaining * order.price, req.userId]);
+    } else {
+      const tokenColumn = LADDER_TOKEN_COLUMN[order.token_type];
+      run(`UPDATE users SET ${tokenColumn} = ${tokenColumn} + ? WHERE id = ?`, [order.remaining, req.userId]);
+    }
+    run("UPDATE market_orders SET remaining = 0, status = 'cancelled' WHERE id = ?", [order.id]);
+  });
+
+  const user = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
+  res.json({ user });
 });
 
 const PORT = process.env.PORT || 3001;

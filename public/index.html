@@ -44,7 +44,7 @@
   label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px; }
   .field { margin-bottom: 14px; }
   .input-row { position: relative; }
-  input[type="text"], input[type="password"] {
+  input[type="text"], input[type="password"], input[type="number"] {
     width: 100%; background: #000; border: 1px solid var(--border); color: var(--text);
     border-radius: 6px; padding: 10px 12px; font-size: 0.9rem; outline: none;
     transition: border-color 0.15s;
@@ -110,6 +110,7 @@
     display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 600; color: var(--muted);
     margin: 0 0 10px; text-transform: uppercase; letter-spacing: 0.06em;
   }
+  .sidebar-panel .section-label:not(:first-child) { margin-top: 22px; }
   select {
     background: #000; border: 1px solid var(--border); color: var(--text);
     border-radius: 6px; padding: 8px 10px; font-size: 0.82rem; outline: none; cursor: pointer;
@@ -256,6 +257,44 @@
   .chat-input-row { flex-shrink: 0; display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border-soft); }
   .chat-input-row input[type="text"] { flex: 1; margin: 0; }
   .chat-input-row button.primary { width: auto; margin: 0; padding: 0 18px; }
+
+  /* ---------------- Token market ---------------- */
+  .nav-btn {
+    width: 100%; display: flex; align-items: center; gap: 8px; background: #000; border: 1px solid var(--border);
+    color: var(--text); font-size: 0.82rem; padding: 9px 12px; border-radius: 6px; cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+  }
+  .nav-btn:hover { border-color: var(--amber); }
+  .nav-btn.active { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); font-weight: 600; }
+
+  .market-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .market-tabs button { flex: 1; }
+  .market-last-trade { font-size: 0.8rem; color: var(--muted); margin-bottom: 12px; }
+  .market-last-trade strong { color: var(--text); }
+
+  .market-book { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .market-book-col { flex: 1; min-width: 160px; }
+  .market-book-col h4 { margin: 0 0 6px; font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  .market-level {
+    display: flex; justify-content: space-between; padding: 5px 9px; font-size: 0.8rem;
+    border-radius: 5px; margin-bottom: 3px; font-variant-numeric: tabular-nums;
+  }
+  .market-level.buy { background: rgba(52,211,153,0.08); color: #6ee7b7; }
+  .market-level.sell { background: rgba(239,68,68,0.08); color: #fca5a5; }
+  .market-empty-book { color: var(--muted2); font-size: 0.78rem; font-style: italic; padding: 6px 0; }
+
+  .market-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 14px; }
+  .market-form .field-small { display: flex; flex-direction: column; gap: 4px; }
+  .market-form .field-small label { margin: 0; }
+  .market-form input[type="number"] { width: 100px; }
+  .side-toggle { display: flex; gap: 4px; }
+  .side-toggle button { padding: 9px 16px; }
+  .side-toggle button.selected.buy { border-color: var(--green); background: rgba(52,211,153,0.12); color: #6ee7b7; }
+  .side-toggle button.selected.sell { border-color: var(--red); background: rgba(239,68,68,0.12); color: #fca5a5; }
+
+  .market-my-orders .history-row .side-tag { font-weight: 600; text-transform: uppercase; font-size: 0.68rem; margin-right: 6px; }
+  .market-my-orders .history-row .side-tag.buy { color: #6ee7b7; }
+  .market-my-orders .history-row .side-tag.sell { color: #fca5a5; }
 </style>
 </head>
 <body>
@@ -276,6 +315,7 @@ const ICONS = {
   minus: '<line x1="5" y1="12" x2="19" y2="12"/>',
   history: '<path d="M3 12a9 9 0 1 0 2.6-6.4"/><polyline points="3 5 3 11 9 11"/><polyline points="12 7 12 12 16 14"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  coins: '<circle cx="9" cy="10" r="6"/><circle cx="15" cy="14" r="6"/>',
 };
 function icon(name, size = 16) {
   return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
@@ -499,6 +539,7 @@ function renderDashboard(user) {
   const ladderBtns = Object.fromEntries(LADDER_CLASSES.map((cls) => [cls, el("button", { class: "secondary" }, `Farm ${cls} Ladder`)]));
 
   async function runAttempt(path, btn) {
+    setCenterView("activity");
     battleError.classList.remove("show");
     battleResult.innerHTML = "";
     const allBtns = [campaignBtn, ...Object.values(ladderBtns)];
@@ -673,6 +714,130 @@ function renderDashboard(user) {
   };
   applyChatState();
 
+  // ---- Token market: a real order book for the 3 class tokens, priced in coin. Reached via the
+  // left sidebar's Market button, which swaps the center panel's content -- it's a whole
+  // sub-view (browse the book, place an order, manage your own), not a single fire-and-forget
+  // action like the battle buttons, so it doesn't belong as just another sidebar button. ----
+  const MARKET_TOKEN_TYPES = ["Magic", "Melee", "Ranged"];
+  let marketTokenType = "Magic";
+  let marketSide = "buy";
+
+  const marketTabButtons = Object.fromEntries(MARKET_TOKEN_TYPES.map((t) => [t, el("button", { class: `slot-btn ${t === marketTokenType ? "selected" : ""}` }, t)]));
+  const marketLastTrade = el("div", { class: "market-last-trade" }, "Loading market…");
+  const marketBuyCol = el("div", { class: "market-book-col" });
+  const marketSellCol = el("div", { class: "market-book-col" });
+  const marketError = el("div", { class: "error-box" });
+  const marketMyOrdersBox = el("div", { class: "roster-list market-my-orders" }, [el("div", { class: "history-row empty" }, "Loading your orders…")]);
+
+  const sideBuyBtn = el("button", { class: "slot-btn buy selected" }, "Buy");
+  const sideSellBtn = el("button", { class: "slot-btn sell" }, "Sell");
+  sideBuyBtn.addEventListener("click", () => { marketSide = "buy"; sideBuyBtn.classList.add("selected"); sideSellBtn.classList.remove("selected"); });
+  sideSellBtn.addEventListener("click", () => { marketSide = "sell"; sideSellBtn.classList.add("selected"); sideBuyBtn.classList.remove("selected"); });
+
+  const qtyInput = el("input", { type: "number", min: "1", step: "1", value: "1" });
+  const priceInput = el("input", { type: "number", min: "1", step: "1", value: "1" });
+  const placeOrderBtn = el("button", { class: "primary" }, "Place Order");
+  placeOrderBtn.style.width = "auto";
+  placeOrderBtn.style.marginTop = "0";
+  placeOrderBtn.addEventListener("click", async () => {
+    marketError.classList.remove("show");
+    const quantity = parseInt(qtyInput.value, 10);
+    const price = parseInt(priceInput.value, 10);
+    placeOrderBtn.disabled = true;
+    try {
+      await api("/market/orders", { method: "POST", body: JSON.stringify({ side: marketSide, tokenType: marketTokenType, quantity, price }) });
+      await Promise.all([refreshMarket(), refreshAll()]);
+    } catch (e) {
+      marketError.textContent = e.message;
+      marketError.classList.add("show");
+    } finally {
+      placeOrderBtn.disabled = false;
+    }
+  });
+
+  function renderBookColumn(col, levels, side) {
+    col.innerHTML = "";
+    col.appendChild(el("h4", {}, side === "buy" ? "Buy orders" : "Sell orders"));
+    if (!levels.length) { col.appendChild(el("div", { class: "market-empty-book" }, `No open ${side} orders.`)); return; }
+    for (const level of levels) {
+      col.appendChild(el("div", { class: `market-level ${side}` }, [
+        el("span", {}, `${level.price} coin`),
+        el("span", {}, `× ${level.quantity}`),
+      ]));
+    }
+  }
+
+  async function refreshMarket() {
+    const [book, mine] = await Promise.all([api(`/market/book/${marketTokenType}`), api("/market/orders/mine")]);
+    renderBookColumn(marketBuyCol, book.buys, "buy");
+    renderBookColumn(marketSellCol, book.sells, "sell");
+    marketLastTrade.innerHTML = book.lastTrade
+      ? `Last trade: <strong>${book.lastTrade.price} coin</strong> × ${book.lastTrade.quantity}`
+      : "No trades yet for this token.";
+
+    marketMyOrdersBox.innerHTML = "";
+    if (!mine.orders.length) {
+      marketMyOrdersBox.appendChild(el("div", { class: "history-row empty" }, "You have no open orders."));
+      return;
+    }
+    for (const o of mine.orders) {
+      const cancelBtn = el("button", { class: "secondary" }, "Cancel");
+      cancelBtn.addEventListener("click", async () => {
+        cancelBtn.disabled = true;
+        try {
+          await api(`/market/orders/${o.id}/cancel`, { method: "POST" });
+          await Promise.all([refreshMarket(), refreshAll()]);
+        } catch (e) {
+          marketError.textContent = e.message;
+          marketError.classList.add("show");
+          cancelBtn.disabled = false;
+        }
+      });
+      marketMyOrdersBox.appendChild(el("div", { class: "history-row" }, [
+        el("span", {}, [el("span", { class: `side-tag ${o.side}` }, o.side), `${o.token_type}: ${o.remaining}/${o.quantity} @ ${o.price} coin`]),
+        cancelBtn,
+      ]));
+    }
+  }
+  for (const t of MARKET_TOKEN_TYPES) {
+    marketTabButtons[t].addEventListener("click", () => {
+      marketTokenType = t;
+      for (const tt of MARKET_TOKEN_TYPES) marketTabButtons[tt].classList.toggle("selected", tt === t);
+      refreshMarket().catch(() => {});
+    });
+  }
+
+  const marketPanel = el("div", { class: "panel" }, [
+    sectionLabel("coins", "Token Market"),
+    el("div", { class: "market-tabs" }, MARKET_TOKEN_TYPES.map((t) => marketTabButtons[t])),
+    marketLastTrade,
+    el("div", { class: "market-book" }, [marketBuyCol, marketSellCol]),
+    el("div", { class: "market-form" }, [
+      el("div", { class: "side-toggle" }, [sideBuyBtn, sideSellBtn]),
+      el("div", { class: "field-small" }, [el("label", {}, "Quantity"), qtyInput]),
+      el("div", { class: "field-small" }, [el("label", {}, "Price/unit"), priceInput]),
+      placeOrderBtn,
+    ]),
+    marketError,
+    sectionLabel("history", "My open orders"),
+    marketMyOrdersBox,
+  ]);
+  marketPanel.style.display = "none";
+
+  const activityView = el("div", {}, [
+    el("div", { class: "panel" }, [sectionLabel("swords", "What's going on"), battleResult]),
+    el("div", { class: "panel" }, [sectionLabel("history", "Recent battles"), historyBox]),
+  ]);
+
+  const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("coins", 15) }), "Market"]);
+  function setCenterView(view) {
+    activityView.style.display = view === "activity" ? "" : "none";
+    marketPanel.style.display = view === "market" ? "" : "none";
+    marketNavBtn.classList.toggle("active", view === "market");
+    if (view === "market") refreshMarket().catch(() => {});
+  }
+  marketNavBtn.addEventListener("click", () => setCenterView(marketPanel.style.display === "none" ? "market" : "activity"));
+
   // ---- Layout ----
   const leftSidebar = el("div", { class: "sidebar left" }, [
     el("div", { class: "sidebar-panel" }, [
@@ -680,6 +845,8 @@ function renderDashboard(user) {
       subtitle,
       el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
       battleError,
+      sectionLabel("coins", "Market"),
+      marketNavBtn,
     ]),
   ]);
   leftSidebar.insertBefore(sidebarToggle("left", leftSidebar), leftSidebar.firstChild);
@@ -712,14 +879,8 @@ function renderDashboard(user) {
       leftSidebar,
       el("div", { class: "app-center" }, [
         el("div", { class: "app-main" }, [
-          el("div", { class: "panel" }, [
-            sectionLabel("swords", "What's going on"),
-            battleResult,
-          ]),
-          el("div", { class: "panel" }, [
-            sectionLabel("history", "Recent battles"),
-            historyBox,
-          ]),
+          activityView,
+          marketPanel,
         ]),
         chatPanel,
       ]),

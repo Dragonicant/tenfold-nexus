@@ -60,3 +60,41 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   body TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Token market: a real price-time-priority order book (buy/sell orders for magic_tokens/
+-- melee_tokens/ranged_tokens, priced in coin), not a simple listing board. The three class
+-- tokens are the only tradeable resource that exists in this game right now -- this is the
+-- trading half of the token economy DESIGN.md already designed around (farm your strong class,
+-- trade the surplus for what you're short on).
+--
+-- Escrow model: coin/tokens are moved out of a user's balance the INSTANT an order is placed
+-- (not when it fills), same as a real exchange -- `users.coin`/`*_tokens` already IS a player's
+-- free/spendable balance, nothing extra to track. Cancelling refunds whatever's left unfilled.
+CREATE TABLE IF NOT EXISTS market_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  side TEXT NOT NULL,             -- 'buy' | 'sell'
+  token_type TEXT NOT NULL,       -- 'Magic' | 'Melee' | 'Ranged'
+  price INTEGER NOT NULL,         -- coin per token unit (this order's limit price)
+  quantity INTEGER NOT NULL,      -- original order size
+  remaining INTEGER NOT NULL,     -- unfilled quantity still resting in the book
+  status TEXT NOT NULL DEFAULT 'open',  -- 'open' | 'filled' | 'cancelled'
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- One row per match. Executes at the RESTING order's price (the one already in the book), the
+-- standard maker's-price rule -- see index.js's matching function for why that means a buyer
+-- sometimes gets a partial coin refund (they escrowed at their own limit price, which can be
+-- worse than the price they actually paid) but a seller never does (they escrow tokens, a fixed
+-- quantity that isn't price-dependent).
+CREATE TABLE IF NOT EXISTS market_trades (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_type TEXT NOT NULL,
+  price INTEGER NOT NULL,
+  quantity INTEGER NOT NULL,
+  buy_order_id INTEGER NOT NULL REFERENCES market_orders(id),
+  sell_order_id INTEGER NOT NULL REFERENCES market_orders(id),
+  buyer_id INTEGER NOT NULL REFERENCES users(id),
+  seller_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

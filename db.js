@@ -19,4 +19,21 @@ function all(sql, params = []) {
   return db.prepare(sql).all(...params);
 }
 
-module.exports = { db, run, get, all };
+// Wraps fn in a real SQL transaction -- needed for anything that touches more than one row as
+// one logical unit (the market matching loop moves coin/tokens across multiple users' balances
+// and multiple order rows; a thrown error partway through must not leave half of it applied).
+// node:sqlite's calls are synchronous, so there's no concurrent-request interleaving risk within
+// one call to this -- this is purely about all-or-nothing on error, not locking.
+function transaction(fn) {
+  db.exec("BEGIN");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+module.exports = { db, run, get, all, transaction };
