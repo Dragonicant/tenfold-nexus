@@ -90,17 +90,22 @@ function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
     if (!teamL.some((f) => f.hp > 0) || !teamR.some((f) => f.hp > 0)) break;
     const A = chooseAction(teamL[activeL], activeL, teamL, teamR[activeR], teamR);
     const B = chooseAction(teamR[activeR], activeR, teamR, teamL[activeL], teamL);
-    const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn);
+    let mid = null;
+    const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn, (m) => { mid = m; });
+    const half = mid ? {
+      firstSide: mid.firstSide, log: mid.logSoFar,
+      left: snapshotSide(mid.teamL, mid.activeL), right: snapshotSide(mid.teamR, mid.activeR),
+    } : null;
     fullLog.push(...result.turnLog);
     teamL = result.teamL; teamR = result.teamR; activeL = result.activeL; activeR = result.activeR;
     if (result.winner) {
-      turnRecords.push({ turnNum: turn, log: result.turnLog, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+      turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
       return { winner: result.winner, turns: turn, log: fullLog, turnRecords };
     }
     if (teamL[activeL].hp <= 0 && teamL.some((f) => f.hp > 0)) {
       const t = chooseForcedSwitch(teamL);
       if (t === null) {
-        turnRecords.push({ turnNum: turn, log: result.turnLog, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+        turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
         return { winner: "R", turns: turn, log: fullLog, turnRecords };
       }
       activeL = t;
@@ -108,12 +113,12 @@ function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
     if (teamR[activeR].hp <= 0 && teamR.some((f) => f.hp > 0)) {
       const t = chooseForcedSwitch(teamR);
       if (t === null) {
-        turnRecords.push({ turnNum: turn, log: result.turnLog, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+        turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
         return { winner: "L", turns: turn, log: fullLog, turnRecords };
       }
       activeR = t;
     }
-    turnRecords.push({ turnNum: turn, log: result.turnLog, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+    turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
   }
   return { winner: "draw", turns: maxTurns, log: fullLog, turnRecords };
 }

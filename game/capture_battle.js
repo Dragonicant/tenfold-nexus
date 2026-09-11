@@ -104,7 +104,12 @@ function captureBattle(teamLSetup, teamRSetup, leftName, rightName, maxTurns = 1
 
     const A = chooseAction(teamL[activeL], activeL, teamL, teamR[activeR], teamR);
     const B = chooseAction(teamR[activeR], activeR, teamR, teamL[activeL], teamL);
-    const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn);
+    let mid = null;
+    const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn, (m) => { mid = m; });
+    const half = mid ? {
+      firstSide: mid.firstSide, log: mid.logSoFar,
+      left: snapshotSide(mid.teamL, mid.activeL), right: snapshotSide(mid.teamR, mid.activeR),
+    } : null;
     teamL = result.teamL; teamR = result.teamR; activeL = result.activeL; activeR = result.activeR;
 
     if (teamL[activeL].hp <= 0 && teamL.some((f) => f.hp > 0)) {
@@ -119,6 +124,7 @@ function captureBattle(teamLSetup, teamRSetup, leftName, rightName, maxTurns = 1
     turns.push({
       turnNum: turn,
       log: result.turnLog,
+      half,
       left: snapshotSide(teamL, activeL),
       right: snapshotSide(teamR, activeR),
     });

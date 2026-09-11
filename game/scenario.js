@@ -109,7 +109,11 @@ function resolveTeamAction(spec, fighter) {
 // contribution to that turn is always modeled as a genuine no-op, so order never matters for
 // it, and Taunt's Pursuit-style interception is modeled by stripping its `effect` field so it
 // falls through to a plain, real damage calculation instead of the "no switching" placeholder.
-function resolveTeamTurn(state, actionL, actionR, turnNum) {
+// onHalfway, if given, is only meaningful (and only fires) on the normal path where both sides
+// take a real, non-switching action -- a switch is atomic and Taunt's interception is already
+// its own mini-turn, so neither has a well-defined "half turn" to report. Receives the mid-turn
+// team snapshot in the same {teamL, activeL, teamR, activeR} shape resolveTeamTurn itself uses.
+function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway) {
   let { teamL, activeL, teamR, activeR } = state;
   teamL = teamL.map((f) => ({ ...f })); teamR = teamR.map((f) => ({ ...f }));
   const leftSwitching = actionL.kind === "switch";
@@ -157,7 +161,14 @@ function resolveTeamTurn(state, actionL, actionR, turnNum) {
     effR = NO_OP;
   }
 
-  const result = resolveTurnHarness(leftFighter, rightFighter, effL, effR, turnNum);
+  const midTurnHandler = onHalfway && !leftSwitching && !rightSwitching
+    ? (mid) => {
+        const midTeamL = teamL.map((f, i) => (i === activeL ? mid.left : f));
+        const midTeamR = teamR.map((f, i) => (i === activeR ? mid.right : f));
+        onHalfway({ firstSide: mid.firstSide, teamL: midTeamL, activeL, teamR: midTeamR, activeR, logSoFar: mid.logSoFar });
+      }
+    : undefined;
+  const result = resolveTurnHarness(leftFighter, rightFighter, effL, effR, turnNum, midTurnHandler);
   const fullLog = leftSwitching || rightSwitching ? [...preLog, ...result.turnLog.slice(1)] : result.turnLog;
   teamL[newActiveL] = result.left; teamR[newActiveR] = result.right;
   return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: fullLog, winner: teamWinner(teamL, teamR) };

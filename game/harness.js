@@ -882,7 +882,7 @@ const AI_PRESETS = [
   }},
 ];
 
-  function resolveTurnHarness(leftFighter, rightFighter, A, B, turnNum) {
+  function resolveTurnHarness(leftFighter, rightFighter, A, B, turnNum, onMidTurn) {
     A._silenced = false;
     B._silenced = false;
 
@@ -936,6 +936,9 @@ const AI_PRESETS = [
     let powerReductionForSecond = 0;
 
     order.forEach(([side, actor, action, other, otherAction], idx) => {
+      if (idx === 1 && onMidTurn) {
+        onMidTurn({ firstSide: order[0][0], left: { ...left }, right: { ...right }, logSoFar: turnLog.slice() });
+      }
       const actsSecond = idx === 1;
       const actsFirst = idx === 0;
       const actorRef = side === "L" ? left : right;

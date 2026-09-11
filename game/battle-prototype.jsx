@@ -1027,7 +1027,12 @@ export default function BattlePrototype() {
   }
 
 
-  function resolveSinglePairTurn(leftFighter, rightFighter, A, B, turnNum) {
+  // onMidTurn, if given, is called once -- right after the first-acting side's action has
+  // resolved and before the second-acting side's begins -- with the exact state at that
+  // boundary. Purely observational (nothing here changes resolution), added so a replay viewer
+  // can show "first action, then second action" as its finest level of detail instead of only
+  // whole turns. Every existing call site omits it and is unaffected.
+  function resolveSinglePairTurn(leftFighter, rightFighter, A, B, turnNum, onMidTurn) {
     A._silenced = false;
     B._silenced = false;
 
@@ -1081,6 +1086,9 @@ export default function BattlePrototype() {
     let powerReductionForSecond = 0;
 
     order.forEach(([side, actor, action, other, otherAction], idx) => {
+      if (idx === 1 && onMidTurn) {
+        onMidTurn({ firstSide: order[0][0], left: { ...left }, right: { ...right }, logSoFar: turnLog.slice() });
+      }
       const actsSecond = idx === 1;
       const actsFirst = idx === 0;
       const actorRef = side === "L" ? left : right;

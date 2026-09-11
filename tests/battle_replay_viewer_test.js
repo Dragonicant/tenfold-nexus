@@ -46,15 +46,43 @@ async function main() {
 
   window.__replayViewer.goTo(1);
   const state = window.__replayViewer.getState();
-  check("Navigating to turn index 1 updates the internal current index", state.currentIndex === 1, `${state.currentIndex}`);
-  const secondTurn = record.turns[1];
-  const leftPanelTextAfter = window.document.getElementById("panel-left").textContent;
-  check("After navigating forward, the left panel shows turn 2's HP, not turn 1's", leftPanelTextAfter.includes(`${secondTurn.left.active.hp}/${secondTurn.left.active.maxHp}`), leftPanelTextAfter);
+  check("Navigating to step index 1 updates the internal current index", state.currentIndex === 1, `${state.currentIndex}`);
 
-  window.__replayViewer.goTo(record.turns.length - 1);
+  // --- Half-turn (finest-grained) navigation: a turn with a captured `half` (both sides took a
+  // real action, no switch involved) should expand into two steps -- first action resolved, then
+  // second -- rather than jumping straight from "before" to "fully resolved."
+  const turnWithHalf = record.turns.find((t) => t.half);
+  check("Sanity: the real battle we captured includes at least one turn with a half-turn snapshot", !!turnWithHalf, "");
+  if (turnWithHalf) {
+    const allSteps = window.__replayViewer.getState().steps;
+    check("Flattening produces more steps than raw turns when at least one turn has a half", allSteps.length > record.turns.length, `${allSteps.length} steps vs ${record.turns.length} turns`);
+
+    const halfStepIdx = allSteps.findIndex((s) => s.turnNum === turnWithHalf.turnNum && s.part === 1);
+    check("The first-action step for that turn exists in the flattened steps", halfStepIdx !== -1, "");
+    window.__replayViewer.goTo(halfStepIdx);
+    const firstActorName = turnWithHalf.half.firstSide === "L" ? left.name : right.name;
+    check("The turn counter names who acts on the first-action step", window.document.getElementById("turn-counter").textContent.includes("acts"), window.document.getElementById("turn-counter").textContent);
+    const leftAfterHalf = window.document.getElementById("panel-left").textContent;
+    check("The first-action step shows the mid-turn Left HP, not the end-of-turn HP", leftAfterHalf.includes(`${turnWithHalf.half.left.active.hp}/${turnWithHalf.half.left.active.maxHp}`), leftAfterHalf);
+    check("Sanity: a real second action adds at least one more log line past the half", turnWithHalf.log.length > turnWithHalf.half.log.length, `${turnWithHalf.half.log.length} -> ${turnWithHalf.log.length}`);
+    const midLineCount = window.document.querySelectorAll("#turn-log .line").length;
+    const expectedMidLines = turnWithHalf.half.log.filter((l) => !l.startsWith("—")).length;
+    check("The first-action step renders exactly the half-turn's own log lines, no more", midLineCount === expectedMidLines, `rendered ${midLineCount}, expected ${expectedMidLines}`);
+
+    window.__replayViewer.goTo(halfStepIdx + 1);
+    const leftAfterFull = window.document.getElementById("panel-left").textContent;
+    check("Stepping forward once more reaches the same end-of-turn Left HP the full turn record has", leftAfterFull.includes(`${turnWithHalf.left.active.hp}/${turnWithHalf.left.active.maxHp}`), leftAfterFull);
+    check("The turn counter says the turn resolves on the second-action step", window.document.getElementById("turn-counter").textContent.includes("resolves"), window.document.getElementById("turn-counter").textContent);
+    const fullLineCount = window.document.querySelectorAll("#turn-log .line").length;
+    const expectedFullLines = turnWithHalf.log.slice(turnWithHalf.half.log.length).filter((l) => !l.startsWith("—")).length;
+    check("The second-action step renders only the NEW lines (the delta), not a repeat of the first action's", fullLineCount === expectedFullLines, `rendered ${fullLineCount}, expected ${expectedFullLines}`);
+  }
+
+  const finalStepIdx = window.__replayViewer.getState().steps.length - 1;
+  window.__replayViewer.goTo(finalStepIdx);
   const winnerTagText = window.document.getElementById("winner-tag").textContent;
   const expectedSubstring = record.winner === "draw" ? "Draw" : record.winner === "L" ? left.name : right.name;
-  check("On the final turn, the winner tag shows the correct outcome", winnerTagText.includes(expectedSubstring) || (record.winner === "draw" && winnerTagText.includes("Draw")), winnerTagText);
+  check("On the final step, the winner tag shows the correct outcome", winnerTagText.includes(expectedSubstring) || (record.winner === "draw" && winnerTagText.includes("Draw")), winnerTagText);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exitCode = failed ? 1 : 0;

@@ -159,8 +159,28 @@ function displayName(aff, cls) {
 }
 
 let battleData = null;
+let steps = [];
 let currentIndex = 0;
 let playTimer = null;
+
+// Flattens each turn into its finest-grained observable steps. A turn with a captured `half`
+// (both sides took a real, non-switching action -- see resolveSinglePairTurn's onMidTurn hook)
+// splits into "first action resolved" then "second action resolved"; anything else (a switch, a
+// Taunt interception) has no well-defined halfway point and stays a single step. The second
+// step's log is just the delta past the first (turn.log and half.log share the same prefix by
+// construction), so stepping through never repeats a line you already saw.
+function flattenToSteps(turns) {
+  const out = [];
+  for (const turn of turns) {
+    if (turn.half) {
+      out.push({ turnNum: turn.turnNum, part: 1, totalParts: 2, firstSide: turn.half.firstSide, log: turn.half.log, left: turn.half.left, right: turn.half.right });
+      out.push({ turnNum: turn.turnNum, part: 2, totalParts: 2, firstSide: turn.half.firstSide, log: turn.log.slice(turn.half.log.length), left: turn.left, right: turn.right });
+    } else {
+      out.push({ turnNum: turn.turnNum, part: 1, totalParts: 1, log: turn.log, left: turn.left, right: turn.right });
+    }
+  }
+  return out;
+}
 
 const dropzone = document.getElementById("dropzone");
 const fileInput = document.getElementById("file-input");
@@ -199,13 +219,14 @@ function loadFile(file) {
 function loadBattleData(data) {
   if (!data.turns || !Array.isArray(data.turns)) throw new Error("Not a valid battle record (missing turns array).");
   battleData = data;
+  steps = flattenToSteps(data.turns);
   currentIndex = 0;
   dropzone.style.display = "none";
   viewer.classList.add("active");
-  document.getElementById("turn-slider").max = data.turns.length - 1;
+  document.getElementById("turn-slider").max = steps.length - 1;
   render();
 }
-window.__replayViewer = { loadBattleData, goTo: (i) => goTo(i), getState: () => ({ battleData, currentIndex }) };
+window.__replayViewer = { loadBattleData, goTo: (i) => goTo(i), getState: () => ({ battleData, currentIndex, steps }) };
 
 // If opened as battle-replay-viewer.html?battleId=N (e.g. from the dashboard's "Watch replay"
 // link), fetch that battle's record from the real server instead of waiting for a manual file
@@ -259,11 +280,11 @@ function renderSide(side, panelId, isRight) {
 }
 
 function render() {
-  const turn = battleData.turns[currentIndex];
+  const step = steps[currentIndex];
   document.getElementById("matchup-names").textContent = battleData.title;
-  const isLastTurn = currentIndex === battleData.turns.length - 1;
+  const isLastStep = currentIndex === steps.length - 1;
   const winnerTag = document.getElementById("winner-tag");
-  if (isLastTurn) {
+  if (isLastStep) {
     const w = battleData.winner;
     winnerTag.style.display = "inline-block";
     winnerTag.textContent = w === "draw" ? "Draw" : w === "L" ? `${battleData.leftName} wins` : `${battleData.rightName} wins`;
@@ -271,29 +292,35 @@ function render() {
     winnerTag.style.display = "none";
   }
 
-  renderSide(turn.left, "panel-left", false);
-  renderSide(turn.right, "panel-right", true);
+  renderSide(step.left, "panel-left", false);
+  renderSide(step.right, "panel-right", true);
 
   const logEl = document.getElementById("turn-log");
-  logEl.innerHTML = `<div class="turn-marker">— Turn ${turn.turnNum} —</div>` + turn.log.filter((l) => !l.startsWith("—")).map((l) => `<div class="line">${l}</div>`).join("");
+  logEl.innerHTML = `<div class="turn-marker">— Turn ${step.turnNum} —</div>` + step.log.filter((l) => !l.startsWith("—")).map((l) => `<div class="line">${l}</div>`).join("");
   logEl.scrollTop = logEl.scrollHeight;
 
+  const lastTurnNum = steps[steps.length - 1].turnNum;
+  let counterText = `Turn ${step.turnNum} / ${lastTurnNum}`;
+  if (step.totalParts > 1) {
+    const actorName = step.firstSide === "L" ? battleData.leftName : battleData.rightName;
+    counterText += step.part === 1 ? ` — ${actorName} acts` : ` — turn resolves`;
+  }
   document.getElementById("turn-slider").value = currentIndex;
-  document.getElementById("turn-counter").textContent = `Turn ${turn.turnNum} / ${battleData.turns[battleData.turns.length - 1].turnNum}`;
+  document.getElementById("turn-counter").textContent = counterText;
   document.getElementById("btn-first").disabled = currentIndex === 0;
   document.getElementById("btn-prev").disabled = currentIndex === 0;
-  document.getElementById("btn-next").disabled = currentIndex === battleData.turns.length - 1;
-  document.getElementById("btn-last").disabled = currentIndex === battleData.turns.length - 1;
+  document.getElementById("btn-next").disabled = isLastStep;
+  document.getElementById("btn-last").disabled = isLastStep;
 }
 
 function goTo(idx) {
-  currentIndex = Math.max(0, Math.min(battleData.turns.length - 1, idx));
+  currentIndex = Math.max(0, Math.min(steps.length - 1, idx));
   render();
 }
 document.getElementById("btn-first").onclick = () => goTo(0);
 document.getElementById("btn-prev").onclick = () => goTo(currentIndex - 1);
 document.getElementById("btn-next").onclick = () => goTo(currentIndex + 1);
-document.getElementById("btn-last").onclick = () => goTo(battleData.turns.length - 1);
+document.getElementById("btn-last").onclick = () => goTo(steps.length - 1);
 document.getElementById("turn-slider").oninput = (e) => goTo(parseInt(e.target.value, 10));
 document.getElementById("btn-load-new").onclick = () => {
   stopPlaying();
@@ -310,7 +337,7 @@ function startPlaying() {
   const speed = parseInt(document.getElementById("speed").value, 10);
   document.getElementById("btn-play").textContent = "⏸ Pause";
   playTimer = setInterval(() => {
-    if (currentIndex >= battleData.turns.length - 1) { stopPlaying(); return; }
+    if (currentIndex >= steps.length - 1) { stopPlaying(); return; }
     goTo(currentIndex + 1);
   }, speed);
 }
