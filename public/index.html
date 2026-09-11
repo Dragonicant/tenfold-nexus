@@ -214,8 +214,10 @@
   }
   .sidebar-rail:hover { color: var(--amber); background: var(--panel2); }
   .sidebar-rail .icon { transition: transform 0.2s; }
+  .sidebar-resize-handle { width: 5px; flex-shrink: 0; cursor: ew-resize; background: transparent; transition: background-color 0.15s; }
+  .sidebar-resize-handle:hover { background: var(--amber-dim); }
   .sidebar-panel {
-    width: 280px; overflow-y: auto; overflow-x: hidden; background: var(--panel); padding: 16px;
+    width: 280px; min-width: 0; overflow-y: auto; overflow-x: hidden; background: var(--panel); padding: 16px;
     transition: width 0.2s ease, padding 0.2s ease, opacity 0.15s ease;
   }
   .sidebar.collapsed .sidebar-panel { width: 0; padding: 16px 0; opacity: 0; pointer-events: none; }
@@ -353,6 +355,7 @@ function renderAuthScreen(mode = "login") {
   document.body.classList.remove("app-mode");
   if (window.__pbbgChatPoll) { clearInterval(window.__pbbgChatPoll); window.__pbbgChatPoll = null; }
   if (window.__pbbgChatDragCleanup) { window.__pbbgChatDragCleanup(); window.__pbbgChatDragCleanup = null; }
+  if (window.__pbbgSidebarDragCleanups) { window.__pbbgSidebarDragCleanups.forEach((fn) => fn()); window.__pbbgSidebarDragCleanups = null; }
   const root = document.getElementById("root");
   root.innerHTML = "";
 
@@ -468,7 +471,7 @@ function resultBanner(winner, score, extraText) {
   const glyph = winner === "L" ? "check" : winner === "R" ? "x" : "minus";
   return el("div", { class: `result-banner ${cls}` }, [
     el("span", { html: icon(glyph, 15) }),
-    `${label}${score ? ", " + score : ""}${extraText ? " — " + extraText : ""}`,
+    `${label}${score ? ": " + score : ""}${extraText ? " — " + extraText : ""}`,
   ]);
 }
 function survivorScore(record) {
@@ -481,22 +484,68 @@ function sectionLabel(iconName, text) {
   return el("label", { class: "section-label" }, [el("span", { html: icon(iconName, 13) }), text]);
 }
 
+// Builds the collapse rail AND wires up drag-to-resize on the panel's inner edge (the one
+// touching the center column) -- both share the same persisted width, since collapsing has to
+// override any custom width the user dragged to, then restore it on expand. Inline style always
+// beats a CSS class rule, so the collapse toggle can't just rely on the .collapsed CSS rule once
+// a drag has set an inline width -- it has to explicitly clear/restore that inline style itself.
 function sidebarToggle(side, sidebarEl) {
-  const storeKey = `pbbg_sidebar_${side}_collapsed`;
-  const glyphFor = (collapsed) => (side === "left") === collapsed ? "&#9654;" : "&#9664;";
-  let collapsed = localStorage.getItem(storeKey) === "true";
-  if (collapsed) sidebarEl.classList.add("collapsed");
+  const panelEl = sidebarEl.querySelector(".sidebar-panel");
+  const widthKey = `pbbg_sidebar_${side}_width`;
+  const collapsedKey = `pbbg_sidebar_${side}_collapsed`;
+  const MIN_WIDTH = 200, MAX_WIDTH = 480;
+  let width = parseInt(localStorage.getItem(widthKey), 10) || 280;
+  let collapsed = localStorage.getItem(collapsedKey) === "true";
 
+  function applyWidth() { panelEl.style.width = collapsed ? "" : `${width}px`; }
+  if (collapsed) sidebarEl.classList.add("collapsed");
+  applyWidth();
+
+  const glyphFor = (c) => (side === "left") === c ? "&#9654;" : "&#9664;";
   const glyph = el("span", { class: "icon", html: glyphFor(collapsed) });
   const rail = el("div", { class: "sidebar-rail" }, [glyph]);
+  rail.title = `${collapsed ? "Expand" : "Collapse"} ${side} panel`;
   rail.addEventListener("click", () => {
     collapsed = sidebarEl.classList.toggle("collapsed");
-    localStorage.setItem(storeKey, String(collapsed));
+    localStorage.setItem(collapsedKey, String(collapsed));
+    applyWidth();
     glyph.innerHTML = glyphFor(collapsed);
     rail.title = `${collapsed ? "Expand" : "Collapse"} ${side} panel`;
   });
-  rail.title = `${collapsed ? "Expand" : "Collapse"} ${side} panel`;
-  return rail;
+
+  const resizeHandle = el("div", { class: "sidebar-resize-handle" });
+  let dragging = false, startX = 0, startWidth = 0;
+  const onMove = (e) => {
+    if (!dragging) return;
+    const delta = side === "left" ? e.clientX - startX : startX - e.clientX;
+    width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, startWidth + delta));
+    panelEl.style.width = `${width}px`;
+  };
+  const onUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.style.cursor = "";
+    panelEl.style.transition = "";
+    localStorage.setItem(widthKey, String(width));
+  };
+  resizeHandle.addEventListener("mousedown", (e) => {
+    if (collapsed) return;
+    dragging = true;
+    startX = e.clientX;
+    startWidth = panelEl.getBoundingClientRect().width;
+    panelEl.style.transition = "none";
+    document.body.style.cursor = "ew-resize";
+    e.preventDefault();
+  });
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+  window.__pbbgSidebarDragCleanups = window.__pbbgSidebarDragCleanups || [];
+  window.__pbbgSidebarDragCleanups.push(() => {
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  });
+
+  return { rail, resizeHandle };
 }
 
 function renderDashboard(user) {
@@ -858,7 +907,9 @@ function renderDashboard(user) {
       marketNavBtn,
     ]),
   ]);
-  leftSidebar.insertBefore(sidebarToggle("left", leftSidebar), leftSidebar.firstChild);
+  const leftControls = sidebarToggle("left", leftSidebar);
+  leftSidebar.insertBefore(leftControls.rail, leftSidebar.firstChild);
+  leftSidebar.appendChild(leftControls.resizeHandle);
 
   const rightSidebar = el("div", { class: "sidebar right" }, [
     el("div", { class: "sidebar-panel" }, [
@@ -869,7 +920,9 @@ function renderDashboard(user) {
       createError,
     ]),
   ]);
-  rightSidebar.appendChild(sidebarToggle("right", rightSidebar));
+  const rightControls = sidebarToggle("right", rightSidebar);
+  rightSidebar.insertBefore(rightControls.resizeHandle, rightSidebar.firstChild);
+  rightSidebar.appendChild(rightControls.rail);
 
   const shell = el("div", { class: "app-shell" }, [
     el("div", { class: "app-header" }, [
