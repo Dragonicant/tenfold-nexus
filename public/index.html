@@ -523,8 +523,34 @@ function renderDashboard(user) {
 
   // ---- Chat: one global room, polled every few seconds. Lives in the center column, between
   // the two sidebars, per the layout brief -- not a modal, not full-width. ----
+  //
+  // Formatting is intentionally a small whitelist, not raw HTML: escape the real message first,
+  // THEN substitute markdown-style markers for exactly three safe tags. Every viewer in the room
+  // renders whatever anyone types, so skipping the escape step would be a stored-XSS hole --
+  // someone typing a <script> or <img onerror=...> tag would run it in every other viewer's
+  // browser. Emoji need no special handling; they're just Unicode text and pass through the
+  // escape step untouched.
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function formatChatBody(raw) {
+    return escapeHtml(raw).replace(
+      /\*\*([^\n]+?)\*\*|~~([^\n]+?)~~|\*([^\n]+?)\*|_([^\n]+?)_/g,
+      (match, bold, strike, italicStar, italicUnderscore) => {
+        if (bold !== undefined) return `<strong>${bold}</strong>`;
+        if (strike !== undefined) return `<s>${strike}</s>`;
+        if (italicStar !== undefined) return `<em>${italicStar}</em>`;
+        if (italicUnderscore !== undefined) return `<em>${italicUnderscore}</em>`;
+        return match;
+      }
+    );
+  }
+
   const chatLog = el("div", { class: "chat-log" }, [el("div", { class: "chat-empty" }, "No messages yet — say hello.")]);
-  const chatInput = el("input", { type: "text", placeholder: "Message the room…", maxlength: "500" });
+  const chatInput = el("input", {
+    type: "text", placeholder: "Message the room…", maxlength: "500",
+    title: "Supports **bold**, *italic*, ~~strikethrough~~, and emoji",
+  });
   const chatSendBtn = el("button", { class: "primary" }, "Send");
   let lastMessageId = 0;
   let chatLoaded = false;
@@ -550,7 +576,7 @@ function renderDashboard(user) {
       chatLog.appendChild(el("div", { class: `chat-msg ${m.user_id === state.user.id ? "mine" : ""}` }, [
         el("span", { class: "when", title: ts.full }, ts.short),
         el("span", { class: "who" }, m.username),
-        el("span", { class: "body" }, m.body),
+        el("span", { class: "body", html: formatChatBody(m.body) }),
       ]));
       lastMessageId = Math.max(lastMessageId, m.id);
     }
