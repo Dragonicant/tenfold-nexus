@@ -226,9 +226,13 @@
 
   .app-chat { height: 210px; flex-shrink: 0; border-top: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; }
   .chat-log { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 6px; }
-  .chat-msg { font-size: 0.82rem; line-height: 1.4; }
-  .chat-msg .who { color: var(--amber); font-weight: 600; margin-right: 6px; }
-  .chat-msg .when { color: var(--muted2); font-size: 0.68rem; margin-left: 6px; }
+  .chat-msg { display: flex; align-items: baseline; gap: 8px; font-size: 0.82rem; line-height: 1.4; }
+  .chat-msg .when {
+    color: var(--muted2); font-size: 0.68rem; flex-shrink: 0; width: 62px; text-align: right;
+    font-variant-numeric: tabular-nums; cursor: default;
+  }
+  .chat-msg .who { color: var(--amber); font-weight: 600; flex-shrink: 0; }
+  .chat-msg .body { min-width: 0; overflow-wrap: break-word; }
   .chat-msg.mine .who { color: #6ee7b7; }
   .chat-empty, .empty-note { color: var(--muted); font-size: 0.8rem; font-style: italic; padding: 8px 0; }
   .chat-input-row { flex-shrink: 0; display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border-soft); }
@@ -504,15 +508,28 @@ function renderDashboard(user) {
   let lastMessageId = 0;
   let chatLoaded = false;
 
+  // SQLite's datetime('now') returns UTC as "YYYY-MM-DD HH:MM:SS" -- treat it as such
+  // explicitly (append Z) so it parses reliably and displays in the viewer's own local time,
+  // not literal server time.
+  function chatTimestamp(sqliteUtc) {
+    const d = new Date(sqliteUtc.replace(" ", "T") + "Z");
+    let h = d.getHours();
+    const ampm = h >= 12 ? "PM" : "AM";
+    h = h % 12 || 12;
+    const short = `${String(h).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} ${ampm}`;
+    return { short, full: d.toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" }) };
+  }
+
   function appendChatMessages(messages) {
     if (!messages.length) return;
     if (!chatLoaded) { chatLog.innerHTML = ""; chatLoaded = true; }
     const atBottom = chatLog.scrollTop + chatLog.clientHeight >= chatLog.scrollHeight - 12;
     for (const m of messages) {
+      const ts = chatTimestamp(m.created_at);
       chatLog.appendChild(el("div", { class: `chat-msg ${m.user_id === state.user.id ? "mine" : ""}` }, [
+        el("span", { class: "when", title: ts.full }, ts.short),
         el("span", { class: "who" }, m.username),
-        m.body,
-        el("span", { class: "when" }, m.created_at),
+        el("span", { class: "body" }, m.body),
       ]));
       lastMessageId = Math.max(lastMessageId, m.id);
     }
