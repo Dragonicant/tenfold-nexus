@@ -110,6 +110,27 @@ const STRINGS = {
     rewardTokens: (amount) => `+${amount} tokens`,
     rewardPlainCoin: (coin) => `${coin} coin`,
     historyOpponentLine: (kind, ref) => `${kind} (${ref}) — `,
+    manualToggleLabel: "Manual battle",
+    manualToggleHint: "Pick your own moves turn by turn, instead of auto-resolving.",
+  },
+
+  manualBattle: {
+    sectionLabel: "Manual Battle",
+    youLabel: "You",
+    opponentLabel: "Opponent",
+    unknownFighter: (cls) => `Unknown ${cls}`,
+    hpLabel: "HP",
+    manaLabel: "Mana",
+    specialLabel: "Special",
+    switchToLabel: (aff, cls) => `Switch to ${aff} ${cls}`,
+    switchSectionLabel: "Switch",
+    forfeitButton: "Forfeit",
+    forfeitConfirm: "Forfeit this battle? No reward, and it won't be saved to your history.",
+    chooseReplacementPrompt: "Your fighter fainted -- choose a replacement:",
+    battleLogSectionLabel: "Battle Log",
+    startingLabel: "Starting the battle…",
+    noLegalActions: "No actions available.",
+    starting: (opponentLabel) => `Starting a manual battle against ${opponentLabel}…`,
   },
 
   roster: {

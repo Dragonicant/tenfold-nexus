@@ -62,6 +62,12 @@ function resolveAiActionId(id, fighter) {
   if (id.startsWith("switch_")) return { kind: "switch", targetIndex: parseInt(id.slice("switch_".length), 10) };
   return resolveActionId(id, fighter.cls, fighter.aff);
 }
+// Same id resolution the AI path uses (resolveAiActionId), exposed under a name that doesn't
+// imply "AI" -- a manual/human-submitted action id is resolved exactly the same way, since the
+// engine has never distinguished "AI's action" from "player's action" as different kinds of
+// input (see battle-prototype.jsx's getAction/setActionL/setActionR -- one interface, either
+// side can be a human clicking a button or code choosing on their behalf).
+const resolveSubmittedActionId = resolveAiActionId;
 function chooseAction(activeFighter, activeIdx, team, oppActiveFighter, oppTeam) {
   const moves = computeFighterMoves(activeFighter);
   const special = computeFighterSpecial(activeFighter);
@@ -76,12 +82,26 @@ function chooseForcedSwitch(team) {
   return alive.length ? alive[0] : null;
 }
 
+// Builds the two instantiated teams a battle starts from -- shared by runBattle (full-auto) and
+// game/manualBattle.js (one action at a time, human-driven). Also sets the starting active
+// fighter's `revealed` flag on each side, matching the exact convention battle-prototype.jsx's
+// own React state-init already uses ("starting lead fighter is on the field from turn 1") --
+// this field is a plain data flag on the fighter object, not something resolveTeamTurn itself
+// maintains, so whatever drives the battle (this file, or the JSX) is responsible for flipping
+// it on the initial pair and on every subsequent switch-in.
+function instantiateTeams(teamLSetup, teamRSetup) {
+  const teamL = teamLSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
+  const teamR = teamRSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
+  if (teamL[0]) teamL[0].revealed = true;
+  if (teamR[0]) teamR[0].revealed = true;
+  return { teamL, teamR };
+}
+
 // setup: [{cls, aff, boots, slot3, slot4, special}, ...] -- the plain shape already used
 // throughout meta_sim.js/ai_presets.js/capture_battle.js, so anything that already produces
 // legal rosters in this codebase can feed straight into this without translation.
 function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
-  let teamL = teamLSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
-  let teamR = teamRSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
+  let { teamL, teamR } = instantiateTeams(teamLSetup, teamRSetup);
   let activeL = 0, activeR = 0;
   const initial = { left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) };
   const fullLog = [];
@@ -124,4 +144,8 @@ function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
   return { winner: "draw", turns: maxTurns, log: fullLog, initial, turnRecords };
 }
 
-module.exports = { runBattle };
+module.exports = {
+  runBattle, instantiateTeams, snapshotSide,
+  computeFighterMoves, computeFighterSpecial, computeSwitchTargets,
+  chooseAction, chooseForcedSwitch, resolveSubmittedActionId,
+};

@@ -5,6 +5,7 @@ const { runBattle } = require("./game/battleEngine.js");
 const { generateCampaignTeam, generateLadderTeam } = require("./game/rosterGenerator.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
 const { abilityOptions } = require("./game/harness.js");
+const manualBattle = require("./game/manualBattle.js");
 
 const app = express();
 app.use(express.json());
@@ -244,6 +245,85 @@ app.post("/ladder/:cls/attempt", requireAuth, (req, res) => {
 
   const updated = get("SELECT magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
   res.json({ battleId, winner: result.winner, turns: result.turns, log: result.log, record, tokensAwarded, tokens: updated });
+});
+
+// ---- Manual battle: the same campaign/ladder attempts above, but resolved one player-chosen
+// action at a time instead of the server picking every move for both sides. The turn-resolution
+// engine itself (resolveTeamTurn, canAfford, etc.) is unchanged -- battle-prototype.jsx already
+// proved this exact interactive flow works, both sides human-clickable, it just never had a real
+// backend session or a real player's roster behind it. Session state lives in memory
+// (game/manualBattle.js), keyed by user id; only the FINISHED result gets persisted here, via the
+// same saveBattle/reward logic the auto-resolve endpoints above already use, so a manual win
+// looks identical in battle history/replay/leaderboard to an auto-resolved one. ----
+function buildOpponentTeam(mode, ladderClass, tier) {
+  return mode === "ladder" ? generateLadderTeam(ladderClass, tier) : generateCampaignTeam(tier);
+}
+
+app.post("/battle/manual/start", requireAuth, (req, res) => {
+  const { mode, cls } = req.body || {};
+  if (mode !== "campaign" && mode !== "ladder") return res.status(400).json({ error: "mode must be 'campaign' or 'ladder'" });
+  if (mode === "ladder" && !LADDER_TOKEN_COLUMN[cls]) return res.status(400).json({ error: "Ladder class must be Magic, Melee, or Ranged" });
+
+  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+  const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
+  if (roster.length < user.tier) return res.status(400).json({ error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` });
+  if (mode === "campaign" && user.level === 10) {
+    return res.status(501).json({ error: `Tier ${user.tier} boss is hand-authored content, not implemented yet. Campaign progression stops here for now.` });
+  }
+
+  const teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special }));
+  const teamR = buildOpponentTeam(mode, cls, user.tier);
+  const meta = {
+    mode, ladderClass: cls || null,
+    leftName: user.username,
+    rightName: mode === "ladder" ? `${cls} Ladder T${user.tier}` : `Campaign T${user.tier} L${user.level}`,
+    opponentKind: mode === "ladder" ? `ladder_${cls.toLowerCase()}` : "campaign",
+    opponentRef: mode === "ladder" ? `tier${user.tier}` : `tier${user.tier}_level${user.level}`,
+  };
+  const state = manualBattle.startSession(req.userId, teamL, teamR, meta);
+  res.status(201).json({ state });
+});
+
+app.get("/battle/manual/state", requireAuth, (req, res) => {
+  const state = manualBattle.getSession(req.userId);
+  if (!state) return res.status(404).json({ error: "No manual battle in progress" });
+  res.json({ state });
+});
+
+app.post("/battle/manual/action", requireAuth, (req, res) => {
+  const { actionId } = req.body || {};
+  try {
+    const outcome = manualBattle.submitAction(req.userId, actionId);
+    if (!outcome.finished) return res.json({ finished: false, state: outcome.state });
+
+    const { session, winner } = outcome;
+    const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+    const result = { winner, initial: session.initial, turnRecords: session.turnRecords };
+    const { battleId, record } = saveBattle(req.userId, session.meta.opponentKind, session.meta.opponentRef, session.meta.leftName, session.meta.rightName, result);
+
+    let coinAwarded = 0, tokensAwarded = 0, newLevel = user.level;
+    if (session.meta.mode === "campaign") {
+      if (winner === "L") {
+        coinAwarded = user.tier * 10;
+        newLevel = user.level < 9 ? user.level + 1 : 10;
+        run("UPDATE users SET coin = coin + ?, level = ? WHERE id = ?", [coinAwarded, newLevel, req.userId]);
+      }
+    } else if (winner === "L") {
+      tokensAwarded = user.tier;
+      run(`UPDATE users SET ${LADDER_TOKEN_COLUMN[session.meta.ladderClass]} = ${LADDER_TOKEN_COLUMN[session.meta.ladderClass]} + ? WHERE id = ?`, [tokensAwarded, req.userId]);
+    }
+
+    const updated = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens, tier, level FROM users WHERE id = ?", [req.userId]);
+    res.json({ finished: true, battleId, winner, record, coinAwarded, tokensAwarded, user: updated });
+  } catch (e) {
+    if (e instanceof manualBattle.ManualBattleError) return res.status(e.status).json({ error: e.message });
+    throw e;
+  }
+});
+
+app.post("/battle/manual/forfeit", requireAuth, (req, res) => {
+  manualBattle.forfeitSession(req.userId);
+  res.json({ ok: true });
 });
 
 // ---- Battle history: full history is already stored per battle (see schema.sql), this just

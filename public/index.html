@@ -347,6 +347,38 @@
   .market-my-orders .history-row .side-tag { font-weight: 600; text-transform: uppercase; font-size: 0.68rem; margin-right: 6px; }
   .market-my-orders .history-row .side-tag.buy { color: #6ee7b7; }
   .market-my-orders .history-row .side-tag.sell { color: #fca5a5; }
+
+  /* ---------------- Manual battle: pick one action per turn instead of auto-resolving ---------------- */
+  .manual-toggle-row { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 14px; }
+  .manual-toggle-row input[type="checkbox"] { margin-top: 2px; flex-shrink: 0; width: 15px; height: 15px; accent-color: var(--amber); cursor: pointer; }
+  .manual-toggle-row label { margin: 0; font-size: 0.8rem; color: var(--text); cursor: pointer; }
+  .manual-toggle-hint { font-size: 0.7rem; color: var(--muted2); margin: 2px 0 0 23px; }
+
+  .manual-fighters { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+  .manual-fighter-card { flex: 1; min-width: 220px; border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #000; }
+  .manual-fighter-card.mine { border-top: 3px solid var(--amber); }
+  .manual-fighter-card.theirs { border-top: 3px solid var(--muted2); }
+  .manual-fighter-side-label { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+  .manual-fighter-name { font-size: 0.95rem; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 7px; }
+  .manual-bar-row { margin-bottom: 8px; }
+  .manual-bar-row:last-of-type { margin-bottom: 0; }
+  .manual-bar-label { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--muted); margin-bottom: 3px; font-variant-numeric: tabular-nums; }
+  .manual-bar-track { height: 9px; border-radius: 5px; background: var(--panel2); overflow: hidden; }
+  .manual-bar-fill { height: 100%; border-radius: 5px; transition: width 0.25s ease; }
+  .manual-status-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .manual-status-tag { font-size: 0.66rem; padding: 2px 7px; border-radius: 4px; background: var(--panel2); color: var(--amber); border: 1px solid var(--border); }
+  .manual-bench-strip { display: flex; gap: 5px; margin-top: 10px; }
+  .manual-bench-dot {
+    width: 16px; height: 16px; border-radius: 999px; border: 1px solid var(--border); flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 0.55rem; color: var(--muted2);
+  }
+  .manual-bench-dot.active { box-shadow: 0 0 0 2px var(--amber-dim); }
+  .manual-bench-dot.dead { opacity: 0.3; }
+
+  .manual-log { border: 1px solid var(--border-soft); border-radius: 8px; background: #000; padding: 10px 12px; font-size: 0.8rem; line-height: 1.6; max-height: 140px; overflow-y: auto; margin-bottom: 14px; color: var(--text); }
+  .manual-log-line { margin: 0; }
+  .manual-forced-switch-note { color: var(--amber); font-size: 0.85rem; margin-bottom: 10px; }
+  .manual-actions-footer { display: flex; justify-content: flex-end; margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -694,6 +726,14 @@ function renderDashboard(user) {
   const campaignBtn = el("button", { class: "secondary" }, STRINGS.battle.fightCampaign);
   const ladderBtns = Object.fromEntries(LADDER_CLASSES.map((cls) => [cls, el("button", { class: "secondary" }, STRINGS.battle.farmLadder(cls))]));
 
+  // ---- Manual battle toggle: same Fight/Farm buttons, but routes to a turn-by-turn session
+  // (game/manualBattle.js) instead of auto-resolving the whole thing in one request. The engine
+  // underneath is identical either way -- battle-prototype.jsx already proved this exact
+  // interactive flow works, this just connects it to a real server session and roster. ----
+  const manualModeCheckbox = el("input", { type: "checkbox", id: "manual-mode" });
+  const manualToggleRow = el("div", { class: "manual-toggle-row" }, [manualModeCheckbox, el("label", { for: "manual-mode" }, STRINGS.battle.manualToggleLabel)]);
+  const manualToggleHint = el("p", { class: "manual-toggle-hint" }, STRINGS.battle.manualToggleHint);
+
   async function runAttempt(path, btn) {
     setCenterView("activity");
     battleError.classList.remove("show");
@@ -713,8 +753,14 @@ function renderDashboard(user) {
       allBtns.forEach((b) => (b.disabled = false));
     }
   }
-  campaignBtn.addEventListener("click", () => runAttempt("/campaign/attempt", campaignBtn));
-  for (const cls of LADDER_CLASSES) ladderBtns[cls].addEventListener("click", () => runAttempt(`/ladder/${cls}/attempt`, ladderBtns[cls]));
+  campaignBtn.addEventListener("click", () => {
+    if (manualModeCheckbox.checked) startManualBattle("campaign");
+    else runAttempt("/campaign/attempt", campaignBtn);
+  });
+  for (const cls of LADDER_CLASSES) ladderBtns[cls].addEventListener("click", () => {
+    if (manualModeCheckbox.checked) startManualBattle("ladder", cls);
+    else runAttempt(`/ladder/${cls}/attempt`, ladderBtns[cls]);
+  });
 
   const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, STRINGS.battle.loadingHistory)]);
 
@@ -1137,6 +1183,171 @@ function renderDashboard(user) {
   ]);
   settingsPanel.style.display = "none";
 
+  // ---- Manual battle: same server-authoritative engine as the auto-resolve buttons, one action
+  // at a time via /battle/manual/*. Session state lives server-side (game/manualBattle.js); this
+  // panel just renders whatever state the server hands back and submits the player's next
+  // choice, the same way the rest of this app never trusts the client with a battle result. ----
+  function hpBarColor(frac) {
+    if (frac > 0.5) return "#3ED17A";
+    if (frac > 0.2) return "#facc15";
+    return "#ef4444";
+  }
+  function manualBar(label, value, max, color) {
+    const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+    return el("div", { class: "manual-bar-row" }, [
+      el("div", { class: "manual-bar-label" }, [el("span", {}, label), el("span", {}, `${value}/${max}`)]),
+      el("div", { class: "manual-bar-track" }, [el("div", { class: "manual-bar-fill", style: `width:${pct}%; background:${color};` })]),
+    ]);
+  }
+  function manualFighterCard(sideLabel, snapshot, isMine) {
+    const f = snapshot.active;
+    const affColor = AFFINITY_COLOR[f.aff] || "#8B8F98";
+    const hpFrac = f.maxHp > 0 ? f.hp / f.maxHp : 0;
+    const bench = snapshot.bench.map((b) => {
+      const known = isMine || !b.hidden;
+      const dotColor = known ? (AFFINITY_COLOR[b.aff] || "#8B8F98") : "transparent";
+      const dot = el("div", {
+        class: `manual-bench-dot ${b.isActive ? "active" : ""} ${!b.alive ? "dead" : ""}`,
+        style: known ? `background:${dotColor}; border-color:${dotColor};` : "",
+        title: known ? STRINGS.roster.nameDisplay(b.aff, b.cls) : STRINGS.manualBattle.unknownFighter(b.cls),
+      }, known ? "" : "?");
+      return dot;
+    });
+    return el("div", { class: `manual-fighter-card ${isMine ? "mine" : "theirs"}` }, [
+      el("div", { class: "manual-fighter-side-label" }, sideLabel),
+      el("div", { class: "manual-fighter-name" }, [
+        el("span", { class: "aff-dot", style: `background:${affColor}` }),
+        STRINGS.roster.nameDisplay(f.aff, f.cls),
+      ]),
+      manualBar(STRINGS.manualBattle.hpLabel, f.hp, f.maxHp, hpBarColor(hpFrac)),
+      manualBar(STRINGS.manualBattle.manaLabel, f.mana, f.maxMana, "#5a9bc9"),
+      f.statuses.length ? el("div", { class: "manual-status-tags" }, f.statuses.map((s) => el("span", { class: "manual-status-tag" }, s))) : null,
+      bench.length > 1 ? el("div", { class: "manual-bench-strip" }, bench) : null,
+    ]);
+  }
+
+  const manualBattleBox = el("div", {});
+  const manualPanel = el("div", { class: "panel" }, [sectionLabel("swords", STRINGS.manualBattle.sectionLabel), manualBattleBox]);
+  manualPanel.style.display = "none";
+
+  async function startManualBattle(mode, cls) {
+    setCenterView("manual");
+    manualBattleBox.innerHTML = "";
+    const opponentLabel = mode === "ladder" ? STRINGS.battle.farmLadder(cls) : STRINGS.battle.fightCampaign;
+    manualBattleBox.appendChild(el("p", { class: "empty-note" }, STRINGS.manualBattle.starting(opponentLabel)));
+    try {
+      const data = await api("/battle/manual/start", { method: "POST", body: JSON.stringify({ mode, cls }) });
+      renderManualBattleState(data.state);
+    } catch (e) {
+      setCenterView("activity");
+      battleError.textContent = e.message;
+      battleError.classList.add("show");
+    }
+  }
+
+  async function resumeManualBattleIfAny() {
+    try {
+      const data = await api("/battle/manual/state");
+      setCenterView("manual");
+      renderManualBattleState(data.state);
+    } catch (e) { /* no manual battle in progress -- nothing to resume */ }
+  }
+
+  async function submitManualAction(actionId, allBtns) {
+    if (allBtns) allBtns.forEach((b) => (b.disabled = true));
+    try {
+      const data = await api("/battle/manual/action", { method: "POST", body: JSON.stringify({ actionId }) });
+      if (data.finished) {
+        setCenterView("activity");
+        battleError.classList.remove("show");
+        battleResult.innerHTML = "";
+        const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : "";
+        battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
+        battleResult.appendChild(replayLink(data.battleId));
+        await refreshAll();
+      } else {
+        renderManualBattleState(data.state);
+      }
+    } catch (e) {
+      const errBox = el("div", { class: "error-box show" }, e.message);
+      manualBattleBox.insertBefore(errBox, manualBattleBox.firstChild);
+      if (allBtns) allBtns.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  const manualForfeitBtn = el("button", { class: "secondary btn-danger" }, STRINGS.manualBattle.forfeitButton);
+  manualForfeitBtn.addEventListener("click", async () => {
+    if (!confirm(STRINGS.manualBattle.forfeitConfirm)) return;
+    manualForfeitBtn.disabled = true;
+    try {
+      await api("/battle/manual/forfeit", { method: "POST" });
+      setCenterView("activity");
+    } finally {
+      manualForfeitBtn.disabled = false;
+    }
+  });
+
+  function renderManualBattleState(state) {
+    manualBattleBox.innerHTML = "";
+    manualBattleBox.appendChild(el("div", { class: "manual-fighters" }, [
+      manualFighterCard(STRINGS.manualBattle.youLabel, state.left, true),
+      manualFighterCard(STRINGS.manualBattle.opponentLabel, state.right, false),
+    ]));
+
+    if (state.lastTurn && state.lastTurn.log.length) {
+      manualBattleBox.appendChild(el("div", { class: "manual-log" }, state.lastTurn.log.map((line) => el("p", { class: "manual-log-line" }, line))));
+    }
+
+    const legal = state.legalActions;
+    const allBtns = [];
+    if (state.awaitingForcedSwitch) {
+      manualBattleBox.appendChild(el("p", { class: "manual-forced-switch-note" }, STRINGS.manualBattle.chooseReplacementPrompt));
+      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [
+        el("div", { class: "slot-options" }, legal.switches.map((s) => {
+          const btn = el("button", { class: "slot-btn" }, STRINGS.manualBattle.switchToLabel(s.aff, s.cls));
+          btn.addEventListener("click", () => submitManualAction(s.id, allBtns));
+          allBtns.push(btn);
+          return btn;
+        })),
+      ]));
+      return;
+    }
+
+    if (legal.moves.length) {
+      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [
+        el("div", { class: "slot-options" }, legal.moves.map((m) => {
+          const btn = el("button", { class: "slot-btn", title: m.note || "" }, `${m.name} (${m.manaCost} mana)`);
+          btn.disabled = !m.affordable;
+          btn.addEventListener("click", () => submitManualAction(m.id, allBtns));
+          allBtns.push(btn);
+          return btn;
+        })),
+      ]));
+    }
+    if (legal.special) {
+      const btn = el("button", { class: "slot-btn", title: legal.special.note || "" }, `${STRINGS.manualBattle.specialLabel}: ${legal.special.name} (${legal.special.manaCost} mana)`);
+      btn.disabled = !legal.special.affordable;
+      btn.addEventListener("click", () => submitManualAction(legal.special.id, allBtns));
+      allBtns.push(btn);
+      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [el("div", { class: "slot-options" }, [btn])]));
+    }
+    if (legal.switches.length) {
+      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [
+        el("div", { class: "slot-label" }, STRINGS.manualBattle.switchSectionLabel),
+        el("div", { class: "slot-options" }, legal.switches.map((s) => {
+          const btn = el("button", { class: "slot-btn" }, STRINGS.manualBattle.switchToLabel(s.aff, s.cls));
+          btn.addEventListener("click", () => submitManualAction(s.id, allBtns));
+          allBtns.push(btn);
+          return btn;
+        })),
+      ]));
+    }
+    if (!legal.moves.length && !legal.special && !legal.switches.length) {
+      manualBattleBox.appendChild(el("p", { class: "empty-note" }, STRINGS.manualBattle.noLegalActions));
+    }
+    manualBattleBox.appendChild(el("div", { class: "manual-actions-footer" }, [manualForfeitBtn]));
+  }
+
   // ---- Center view switching: Activity is home; Market/Leaderboard/Guide/Settings each swap
   // in over it rather than living as separate pages, so the layout (header/sidebars/chat) never
   // has to rebuild. ----
@@ -1145,7 +1356,7 @@ function renderDashboard(user) {
   const guideNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("guide", 15) }), STRINGS.battle.navGuide]);
   const settingsNavBtn = el("button", { class: "nav-btn settings-nav-btn" }, [el("span", { html: icon("settings", 15) }), STRINGS.battle.navSettings]);
 
-  const CENTER_VIEWS = { activity: activityView, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, settings: settingsPanel };
+  const CENTER_VIEWS = { activity: activityView, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, settings: settingsPanel, manual: manualPanel };
   const NAV_BUTTONS = { market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, settings: settingsNavBtn };
   let currentCenterView = "activity";
   function setCenterView(view) {
@@ -1168,6 +1379,8 @@ function renderDashboard(user) {
         sectionLabel("swords", STRINGS.battle.sectionLabel),
         subtitle,
         el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
+        manualToggleRow,
+        manualToggleHint,
         battleError,
         sectionLabel("coins", STRINGS.battle.browseSectionLabel),
         marketNavBtn,
@@ -1221,6 +1434,7 @@ function renderDashboard(user) {
           leaderboardPanel,
           guidePanel,
           settingsPanel,
+          manualPanel,
         ]),
         chatPanel,
       ]),
@@ -1406,6 +1620,9 @@ function renderDashboard(user) {
     historyBox.innerHTML = "";
     historyBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.dashboard.couldntLoadHistory));
   });
+  // A page reload mid-manual-battle shouldn't strand the player -- the session lives server-side,
+  // so just ask if one's still open and drop them back into it instead of losing progress.
+  resumeManualBattleIfAny();
 }
 
 // ---------------- Boot: restore a session if a valid token is already stored ----------------
