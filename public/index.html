@@ -290,6 +290,21 @@
   .guide-section h4 { margin: 0 0 6px; font-size: 0.92rem; font-weight: 600; color: var(--amber); }
   .guide-section p { margin: 0; font-size: 0.85rem; line-height: 1.6; color: var(--text); }
 
+  .guide-toc-hint { color: var(--muted); font-size: 0.82rem; margin: 0 0 12px; }
+  .guide-topic-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 11px 14px;
+    font-size: 0.88rem; font-weight: 500; border-bottom: 1px solid var(--border-soft);
+    cursor: pointer; transition: background-color 0.15s;
+  }
+  .guide-topic-row:last-child { border-bottom: none; }
+  .guide-topic-row:hover { background: rgba(255,255,255,0.02); color: var(--amber); }
+  .guide-topic-row .chevron { color: var(--muted2); font-size: 0.7rem; }
+  .guide-back-link {
+    display: inline-flex; align-items: center; gap: 4px; color: var(--amber); text-decoration: none;
+    font-size: 0.8rem; font-weight: 500; cursor: pointer; margin-bottom: 16px;
+  }
+  .guide-back-link:hover { text-decoration: underline; }
+
   .leaderboard-mine { background: var(--amber-dim); border-left: 3px solid var(--amber); }
 
   .market-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
@@ -976,11 +991,46 @@ function renderDashboard(user) {
   const leaderboardPanel = el("div", { class: "panel" }, [sectionLabel("leaderboard", STRINGS.leaderboard.sectionLabel), leaderboardBox]);
   leaderboardPanel.style.display = "none";
 
-  // ---- Game guide: static content, written for a first-timer, not a dry mechanics dump.
-  // Content lives in strings.js (STRINGS.guide.sections). ----
+  // ---- Game guide: a table of contents drilling down into one topic at a time, rather than
+  // one long scrolling wall of every section -- each topic gets its own detail view, since the
+  // guide grew to 11 topics once BATTLE_SYSTEM_REFERENCE.md's numbers were folded in. Content
+  // lives in strings.js (STRINGS.guide.sections). ----
+  const guideTocHint = el("p", { class: "guide-toc-hint" }, STRINGS.guide.tocHint);
+  const guideTocBox = el("div", { class: "roster-list" });
+  const guideDetailBox = el("div", {});
+  guideDetailBox.style.display = "none";
+  const guideBackLink = el("a", { class: "guide-back-link" }, [el("span", { html: icon("guide", 12) }), STRINGS.guide.backToTopics]);
+
+  function showGuideTopic(index) {
+    const s = STRINGS.guide.sections[index];
+    guideDetailBox.innerHTML = "";
+    guideDetailBox.appendChild(guideBackLink);
+    guideDetailBox.appendChild(el("div", { class: "guide-section" }, [el("h4", {}, s.title), el("p", {}, s.body)]));
+    guideTocHint.style.display = "none";
+    guideTocBox.style.display = "none";
+    guideDetailBox.style.display = "block";
+  }
+  function showGuideToc() {
+    guideDetailBox.style.display = "none";
+    guideTocHint.style.display = "";
+    guideTocBox.style.display = "";
+  }
+  guideBackLink.addEventListener("click", showGuideToc);
+
+  STRINGS.guide.sections.forEach((s, i) => {
+    const row = el("div", { class: "guide-topic-row" }, [
+      el("span", {}, s.title),
+      el("span", { class: "chevron", html: "&#9656;" }),
+    ]);
+    row.addEventListener("click", () => showGuideTopic(i));
+    guideTocBox.appendChild(row);
+  });
+
   const guidePanel = el("div", { class: "panel" }, [
     sectionLabel("guide", STRINGS.guide.sectionLabel),
-    ...STRINGS.guide.sections.map((s) => el("div", { class: "guide-section" }, [el("h4", {}, s.title), el("p", {}, s.body)])),
+    guideTocHint,
+    guideTocBox,
+    guideDetailBox,
   ]);
   guidePanel.style.display = "none";
 

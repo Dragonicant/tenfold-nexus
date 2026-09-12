@@ -166,6 +166,8 @@ const STRINGS = {
 
   guide: {
     sectionLabel: "Game Guide",
+    tocHint: "Pick a topic to read about it.",
+    backToTopics: "← All topics",
     // Every number in these sections is sourced from the live game engine (harness.js), not
     // approximated -- see BATTLE_SYSTEM_REFERENCE.md for the full precise breakdown these are
     // drawn from. If a number here ever needs updating, check that reference first rather than
