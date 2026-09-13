@@ -155,6 +155,41 @@ const STRINGS = {
     slotOptionLabel: (name, manaCost) => `${name} (${manaCost ?? 0} mana)`,
   },
 
+  // The full-screen type-chart picker used for every character creation -- both the mandatory
+  // first-fighter gate right after signup and any later "Create Character" from the dashboard.
+  // Layout/color constants for the diagram itself live in typechart.js, not here -- this is only
+  // the copy.
+  typeChart: {
+    headingFirstPick: "Choose your first fighter",
+    headingCreate: "Choose your fighter",
+    subtitle: "Three classes form a type triangle. Each is built from three affinities with specific targets. Wark stands apart, with no weaknesses or strengths.",
+    hoverHint: "Hover any type to see what it's strong against. Click one to select it.",
+    hoverPrompt: "Hover a class or affinity above to see its combat role.",
+    warkName: "Wark",
+    warkBlurb: "Wark has no weaknesses and no resistances, disconnected from the affinity web.",
+    warkDescriptor: "Defensive powerhouse. Struggles to deal direct damage, but brings the pain in other ways. Possesses no affinity-based weaknesses.",
+    strongAgainst: (a, b) => `Strong against ${a} and ${b}, dealing double damage and taking half damage.`,
+    weakAgainst: (a, b) => `Weak against ${a} and ${b}, taking double damage and dealing half damage.`,
+    classBonus: (cls, beatsClass, weakClass) => `As a ${cls} fighter, this pick deals 25% more to any ${beatsClass} fighter and takes 25% more damage from any ${weakClass} fighter.`,
+    defenseStat: (defense, maxMana) => `${defense} Defense · ${maxMana} Max Mana`,
+    clearSelection: "Clear selection",
+    lockIn: "Lock in this fighter",
+    lockingIn: "Locking in…",
+    cancel: "Cancel",
+    warkInsufficientTokens: "Fielding Wark costs 1 Magic + 1 Melee + 1 Ranged token — you don't have enough yet.",
+    affinityDescriptors: {
+      Water: "Mana efficiency. The only affinity that is net-positive on mana usage. Plays into the slowing powers of ice.",
+      Fire: "Magic's heavy hitter. Hits hard, with the option to hit even harder but as a damage-over-time effect.",
+      Nature: "Channels the healing powers of nature. Has a lifesteal effect on its basic move. Has the option to sustain for long lengths of time at the cost of passiveness.",
+      Slash: "A reactive duelist. Deals more damage if acting second. Has options to fight back against supereffective damage.",
+      Stab: "A swift fighter who is favored to act first. Can punish fighters who are significantly slower.",
+      Smash: "The strongest hitter, but with a speed disadvantage. Has the option to bring others down to its slow level.",
+      Bow: "Blazing fast fighter. Has the option to slow down for more damage.",
+      HeavyCrossbow: "Slow heavy hitter. Can forego doing damage for a turn to deal monstrous damage the next.",
+      LightCrossbow: "Controlling fighter. Debilitates slower opponents, a defensive piece against slow actors.",
+    },
+  },
+
   market: {
     sectionLabel: "Token Market",
     loadingMarket: "Loading market…",

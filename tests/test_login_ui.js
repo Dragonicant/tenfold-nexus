@@ -101,13 +101,29 @@ async function testRealSignupAndDashboard() {
   document.getElementById("agree-policy").click();
   document.querySelector("button.primary").click();
 
-  const reachedDashboard = await waitFor(() => document.querySelector("h1")?.textContent.includes("Welcome, " + uniqueName));
-  check("Real signup against the live server reaches the dashboard", reachedDashboard, document.body.textContent.slice(0, 200));
-  check("Dashboard shows starting coin (100)", document.body.textContent.includes("100"));
+  // A brand new account has no characters, so signup now lands on the type-chart picker
+  // (public/typechart.js) instead of the dashboard -- the account is "confronted with" it before
+  // it can see anything else.
+  const reachedPicker = await waitFor(() => document.querySelector(".typechart-heading")?.textContent.includes("Choose your first fighter"));
+  check("Real signup against the live server reaches the type-chart picker (not the dashboard yet)", reachedPicker, document.body.textContent.slice(0, 200));
   check("Token was actually stored for session persistence", !!dom.window.localStorage.getItem("pbbg_token"));
+  check("The picker has no Cancel button on this mandatory first pick", !document.querySelector(".typechart-actions button")?.textContent.includes("Cancel"));
 
-  const rosterLoaded = await waitFor(() => document.querySelector(".roster-row")?.textContent.includes("No characters yet"));
-  check("Empty roster shows the real empty-state message (fetched from /me, not hardcoded)", rosterLoaded);
+  // Click the Water node, then lock it in -- a real click + a real POST /characters against the
+  // live server, same as everything else in this file drives the real thing rather than calling
+  // internal functions directly.
+  document.querySelector('[data-aff="Water"]').dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await wait(30);
+  const lockBtn = [...document.querySelectorAll(".typechart-actions button")].find((b) => b.textContent.includes("Lock in"));
+  check("Selecting an affinity reveals a Lock in button", !!lockBtn);
+  lockBtn.click();
+
+  const reachedDashboard = await waitFor(() => document.querySelector("h1")?.textContent.includes("Welcome, " + uniqueName));
+  check("Locking in the first fighter proceeds to the dashboard", reachedDashboard, document.body.textContent.slice(0, 200));
+  check("Dashboard shows starting coin (100)", document.body.textContent.includes("100"));
+
+  const rosterLoaded = await waitFor(() => document.querySelector(".char-row")?.textContent.includes("Water Magic"));
+  check("The fighter picked on the type chart actually landed in the roster (fetched from /me, not hardcoded)", rosterLoaded, document.querySelector(".char-row")?.textContent);
 
   await wait(200); dom.window.close();
   return { uniqueName };
