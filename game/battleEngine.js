@@ -40,11 +40,16 @@ function snapshotSide(team, activeIdx) {
 
 function computeFighterMoves(f) {
   const opts = abilityOptions({ cls: f.cls, aff: f.aff });
+  // basicsOnly (Tier 1 campaign track, see EARLY_GAME_TRACK_DESIGN.md): no Signature, Slot 3/4 --
+  // own basic only. Not just "no slot3/slot4 configured" -- Signature is otherwise always free
+  // and unconditional, so it has to be excluded explicitly here, not by omission upstream.
+  if (f.basicsOnly) return [opts.slot1];
   const s3 = opts.slot3choices.find((a) => a.id === f.slot3Id);
   const s4 = opts.slot4choices.find((a) => a.id === f.slot4Id);
   return [opts.slot1, opts.slot2, s3, s4].filter(Boolean);
 }
 function computeFighterSpecial(f) {
+  if (f.basicsOnly) return null;
   const opts = abilityOptions({ cls: f.cls, aff: f.aff });
   return !f.specialUsed ? opts.specialChoices.find((a) => a.id === f.specialId) : null;
 }
@@ -55,7 +60,13 @@ function computeSwitchTargets(team, activeIdx) {
 }
 function perfectKnowledgeOf(trueBoots) {
   const belief = { Fast: 0, Power: 0, Tank: 0 };
-  belief[trueBoots] = 1;
+  // trueBoots is falsy for a Tier 1 (no-boots-yet) fighter -- leave the belief all-zero rather
+  // than writing a bogus "null"-keyed entry into it (JS coerces belief[null] to the string key
+  // "null", which downstream boots-guessing code then can't look up in BOOTS, crashing). This is
+  // only a heuristic AI scoring input, not the fighter's real (correctly boots-less) stats used
+  // for actual damage/speed resolution, so an all-zero belief here just means the AI's opponent
+  // turn-order guess arbitrarily defaults to Fast rather than knowing there are no boots at all.
+  if (trueBoots) belief[trueBoots] = 1;
   return { bootsBelief: belief, knownSlot3: true, knownSlot4: true, knownSpecial: true };
 }
 function resolveAiActionId(id, fighter) {
@@ -90,8 +101,8 @@ function chooseForcedSwitch(team) {
 // maintains, so whatever drives the battle (this file, or the JSX) is responsible for flipping
 // it on the initial pair and on every subsequent switch-in.
 function instantiateTeams(teamLSetup, teamRSetup) {
-  const teamL = teamLSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
-  const teamR = teamRSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special));
+  const teamL = teamLSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special, s.basicsOnly, s.level));
+  const teamR = teamRSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special, s.basicsOnly, s.level));
   if (teamL[0]) teamL[0].revealed = true;
   if (teamR[0]) teamR[0].revealed = true;
   return { teamL, teamR };

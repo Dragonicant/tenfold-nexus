@@ -4,7 +4,8 @@ const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth
 const { runBattle } = require("./game/battleEngine.js");
 const { generateCampaignTeam, generateLadderTeam } = require("./game/rosterGenerator.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
-const { abilityOptions } = require("./game/harness.js");
+const { abilityOptions, classOfAffinity } = require("./game/harness.js");
+const { TRACK: EARLY_TRACK, entryFor: earlyTrackEntryFor, bossOpponentFor: earlyTrackBossOpponentFor } = require("./game/earlyGameTrack.js");
 const manualBattle = require("./game/manualBattle.js");
 
 const app = express();
@@ -25,6 +26,34 @@ function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, resu
     [userId, opponentKind, opponentRef, result.winner, JSON.stringify(record)]
   );
   return { battleId: Number(saved.lastInsertRowid), record };
+}
+
+// Summarizes a stored battle record into what each side's team actually WAS, for the battle
+// history list -- L (the requesting user) always knows their own team; R (the opponent) only
+// reveals a bench slot's affinity if that fighter was actually sent out at some point (matches
+// the same sticky "revealed" rule the live battle UI already uses -- once shown, always shown,
+// even after switching out). A slot that never went active comes back as `null`, not a real
+// affinity -- the frontend decides how to render "unknown" (e.g. "???"), this just refuses to
+// leak information the player never actually saw during the fight.
+function summarizeTeams(record) {
+  // `initial` only exists on records captured after it was added (see flattenToSteps's own
+  // comment in battle-replay-viewer.html) -- an older stored battle falls back to its first real
+  // turn snapshot, which still has the same starting roster/bench shape.
+  const firstSnapshot = record.initial || record.turns[0];
+  if (!firstSnapshot) return { leftTeam: [], rightTeam: [] };
+  const revealedRight = new Array(firstSnapshot.right.bench.length).fill(false);
+  const snapshots = record.initial ? [record.initial] : [];
+  for (const turn of record.turns) {
+    if (turn.half) snapshots.push(turn.half);
+    snapshots.push(turn);
+  }
+  for (const snap of snapshots) {
+    snap.right.bench.forEach((b, i) => { if (b.isActive) revealedRight[i] = true; });
+  }
+  return {
+    leftTeam: firstSnapshot.left.bench.map((b) => b.aff),
+    rightTeam: firstSnapshot.right.bench.map((b, i) => (revealedRight[i] ? b.aff : null)),
+  };
 }
 
 // ---- Static game data ----
@@ -72,7 +101,7 @@ app.post("/login", async (req, res) => {
 });
 
 app.get("/me", requireAuth, (req, res) => {
-  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level FROM users WHERE id = ?", [req.userId]);
+  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten FROM users WHERE id = ?", [req.userId]);
   if (!user) return res.status(404).json({ error: "User not found" });
   const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId]);
   res.json({ user, roster });
@@ -84,10 +113,14 @@ app.post("/characters", requireAuth, (req, res) => {
   if (!VALID_CLASSES[cls] || !VALID_CLASSES[cls].includes(aff)) return res.status(400).json({ error: `Invalid class/affinity combination: ${cls}/${aff}` });
   if (!VALID_BOOTS.includes(boots || "Power")) return res.status(400).json({ error: "Invalid boots" });
 
+  const hasAnyCharacter = get("SELECT id FROM characters WHERE user_id = ? LIMIT 1", [req.userId]);
+
   // Wark toll: 1 of each class's ladder token per Wark fielded, spent (not just checked) on
   // creation -- this is the whole point of the token design, so it has to actually happen here,
-  // not just be validated.
-  if (cls === "Wark") {
+  // not just be validated. Waived for a brand-new account's very first character: a new player
+  // has 0 tokens of anything, so without this Wark could never be picked as a starter at all. See
+  // EARLY_GAME_TRACK_DESIGN_v2.md's Wark starter track.
+  if (cls === "Wark" && hasAnyCharacter) {
     const user = get("SELECT magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
     if (user.magic_tokens < 1 || user.melee_tokens < 1 || user.ranged_tokens < 1) {
       return res.status(402).json({ error: "Fielding Wark costs 1 Magic + 1 Melee + 1 Ranged token", tokens: user });
@@ -95,9 +128,14 @@ app.post("/characters", requireAuth, (req, res) => {
     run("UPDATE users SET magic_tokens = magic_tokens - 1, melee_tokens = melee_tokens - 1, ranged_tokens = ranged_tokens - 1 WHERE id = ?", [req.userId]);
   }
 
+  // A brand-new account's very first character goes straight into the party (slot 0), not the
+  // bench -- an account with zero characters can only be at the mandatory first-fighter gate (see
+  // showCharacterPicker in index.html), and leaving a player's only fighter benched right after
+  // picking it forces an extra, confusing "why can't I fight yet" click before their first battle.
+  const slotPosition = hasAnyCharacter ? null : 0;
   const result = run(
-    "INSERT INTO characters (user_id, cls, aff, boots, slot3, slot4, special) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    [req.userId, cls, aff, boots || "Power", req.body.slot3 || null, req.body.slot4 || null, req.body.special || null]
+    "INSERT INTO characters (user_id, cls, aff, boots, slot3, slot4, special, slot_position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    [req.userId, cls, aff, boots || "Power", req.body.slot3 || null, req.body.slot4 || null, req.body.special || null, slotPosition]
   );
   const character = get("SELECT * FROM characters WHERE id = ?", [Number(result.lastInsertRowid)]);
   res.status(201).json({ character });
@@ -158,13 +196,46 @@ app.post("/characters/:id/activate", requireAuth, (req, res) => {
   res.json({ character: get("SELECT * FROM characters WHERE id = ?", [req.params.id]) });
 });
 
+// Character leveling: a meta-progression stat, not a battle-setup choice like boots or loadout.
+// Costs tokens of the character's own class (Wark: 1 of EACH type, matching its creation toll) to
+// go from its current level to the next -- a simple linear curve, `currentLevel` tokens per step
+// up, an explicit placeholder like this codebase's other reward/cost curves (easy to retune
+// later). Capped by the owning ACCOUNT's campaign_levels_beaten (schema.sql) -- a character can
+// never be leveled past what the account has actually earned through campaign progress, so this
+// can't be used to bypass campaign progression, only to spend farmed tokens on an edge within it.
+app.post("/characters/:id/levelup", requireAuth, (req, res) => {
+  const character = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
+  if (!character) return res.status(404).json({ error: "Character not found" });
+  const user = get("SELECT campaign_levels_beaten, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
+  const cap = user.campaign_levels_beaten + 1;
+  if (character.level >= cap) {
+    return res.status(400).json({ error: `This character is already at your account's level cap (${cap}). Beat more campaign levels to raise it.` });
+  }
+  const cost = character.level;
+  if (character.cls === "Wark") {
+    if (user.magic_tokens < cost || user.melee_tokens < cost || user.ranged_tokens < cost) {
+      return res.status(402).json({ error: `Leveling this Wark up costs ${cost} of each token type`, tokens: user });
+    }
+    run("UPDATE users SET magic_tokens = magic_tokens - ?, melee_tokens = melee_tokens - ?, ranged_tokens = ranged_tokens - ? WHERE id = ?", [cost, cost, cost, req.userId]);
+  } else {
+    const tokenColumn = LADDER_TOKEN_COLUMN[character.cls];
+    if (user[tokenColumn] < cost) {
+      return res.status(402).json({ error: `Leveling this character up costs ${cost} ${character.cls} tokens`, tokens: user });
+    }
+    run(`UPDATE users SET ${tokenColumn} = ${tokenColumn} - ? WHERE id = ?`, [cost, req.userId]);
+  }
+  run("UPDATE characters SET level = level + 1 WHERE id = ?", [req.params.id]);
+  const updatedUser = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
+  res.json({ character: get("SELECT * FROM characters WHERE id = ?", [req.params.id]), tokens: updatedUser });
+});
+
 // ---- Battle (server-authoritative -- the client never supplies a result, only asks for one) ----
 app.post("/battle/vs-ai", requireAuth, (req, res) => {
   const requester = get("SELECT username FROM users WHERE id = ?", [req.userId]);
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
   if (!roster.length) return res.status(400).json({ error: "You have no active roster to battle with" });
 
-  const teamL = roster.map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special }));
+  const teamL = roster.map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special, level: c.level }));
   // MVP opponent: a fixed, legal team matching the player's own roster size. Real ladder/Gym
   // opponent generation is a separate, already-designed piece (procedural N-core rosters) not
   // wired in here yet -- this endpoint's job is to prove the server-authoritative battle path
@@ -186,22 +257,102 @@ app.post("/battle/vs-ai", requireAuth, (req, res) => {
   res.json({ battleId, winner: result.winner, turns: result.turns, log: result.log, record, coin: user.coin });
 });
 
+// ---- Tier 1 (levels 1-9): the hand-authored early-game track, not procedural generation ----
+// See EARLY_GAME_TRACK_DESIGN_v2.md and game/earlyGameTrack.js -- a brand-new player's first tier
+// is a fixed, per-starter curriculum (same opponent every attempt at a given level, two free
+// teammates granted along the way) instead of generateCampaignTeam's random opponent. Tier 2+
+// still uses the original procedural campaign untouched.
+
+// Locks in the early-track "starter" the first time it's needed: whichever character currently
+// sits in slot 0. This has to be captured once and persisted, not re-derived from slot 0 on every
+// call -- the player is free to swap their active character between attempts (e.g. to field a
+// granted teammate for a specific fight), and the level->opponent schedule must stay keyed to the
+// original starter regardless of who's actually active later.
+function ensureEarlyTrackStarter(userId) {
+  const user = get("SELECT early_track_starter_aff FROM users WHERE id = ?", [userId]);
+  if (user.early_track_starter_aff) return user.early_track_starter_aff;
+  const active = get("SELECT aff FROM characters WHERE user_id = ? AND slot_position = 0", [userId]);
+  run("UPDATE users SET early_track_starter_aff = ? WHERE id = ?", [active.aff, userId]);
+  return active.aff;
+}
+
+// Grants every teammate the schedule says should already exist by `level` (usually zero or one
+// per call, but catches up if levels were somehow skipped). Idempotent via the persisted counter
+// (not "does a character with this affinity already exist" -- a player could independently create
+// one with the same affinity through the normal Create Character flow, which must not be mistaken
+// for having already received the free grant). Granted unslotted, same as any new character --
+// the player activates it via the existing /characters/:id/activate flow when they want to field it.
+// Returns the affinities newly granted this call (usually zero or one, empty most of the time).
+function grantDueEarlyTrackTeammates(userId, starterAff, level) {
+  const due = EARLY_TRACK[starterAff].slice(0, level).filter((e) => e.teammateGrant);
+  const user = get("SELECT early_track_teammates_granted FROM users WHERE id = ?", [userId]);
+  const already = user.early_track_teammates_granted || 0;
+  const newlyGranted = [];
+  for (let i = already; i < due.length; i++) {
+    const aff = due[i].teammateGrant;
+    run("INSERT INTO characters (user_id, cls, aff, boots) VALUES (?, ?, ?, ?)", [userId, classOfAffinity(aff), aff, "Power"]);
+    newlyGranted.push(aff);
+  }
+  if (due.length > already) run("UPDATE users SET early_track_teammates_granted = ? WHERE id = ?", [due.length, userId]);
+  return newlyGranted;
+}
+
+// Builds the Tier 1 fight for `level`: the player's active (slot 0) character against that
+// level's scripted opponent, both restricted to basics-only with no boots at all -- boots don't
+// exist yet at this stage of the campaign (see the design doc's environmental rule). Also grants
+// any teammate now due. Returns null if the player has no active character (caller already
+// checked roster size, so this shouldn't happen, but it's the honest signal if it somehow does).
+function buildEarlyTrackAttempt(userId, level) {
+  const starterAff = ensureEarlyTrackStarter(userId);
+  const teammatesGranted = grantDueEarlyTrackTeammates(userId, starterAff, level);
+  const active = get("SELECT * FROM characters WHERE user_id = ? AND slot_position = 0", [userId]);
+  if (!active) return null;
+  const entry = earlyTrackEntryFor(starterAff, level);
+  const teamL = [{ cls: active.cls, aff: active.aff, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true, level: active.level }];
+  const teamR = [{ cls: classOfAffinity(entry.opponent), aff: entry.opponent, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true }];
+  return { teamL, teamR, opponentAff: entry.opponent, teammatesGranted };
+}
+
+// Builds the Tier 1 Level 10 boss fight: the player's active (slot 0) character against that
+// starter's cross-class chart counter (see TIER1_BOSS in earlyGameTrack.js), same basics-only,
+// no-boots rules as levels 1-9 -- any already-unlocked character (starter or teammate) can be
+// fielded, same as any other level. By level 10 every teammate the track grants has already been
+// granted (they're all scheduled at or before level 9), so there's nothing left to grant here.
+function buildTier1BossAttempt(userId) {
+  const starterAff = ensureEarlyTrackStarter(userId);
+  const active = get("SELECT * FROM characters WHERE user_id = ? AND slot_position = 0", [userId]);
+  if (!active) return null;
+  const bossAff = earlyTrackBossOpponentFor(starterAff);
+  const teamL = [{ cls: active.cls, aff: active.aff, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true, level: active.level }];
+  const teamR = [{ cls: classOfAffinity(bossAff), aff: bossAff, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true }];
+  return { teamL, teamR, opponentAff: bossAff };
+}
+
 // ---- Main campaign progression: tier = team size (1v1 through 5v5), 10 levels per tier ----
-// Levels 1-9 are procedurally generated fresh each attempt (no seed persistence -- a loss just
-// means "try again," not "face the exact same roster again"). Level 10 is the hand-authored tier
-// boss, per design NOT this generator's job -- returns an explicit, honest "not built yet"
-// response rather than quietly running a procedural fight and pretending it's the boss.
+// Levels 1-9 are procedurally generated fresh each attempt for Tier 2+ (no seed persistence -- a
+// loss just means "try again," not "face the exact same roster again"); Tier 1 uses the fixed
+// early-game track above instead. Level 10 is the hand-authored tier boss -- for Tier 1 that's
+// the fixed cross-class-counter fight above; for Tier 2+ there's no "starter" concept to hang a
+// boss identity off of, so it stays an explicit, honest "not built yet" response rather than
+// quietly running a procedural fight and pretending it's the boss.
 app.post("/campaign/attempt", requireAuth, (req, res) => {
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
   if (roster.length < user.tier) return res.status(400).json({ error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` });
 
-  if (user.level === 10) {
+  if (user.level === 10 && user.tier !== 1) {
     return res.status(501).json({ error: `Tier ${user.tier} boss is hand-authored content, not implemented yet. Campaign progression stops here for now.` });
   }
 
-  const teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special }));
-  const teamR = generateCampaignTeam(user.tier);
+  let teamL, teamR, opponentAff = null, teammatesGranted = [];
+  if (user.tier === 1 && user.level === 10) {
+    ({ teamL, teamR, opponentAff } = buildTier1BossAttempt(req.userId));
+  } else if (user.tier === 1) {
+    ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(req.userId, user.level));
+  } else {
+    teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special, level: c.level }));
+    teamR = generateCampaignTeam(user.tier);
+  }
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(req.userId, "campaign", `tier${user.tier}_level${user.level}`, user.username, `Campaign T${user.tier} L${user.level}`, result);
 
@@ -210,14 +361,21 @@ app.post("/campaign/attempt", requireAuth, (req, res) => {
     coinAwarded = user.tier * 10; // placeholder reward curve, easy to retune later
     if (user.level < 9) {
       newLevel = user.level + 1;
-    } else {
+    } else if (user.level === 9) {
       // level 9 win -> level 10 (the boss) becomes attackable next, no tier change yet
       newLevel = 10;
+    } else {
+      // level 10 (boss) win -> next tier, level resets to 1
+      newTier = user.tier + 1;
+      newLevel = 1;
     }
-    run("UPDATE users SET coin = coin + ?, level = ? WHERE id = ?", [coinAwarded, newLevel, req.userId]);
+    // campaign_levels_beaten is a lifetime counter (every campaign win, early-track or
+    // procedural, boss included) -- it's what caps how high a character's own level can be
+    // raised to, see /characters/:id/levelup below.
+    run("UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1 WHERE id = ?", [coinAwarded, newTier, newLevel, req.userId]);
   }
 
-  res.json({ battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tier: newTier, level: newLevel });
+  res.json({ battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tier: newTier, level: newLevel, opponentAff, teammatesGranted });
 });
 
 // ---- Farming ladders: class-locked opponent, player's own roster (any composition) attacks it.
@@ -232,7 +390,7 @@ app.post("/ladder/:cls/attempt", requireAuth, (req, res) => {
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
   if (roster.length < user.tier) return res.status(400).json({ error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` });
 
-  const teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special }));
+  const teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special, level: c.level }));
   const teamR = generateLadderTeam(ladderClass, user.tier);
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(req.userId, `ladder_${ladderClass.toLowerCase()}`, `tier${user.tier}`, user.username, `${ladderClass} Ladder T${user.tier}`, result);
@@ -255,10 +413,6 @@ app.post("/ladder/:cls/attempt", requireAuth, (req, res) => {
 // (game/manualBattle.js), keyed by user id; only the FINISHED result gets persisted here, via the
 // same saveBattle/reward logic the auto-resolve endpoints above already use, so a manual win
 // looks identical in battle history/replay/leaderboard to an auto-resolved one. ----
-function buildOpponentTeam(mode, ladderClass, tier) {
-  return mode === "ladder" ? generateLadderTeam(ladderClass, tier) : generateCampaignTeam(tier);
-}
-
 app.post("/battle/manual/start", requireAuth, (req, res) => {
   const { mode, cls } = req.body || {};
   if (mode !== "campaign" && mode !== "ladder") return res.status(400).json({ error: "mode must be 'campaign' or 'ladder'" });
@@ -267,18 +421,26 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
   if (roster.length < user.tier) return res.status(400).json({ error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` });
-  if (mode === "campaign" && user.level === 10) {
+  if (mode === "campaign" && user.level === 10 && user.tier !== 1) {
     return res.status(501).json({ error: `Tier ${user.tier} boss is hand-authored content, not implemented yet. Campaign progression stops here for now.` });
   }
 
-  const teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special }));
-  const teamR = buildOpponentTeam(mode, cls, user.tier);
+  let teamL, teamR, opponentAff = null, teammatesGranted = [];
+  if (mode === "campaign" && user.tier === 1 && user.level === 10) {
+    ({ teamL, teamR, opponentAff } = buildTier1BossAttempt(req.userId));
+  } else if (mode === "campaign" && user.tier === 1) {
+    ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(req.userId, user.level));
+  } else {
+    teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special, level: c.level }));
+    teamR = mode === "ladder" ? generateLadderTeam(cls, user.tier) : generateCampaignTeam(user.tier);
+  }
   const meta = {
     mode, ladderClass: cls || null,
     leftName: user.username,
     rightName: mode === "ladder" ? `${cls} Ladder T${user.tier}` : `Campaign T${user.tier} L${user.level}`,
     opponentKind: mode === "ladder" ? `ladder_${cls.toLowerCase()}` : "campaign",
     opponentRef: mode === "ladder" ? `tier${user.tier}` : `tier${user.tier}_level${user.level}`,
+    opponentAff, teammatesGranted,
   };
   const state = manualBattle.startSession(req.userId, teamL, teamR, meta);
   res.status(201).json({ state });
@@ -301,12 +463,17 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
     const result = { winner, initial: session.initial, turnRecords: session.turnRecords };
     const { battleId, record } = saveBattle(req.userId, session.meta.opponentKind, session.meta.opponentRef, session.meta.leftName, session.meta.rightName, result);
 
-    let coinAwarded = 0, tokensAwarded = 0, newLevel = user.level;
+    let coinAwarded = 0, tokensAwarded = 0, newTier = user.tier, newLevel = user.level;
     if (session.meta.mode === "campaign") {
       if (winner === "L") {
         coinAwarded = user.tier * 10;
-        newLevel = user.level < 9 ? user.level + 1 : 10;
-        run("UPDATE users SET coin = coin + ?, level = ? WHERE id = ?", [coinAwarded, newLevel, req.userId]);
+        if (user.level < 9) newLevel = user.level + 1;
+        else if (user.level === 9) newLevel = 10; // boss becomes attackable next, no tier change yet
+        else { newTier = user.tier + 1; newLevel = 1; } // level 10 (boss) win -> next tier
+        // campaign_levels_beaten is a lifetime counter (every campaign win, early-track or
+    // procedural, boss included) -- it's what caps how high a character's own level can be
+    // raised to, see /characters/:id/levelup below.
+    run("UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1 WHERE id = ?", [coinAwarded, newTier, newLevel, req.userId]);
       }
     } else if (winner === "L") {
       tokensAwarded = user.tier;
@@ -314,7 +481,7 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
     }
 
     const updated = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens, tier, level FROM users WHERE id = ?", [req.userId]);
-    res.json({ finished: true, battleId, winner, record, coinAwarded, tokensAwarded, user: updated });
+    res.json({ finished: true, battleId, winner, record, coinAwarded, tokensAwarded, user: updated, opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [] });
   } catch (e) {
     if (e instanceof manualBattle.ManualBattleError) return res.status(e.status).json({ error: e.message });
     throw e;
@@ -330,10 +497,14 @@ app.post("/battle/manual/forfeit", requireAuth, (req, res) => {
 // exposes it -- list is lightweight (no turn data) so it's cheap to render, detail returns the
 // full replayable record for battle-replay-viewer.html. ----
 app.get("/battles", requireAuth, (req, res) => {
-  const battles = all(
-    "SELECT id, opponent_kind, opponent_ref, winner, created_at FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 50",
+  const rows = all(
+    "SELECT id, opponent_kind, opponent_ref, winner, created_at, turn_log_json FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 50",
     [req.userId]
   );
+  // turn_log_json itself is deliberately NOT sent to the client here (that's what /battles/:id
+  // is for) -- summarizeTeams reduces it to just the two team compositions, keeping this list
+  // endpoint cheap the way its own comment above promises.
+  const battles = rows.map(({ turn_log_json, ...b }) => ({ ...b, ...summarizeTeams(JSON.parse(turn_log_json)) }));
   res.json({ battles });
 });
 

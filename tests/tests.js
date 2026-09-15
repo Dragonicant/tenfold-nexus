@@ -325,7 +325,7 @@ function test_toughen_raises_effective_defense() {
   const warkBasic = realBasic("Wark");
   const smashBasic = realBasic("Smash");
   const r2 = resolveTurnHarness(r1.left, r1.right, warkBasic, smashBasic, 2);
-  check("Toughen'd Defense (120*1.5=180) shows up in the real damage formula", r2.turnLog.some((l) => l.includes("Def(180)")));
+  check("Toughen'd Defense (140*1.5=210) shows up in the real damage formula", r2.turnLog.some((l) => l.includes("Def(210)")));
 }
 
 function test_grapple_hits_both_sides() {
@@ -507,7 +507,7 @@ function test_ai_never_reattempts_protect_the_turn_after_it_was_used() {
 function test_toxin_deals_exact_true_damage_ignoring_defense() {
   const toxin = { ...GENERIC_ABILITIES.find((a) => a.id === "toxin"), isBasic: false };
   const NO_OP = { id: "no_op", name: "no_op", manaCost: 0, effect: "no_op", isBasic: false };
-  // Wark on Tank boots: highest-defense combination in the game (120 base x 1.1 boots = 132).
+  // Wark on Tank boots: highest-defense combination in the game (140 base x 1.1 boots = 154).
   let L = makeFighter("Wark", "Wark", "Tank", null, null, null);
   let R = makeFighter("Melee", "Slash", "Power", null, null, null);
   const r = resolveTurnHarness(L, R, NO_OP, toxin, 1);

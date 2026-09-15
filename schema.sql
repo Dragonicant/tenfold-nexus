@@ -16,6 +16,20 @@ CREATE TABLE IF NOT EXISTS users (
   ranged_tokens INTEGER NOT NULL DEFAULT 0,
   tier INTEGER NOT NULL DEFAULT 1,     -- current tier = current team size (1v1 through 5v5)
   level INTEGER NOT NULL DEFAULT 1,    -- 1-10 within the current tier; level 10 win advances tier and resets level to 1
+  -- Tier 1's fixed early-game track (see game/earlyGameTrack.js): early_track_starter_aff locks
+  -- in whichever character was active in slot 0 the first time it's needed, so the level->
+  -- opponent schedule stays stable even if the player later activates a different character.
+  -- early_track_teammates_granted counts how many of the track's (at most 2) free teammates have
+  -- already been auto-granted, so a retried attempt never grants the same one twice.
+  early_track_starter_aff TEXT,
+  early_track_teammates_granted INTEGER NOT NULL DEFAULT 0,
+  -- Lifetime count of campaign levels ever beaten (every Tier 1 early-track level, every Tier 1
+  -- boss, every Tier 2+ procedural level) -- never decreases, unlike `tier`/`level` above which
+  -- track current position and can effectively "reset" (level rolls back to 1 on a tier-up).
+  -- This is what caps how high a character's own level (characters.level below -- a DIFFERENT
+  -- thing from this users.level column, mind the name collision) can be raised to; see
+  -- /characters/:id/levelup in index.js.
+  campaign_levels_beaten INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -33,6 +47,12 @@ CREATE TABLE IF NOT EXISTS characters (
   slot4 TEXT,
   special TEXT,
   slot_position INTEGER,   -- NULL = benched, 0-4 = active roster position
+  -- Meta-progression, not a battle-setup choice like boots -- raised via /characters/:id/levelup
+  -- by spending tokens of this character's own class (Wark: 1 of each, matching its creation
+  -- toll), capped by the owning account's users.campaign_levels_beaten. In battle, the higher-
+  -- level fighter gets a flat (levelA - levelB)% boost to both Power and Defense -- see
+  -- resolveAttack's levelDiff comment in game/harness.js for exactly how.
+  level INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

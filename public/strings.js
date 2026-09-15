@@ -109,9 +109,31 @@ const STRINGS = {
     rewardCoin: (amount) => `+${amount} coin`,
     rewardTokens: (amount) => `+${amount} tokens`,
     rewardPlainCoin: (coin) => `${coin} coin`,
-    historyOpponentLine: (kind, ref) => `${kind} (${ref}) — `,
+    // Parses the raw internal kind/ref pair a battle was stored under (e.g. "campaign" /
+    // "tier1_level1", "ladder_magic" / "tier1") into the human label the history row shows.
+    // Campaign keeps its tier only when it's not Tier 1 -- Tier 1 is what every early player's
+    // entire history is, so stating it on every single row is noise; it becomes real,
+    // non-redundant information again the moment someone has more than one tier's worth of
+    // history, so it comes back automatically instead of being dropped for good.
+    historyOpponentLine: (kind, ref) => {
+      const campaignMatch = kind === "campaign" && ref.match(/^tier(\d+)_level(\d+)$/);
+      if (campaignMatch) {
+        const [, tier, level] = campaignMatch;
+        return (tier === "1" ? `Campaign Level ${level}` : `Campaign Tier ${tier}, Level ${level}`) + " — ";
+      }
+      if (kind.startsWith("ladder_")) {
+        const cls = kind.slice("ladder_".length);
+        return `${cls.charAt(0).toUpperCase()}${cls.slice(1)} Ladder — `;
+      }
+      if (kind === "ai_preset") return "Practice Match — ";
+      return `${kind} (${ref}) — `; // fallback for any future/unrecognized kind, old behavior
+    },
+    teamsSummaryVs: "vs",
+    unrevealedFighter: "???",
     manualToggleLabel: "Manual battle",
     manualToggleHint: "Pick your own moves turn by turn, instead of auto-resolving.",
+    earlyTrackOpponentLine: (aff) => `Opponent: ${aff}`,
+    teammateGranted: (aff) => `New teammate recruited: ${aff}! Activate them from your roster below to fight with them.`,
   },
 
   manualBattle: {
@@ -153,6 +175,14 @@ const STRINGS = {
     editorCouldntLoad: (message) => `Couldn't load ability options: ${message}`,
     nameDisplay: (aff, cls) => `${aff} ${cls}`,
     slotOptionLabel: (name, manaCost) => `${name} (${manaCost ?? 0} mana)`,
+    levelBadge: (n) => `Lv ${n}`,
+    levelSectionLabel: (level) => `Level ${level}`,
+    // A Wark's cost is worded differently (all three token types, not one class's) since it has
+    // no class-specific token of its own -- matches how its creation toll is already worded.
+    levelUpCostWark: (cost) => `Level Up (${cost} of each token)`,
+    levelUpCost: (cost, cls) => `Level Up (${cost} ${cls} token${cost === 1 ? "" : "s"})`,
+    levelCapNote: (cap) => `Capped at Level ${cap} by your account's campaign progress — beat more campaign levels to raise it.`,
+    levelUpFailed: (message) => `Couldn't level up: ${message}`,
   },
 
   // The full-screen type-chart picker used for every character creation -- both the mandatory
@@ -167,10 +197,15 @@ const STRINGS = {
     hoverPrompt: "Hover a class or affinity above to see its combat role.",
     warkName: "Wark",
     warkBlurb: "Wark has no weaknesses and no resistances, disconnected from the affinity web.",
+    warkFirstPickFree: "Wark normally costs 1 Magic + 1 Melee + 1 Ranged token to field — waived for your very first fighter, since you don't have any tokens yet.",
     warkDescriptor: "Defensive powerhouse. Struggles to deal direct damage, but brings the pain in other ways. Possesses no affinity-based weaknesses.",
-    strongAgainst: (a, b) => `Strong against ${a} and ${b}, dealing double damage and taking half damage.`,
-    weakAgainst: (a, b) => `Weak against ${a} and ${b}, taking double damage and dealing half damage.`,
-    classBonus: (cls, beatsClass, weakClass) => `As a ${cls} fighter, this pick deals 25% more to any ${beatsClass} fighter and takes 25% more damage from any ${weakClass} fighter.`,
+    // strongAgainst/weakAgainst/classBonus are literal text fragments, not whole-string functions
+    // like the rest of this file -- the affinity/class names slotted into the blanks render as
+    // colored spans (each in that type's own hex) in typechart.js, so the surrounding text has to
+    // stay separate from those names rather than being baked into one interpolated string.
+    strongAgainst: { prefix: "Strong against ", middle: " and ", suffix: ", dealing double damage and taking half damage." },
+    weakAgainst: { prefix: "Weak against ", middle: " and ", suffix: ", taking double damage and dealing half damage." },
+    classBonus: { prefix: "As a ", middle1: " fighter, this pick deals 25% more to any ", middle2: " fighter and takes 25% more damage from any ", suffix: " fighter." },
     defenseStat: (defense, maxMana) => `${defense} Defense · ${maxMana} Max Mana`,
     clearSelection: "Clear selection",
     lockIn: "Lock in this fighter",
@@ -231,12 +266,15 @@ const STRINGS = {
     sections: [
       { title: "The shape of a fight", body: "Every battle comes down to three classes chasing each other in a circle: Magic beats Melee, Melee beats Ranged, and Ranged beats Magic. Land a hit with the class that counters your opponent's and you'll deal 25% more damage than usual. It only runs one direction, though — there's no matching penalty for being on the wrong side of that triangle, you just don't get the bonus your opponent might. Wark sits outside the triangle entirely: no bonus, no penalty against anyone, just a tanky, dependable wall of a class with nothing to exploit." },
       { title: "Affinities: the fight underneath the fight", body: "Beneath the three classes sit nine real affinities — Water/Fire/Nature for Magic, Slash/Stab/Smash for Melee, Bow/Light Crossbow/Heavy Crossbow for Ranged — each with its own favorable and unfavorable matchups, worth double or half damage. Your own affinity's basic attack also hits 25% harder than an off-affinity one, so a fighter built around Water will always want Water's own basic in its kit." },
-      { title: "Fighters and their stats", body: "Every fighter has 1000 max HP, no matter what they're built around — HP doesn't scale with class. Everything else does, though: Magic runs 90 Defense against a big 200 max Mana pool, built for expensive, powerful spells. Melee is the mirror image — 110 Defense but only 50 max Mana, built to hit hard on cheap moves rather than sustain a long fight. Ranged sits in between at 100 Defense and 100 max Mana. Wark tops the Defense chart at 120 with a lean 50 max Mana to match, trading offense entirely for staying power." },
+      { title: "Fighters and their stats", body: "Every fighter has 1000 max HP, no matter what they're built around — HP doesn't scale with class. Everything else does, though: Magic runs 90 Defense against a big 200 max Mana pool, built for expensive, powerful spells. Melee is the mirror image — 110 Defense but only 50 max Mana, built to hit hard on cheap moves rather than sustain a long fight. Ranged sits in between at 100 Defense and 100 max Mana. Wark tops the Defense chart at 140 with a lean 50 max Mana to match, trading offense entirely for staying power." },
       { title: "Boots", body: "Every fighter wears one pair of boots, and it's a real choice. Fast Boots add +3 Speed but cut Defense by 10%, built to strike before getting struck. Tank Boots do the opposite — -3 Speed for +10% Defense, built to go last and just absorb whatever comes. Power Boots skip the tradeoff entirely: a flat +10% Power with no downside, at the cost of not touching Speed or Defense at all." },
+      { title: "Leveling up a fighter", body: "Every fighter also has a level, separate from everything above — it's meta-progression, not a battle-setup choice. In a fight, whoever's higher level gets a flat bonus to both Power and Defense equal to the gap between the two levels — a level 12 fighter facing a level 9 one fights with +3% Power and +3% Defense, one-sided, no penalty for the lower side. Raising a fighter's level costs tokens of its own class per step (Wark costs one of every token type instead, same as fielding it in the first place) — the exact number climbs with each level, so the first level costs the least and it gets steeper from there. How high you can push any one fighter is capped by your account's own campaign progress: the more campaign levels you've beaten in total, the higher that ceiling climbs. Two fighters at the same level fight exactly as if neither of this existed — the gap is what matters, not the number itself." },
       { title: "Turn order and priority", body: "A fighter's Speed for the turn adds together their boots, any status effects currently active on them, and whatever bonus or penalty the move they chose carries just for that turn — quite a few basics and signatures nudge Speed while they're being used. Whoever ends up faster acts first; land on an exact tie and it's a genuine coin flip, re-rolled fresh every time it happens. Two moves ignore all of this: Protect and Invincible always resolve first, full stop, no matter how slow the fighter using them is." },
       { title: "Building a fighter", body: "Every fighter has four move slots plus a Special. Slot 1 is always your own affinity's basic attack, and Slot 2 is a fixed signature move tied to that affinity — neither is a choice, they come free. Slot 3 draws from your class's own ability pool (or one of your class's other two basics, if you'd rather diversify your damage type). Slot 4 is generic — Protect, Cleanse, Haste, Slow, Purge, or Toxin — the same six options no matter what you're playing. Special is a shared pool of five (Insanity, Invincible, Revival Chant, Mystic, Fierce), and whichever one you pick, you only get to trigger it once per battle, total — it's one activation for the whole fight, not one per Special. None of it is locked in at creation — open the team editor any time to reshuffle a fighter's loadout." },
       { title: "Status effects: sticky or not", body: "Not every status survives a switch, and knowing which ones do changes how you should think about swapping mid-fight. Most buffs and debuffs — speed changes, power changes, that kind of thing — clear the instant the affected fighter leaves the field, whether you switched them out on purpose or they just fainted. A smaller handful stick around even after benching: being Frozen or Stunned (both -3 Speed) and being Toxin-poisoned (unblockable damage every turn) all persist until something actually cures them — for Toxin, that's only Cleanse. Benching a poisoned fighter doesn't buy you a reset; they're still poisoned when you bring them back in." },
-      { title: "Tiers and the campaign", body: "Your tier doubles as your team size — Tier 1 is a 1v1, Tier 5 is a full 5v5. Each tier has 10 levels: the first nine are freshly generated every attempt, so a loss just means try again, not face the exact same wall twice. Level 10 is a hand-authored boss fight." },
+      { title: "Tiers and the campaign", body: "Your tier doubles as your team size — Tier 1 is a 1v1, Tier 5 is a full 5v5. Each tier has 10 levels: levels 1-9, then a boss at level 10. Tier 1's first nine levels are a fixed, hand-picked run built around whichever fighter you started with (see the next section); Tier 2 and up go back to a freshly generated opponent every attempt, so a loss there just means try again, not face the exact same wall twice." },
+      { title: "Your first nine fights", body: "Tier 1 doesn't throw a random opponent at you — it's a specific, curated run built entirely around the one fighter you picked at the very start. There are no boots yet at this stage either, so every one of these nine fights comes down purely to class, affinity, and your fighter's own base stats — nothing you've equipped changes the outcome. Along the way you'll pick up a small handful of free teammates (two for most starters, three if you started with Wark — one of them is deliberately redundant on a couple of tracks, just there so the shape of the run stays consistent) — when one shows up, it lands on your bench, not your active slot, so open your roster and activate it yourself before your next attempt. Most of these nine fights you can win with your starter alone, but a couple are only winnable once the right teammate is standing in for them — if a fight refuses to go your way no matter how many times you try, that's the signal to check whether someone else on your bench is the one built to take it." },
+      { title: "The Tier 1 boss", body: "Win level 9 and level 10 opens up: your tier's boss, and it isn't random either — it's specifically the fighter type built to counter whichever one you started with, from a different class than yours entirely (not the same-class rival you may have already beaten during levels 1-9, the other one). Same rules as everywhere else in Tier 1: no boots, and you can field any fighter you've unlocked by now, starter or teammate, whoever actually wins it. Beat the boss and you move up a tier — your team size grows, and campaign opponents stop being a fixed script and start being freshly generated every attempt." },
       { title: "Farming the ladders", body: "Each of the three farming ladders is locked to one class, and winning earns that class's token. Bringing the class that counters the ladder's is the efficient way to farm it — anything else still works, just less cleanly. Wark costs one token of every type to field, which is deliberate: if Wark becomes the strongest pick, demand for all three tokens rises, and the economy pulls itself back into balance." },
       { title: "The token market", body: "Can't farm what you're short on fast enough? Trade for it. The market is a real order book — place a buy order naming the price you'll pay, or a sell order naming the price you'll accept, and it matches automatically against the best available offer the moment it can. Anything that doesn't fully fill just sits in the book until it does, or until you cancel it and get back whatever's left unfilled." },
       { title: "Replays", body: "Every battle you fight is saved. Open one from Recent Battles or your match history to watch it turn by turn — including, for most turns, a finer-grained view of each side's action resolving one at a time before the next begins." },
@@ -300,6 +338,7 @@ const STRINGS = {
     speedNormal: "Normal",
     speedFast: "Fast",
     loadDifferentBattle: "Load a different battle",
+    fullLogHeading: "Full battle log",
     classLabel: { Magic: "Mage", Melee: "Fighter", Ranged: "Ranger", Wark: "Wark" },
     startMarker: "— Start —",
     turnMarker: (n) => `— Turn ${n} —`,
@@ -310,5 +349,19 @@ const STRINGS = {
     resolvesSuffix: " — turn resolves",
     draw: "Draw",
     sideWins: (name) => `${name} wins`,
+  },
+
+  // Standardized tutorial popup content (see showTutorialPopup in index.html) -- gotIt is the
+  // one shared dismiss-button label every tutorial moment uses; everything else here is the
+  // actual message text for a specific moment, one entry per moment.
+  tutorial: {
+    gotIt: "Got it",
+    firstCampaignTitle: "Your first nine fights",
+    firstCampaignBody: [
+      "You just picked your fighter — now it's time to see what they can do. Tier 1 isn't random: it's a specific nine-fight run built entirely around the one you chose, so every fight ahead is winnable, even the ones that don't look it yet.",
+      "There are no boots at this stage either, so every fight comes down purely to class, affinity, and your fighter's own numbers — nothing you equip changes the outcome here.",
+      "Along the way you'll pick up a free teammate or two. When one shows up, it lands on your bench, not your active spot — open your roster and activate it yourself before your next attempt. If a fight refuses to go your way no matter how many times you try, that's usually the sign someone else on your bench is the one built to take it.",
+      "Win level 9 and you'll unlock a boss built specifically to counter your starter. Beat it, and you move up a tier for good.",
+    ],
   },
 };

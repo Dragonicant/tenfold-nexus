@@ -36,6 +36,33 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   `);
 })();
 
+// One-time migration adding the Tier 1 early-game-track columns to `users` (see schema.sql) --
+// plain ADD COLUMN works fine here (unlike the NOT NULL change above, these are new nullable/
+// defaulted columns), still guarded so it's a no-op once already applied.
+(function migrateUsersEarlyTrackColumns() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  if (!cols.some((c) => c.name === "early_track_starter_aff")) {
+    db.exec("ALTER TABLE users ADD COLUMN early_track_starter_aff TEXT");
+  }
+  if (!cols.some((c) => c.name === "early_track_teammates_granted")) {
+    db.exec("ALTER TABLE users ADD COLUMN early_track_teammates_granted INTEGER NOT NULL DEFAULT 0");
+  }
+})();
+
+// One-time migration adding character leveling columns (see schema.sql): users.
+// campaign_levels_beaten (the lifetime counter that caps how high a character's own level can
+// go) and characters.level itself.
+(function migrateCharacterLevelColumns() {
+  const userCols = db.prepare("PRAGMA table_info(users)").all();
+  if (!userCols.some((c) => c.name === "campaign_levels_beaten")) {
+    db.exec("ALTER TABLE users ADD COLUMN campaign_levels_beaten INTEGER NOT NULL DEFAULT 0");
+  }
+  const charCols = db.prepare("PRAGMA table_info(characters)").all();
+  if (!charCols.some((c) => c.name === "level")) {
+    db.exec("ALTER TABLE characters ADD COLUMN level INTEGER NOT NULL DEFAULT 1");
+  }
+})();
+
 function run(sql, params = []) {
   return db.prepare(sql).run(...params);
 }

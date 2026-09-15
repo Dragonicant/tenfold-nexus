@@ -62,6 +62,10 @@
     color: #fca5a5; font-size: 0.82rem; padding: 9px 12px; border-radius: 6px; margin-bottom: 14px;
   }
   .error-box.show { display: block; }
+  .notice-box {
+    background: rgba(224,164,88,0.1); border: 1px solid rgba(224,164,88,0.4);
+    color: var(--amber); font-size: 0.82rem; padding: 9px 12px; border-radius: 6px; margin-top: 10px;
+  }
   .danger-label { color: #fca5a5; }
   button.btn-danger { border-color: rgba(239,68,68,0.5); color: #fca5a5; }
   button.btn-danger:hover:not(:disabled) { border-color: var(--red); background: rgba(239,68,68,0.12); color: #fca5a5; }
@@ -162,6 +166,42 @@
   .history-row.empty:hover { background: none; }
   .history-meta { color: var(--muted2); font-size: 0.72rem; margin-top: 2px; }
 
+  /* Battle history rows specifically (not the shared .history-row base, which the leaderboard,
+     market orders, and settings rows also use with a different, 2-child shape) -- a fixed
+     3-column grid, not flex. Each row is its own separate grid box, so even IDENTICAL flex rules
+     on every row don't guarantee identical column widths, only identical proportions: flex:1
+     gives every row's middle column "whatever's left," but "whatever's left" is a different
+     number on every row whose opponent-line text is a different length, which drifts VS sideways
+     row to row. Fixed pixel widths on columns 1 and 3 (the ones with fairly bounded, non-
+     scannable-critical content) make every row's middle column -- and so VS's centered position
+     within it -- land at the exact same x on every row: a scannable aligned column, not just
+     "centered" in isolation per row. The compound selector (two classes) outranks the plain
+     `.history-row` flex rule above regardless of source order. */
+  .history-row.battle-history-row {
+    display: grid; grid-template-columns: 210px minmax(0, 1fr) 100px;
+  }
+
+  /* "What was this fight actually" tag -- sits in the row's fixed middle column, between the
+     opponent line and the replay link. VS itself has to be the one fixed point, not the group-
+     as-a-whole -- a plain centered row centers the CLUSTER, so if one side's names run longer
+     than the other's, VS visibly drifts off-center toward the shorter side. A 3-column grid with
+     the two outer tracks forced equal (same trick as the type-chart picker's own dead-centering
+     fix) keeps VS pinned in the middle of ITS column regardless of how lopsided either side's
+     content is -- combined with the row-level fixed columns above, that middle column is the
+     same box on every row, so VS lands in the same place both within a row AND down the list. */
+  .teams-summary {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center; gap: 6px; min-width: 0;
+  }
+  .teams-summary-side { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  .teams-summary-side.left { grid-column: 1; justify-content: flex-end; justify-self: stretch; }
+  .teams-summary-side.right { grid-column: 3; justify-content: flex-start; justify-self: stretch; }
+  .teams-summary-pill {
+    font-size: 0.68rem; font-weight: 600; padding: 1px 6px; border-radius: 4px; border: 1px solid; white-space: nowrap;
+  }
+  .teams-summary-pill.unknown { color: var(--muted2); background: rgba(255,255,255,0.04); border-color: var(--border); }
+  .teams-summary-vs { grid-column: 2; color: var(--amber); font-weight: 700; font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em; }
+
   .char-row {
     display: flex; justify-content: space-between; align-items: center; padding: 10px 14px 10px 11px;
     font-size: 0.85rem; border-bottom: 1px solid var(--border-soft); border-left: 3px solid transparent;
@@ -169,6 +209,12 @@
   }
   .char-row .name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
   .aff-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; box-shadow: 0 0 5px 0 var(--dot-glow, transparent); }
+  .level-badge {
+    font-size: 0.66rem; font-weight: 600; color: var(--amber); background: var(--amber-dim);
+    border: 1px solid rgba(251,191,36,0.35); border-radius: 999px; padding: 1px 7px;
+  }
+  .level-up-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .level-up-cap-note { color: var(--muted2); font-size: 0.76rem; line-height: 1.4; margin-top: 6px; }
 
   /* Team composition strip: 5 slots reflecting the current tier, each swatched by its active
      fighter's affinity -- a real read of roster diversity (the class-triangle/balanced-core
@@ -243,14 +289,16 @@
      repeated at the compositor level) rather than many individual SVG/DOM nodes -- see
      BACKGROUND_DESIGN.md for the full design rationale and the lattice math if this tile is
      ever resized. Tile size (78 x 135.1px) must stay in sync with the SVG's own dimensions. */
-  .app-main {
-    flex: 1; overflow-y: auto; padding: 18px 20px;
+  /* Shared by the dashboard's main content area and the type-chart picker screen, so both feel
+     like the same app rather than the picker reading as a separate, unstyled page. */
+  .app-main, .typechart-screen {
     background-image:
       url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3OC4wIiBoZWlnaHQ9IjEzNS4xIiB2aWV3Qm94PSIwIDAgNzguMCAxMzUuMSI+CiAgPCEtLSBUcmlhbmd1bGFyIHRlc3NlbGxhdGlvbiBiYWNrZ3JvdW5kIHRpbGUuIFRpbGVzIHNlYW1sZXNzbHkgdmlhIENTUyBiYWNrZ3JvdW5kLXJlcGVhdAogICAgICAgYXQgZXhhY3RseSB0aGlzIHdpZHRoL2hlaWdodDsgZG8gbm90IHJlc2l6ZSB3aXRob3V0IHJlY29tcHV0aW5nIHRoZSBsYXR0aWNlIChzZWUKICAgICAgIEJBQ0tHUk9VTkRfREVTSUdOLm1kIGZvciB0aGUgbWF0aCkuIEVkZ2UgbGVuZ3RoIChsYXR0aWNlIHNwYWNpbmcpID0gNzhweC4gLS0+CiAgPCEtLSBFZGdlcyAodHJpYW5nbGUgc2lkZXMpIC0tPgogIDxsaW5lIHgxPSIwLjAiIHkxPSIwLjAiIHgyPSItMzkuMCIgeTI9IjY3LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxIiBvcGFjaXR5PSIwLjEzIi8+CiAgPGxpbmUgeDE9IjAuMCIgeTE9IjAuMCIgeDI9IjM5LjAiIHkyPSI2Ny41IiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDxsaW5lIHgxPSI3OC4wIiB5MT0iMC4wIiB4Mj0iMzkuMCIgeTI9IjY3LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxIiBvcGFjaXR5PSIwLjEzIi8+CiAgPGxpbmUgeDE9Ijc4LjAiIHkxPSIwLjAiIHgyPSIxMTcuMCIgeTI9IjY3LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxIiBvcGFjaXR5PSIwLjEzIi8+CiAgPGxpbmUgeDE9Ii0zOS4wIiB5MT0iNjcuNSIgeDI9IjAuMCIgeTI9IjEzNS4xIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDxsaW5lIHgxPSIzOS4wIiB5MT0iNjcuNSIgeDI9IjAuMCIgeTI9IjEzNS4xIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDxsaW5lIHgxPSIzOS4wIiB5MT0iNjcuNSIgeDI9Ijc4LjAiIHkyPSIxMzUuMSIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEiIG9wYWNpdHk9IjAuMTMiLz4KICA8bGluZSB4MT0iMTE3LjAiIHkxPSI2Ny41IiB4Mj0iNzguMCIgeTI9IjEzNS4xIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDxsaW5lIHgxPSIwLjAiIHkxPSIwLjAiIHgyPSI3OC4wIiB5Mj0iMC4wIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDxsaW5lIHgxPSItMzkuMCIgeTE9IjY3LjUiIHgyPSIzOS4wIiB5Mj0iNjcuNSIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEiIG9wYWNpdHk9IjAuMTMiLz4KICA8bGluZSB4MT0iMzkuMCIgeTE9IjY3LjUiIHgyPSIxMTcuMCIgeTI9IjY3LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxIiBvcGFjaXR5PSIwLjEzIi8+CiAgPGxpbmUgeDE9IjAuMCIgeTE9IjEzNS4xIiB4Mj0iNzguMCIgeTI9IjEzNS4xIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDwhLS0gQnVsYnMgYXQgZWFjaCBsYXR0aWNlIHZlcnRleDogcmluZywgY2VudGVyIGRvdCwgYW5kIDMgdGlja3MgMTIwZGVnIGFwYXJ0IC0tPgogIDxjaXJjbGUgY3g9IjAuMCIgY3k9IjAuMCIgcj0iOC41IiBmaWxsPSJub25lIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIyIi8+CiAgPGNpcmNsZSBjeD0iMC4wIiBjeT0iMC4wIiByPSIzLjIiIGZpbGw9IiM5NGEzYjgiIG9wYWNpdHk9IjAuMjUiLz4KICA8bGluZSB4MT0iMC4wIiB5MT0iMTAuNSIgeDI9IjAuMCIgeTI9IjE0LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxLjIiIG9wYWNpdHk9IjAuMiIvPgogIDxsaW5lIHgxPSItOS4xIiB5MT0iLTUuMyIgeDI9Ii0xMi42IiB5Mj0iLTcuMyIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGxpbmUgeDE9IjkuMSIgeTE9Ii01LjMiIHgyPSIxMi42IiB5Mj0iLTcuMyIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGNpcmNsZSBjeD0iNzguMCIgY3k9IjAuMCIgcj0iOC41IiBmaWxsPSJub25lIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIyIi8+CiAgPGNpcmNsZSBjeD0iNzguMCIgY3k9IjAuMCIgcj0iMy4yIiBmaWxsPSIjOTRhM2I4IiBvcGFjaXR5PSIwLjI1Ii8+CiAgPGxpbmUgeDE9Ijc4LjAiIHkxPSIxMC41IiB4Mj0iNzguMCIgeTI9IjE0LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxLjIiIG9wYWNpdHk9IjAuMiIvPgogIDxsaW5lIHgxPSI2OC45IiB5MT0iLTUuMyIgeDI9IjY1LjQiIHkyPSItNy4zIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIiLz4KICA8bGluZSB4MT0iODcuMSIgeTE9Ii01LjMiIHgyPSI5MC42IiB5Mj0iLTcuMyIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGNpcmNsZSBjeD0iMzkuMCIgY3k9IjY3LjUiIHI9IjguNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yMiIvPgogIDxjaXJjbGUgY3g9IjM5LjAiIGN5PSI2Ny41IiByPSIzLjIiIGZpbGw9IiM5NGEzYjgiIG9wYWNpdHk9IjAuMjUiLz4KICA8bGluZSB4MT0iMzkuMCIgeTE9Ijc4LjAiIHgyPSIzOS4wIiB5Mj0iODIuMCIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGxpbmUgeDE9IjI5LjkiIHkxPSI2Mi4zIiB4Mj0iMjYuNCIgeTI9IjYwLjMiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxLjIiIG9wYWNpdHk9IjAuMiIvPgogIDxsaW5lIHgxPSI0OC4xIiB5MT0iNjIuMyIgeDI9IjUxLjYiIHkyPSI2MC4zIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIiLz4KICA8Y2lyY2xlIGN4PSIwLjAiIGN5PSIxMzUuMSIgcj0iOC41IiBmaWxsPSJub25lIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIyIi8+CiAgPGNpcmNsZSBjeD0iMC4wIiBjeT0iMTM1LjEiIHI9IjMuMiIgZmlsbD0iIzk0YTNiOCIgb3BhY2l0eT0iMC4yNSIvPgogIDxsaW5lIHgxPSIwLjAiIHkxPSIxNDUuNiIgeDI9IjAuMCIgeTI9IjE0OS42IiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIiLz4KICA8bGluZSB4MT0iLTkuMSIgeTE9IjEyOS44IiB4Mj0iLTEyLjYiIHkyPSIxMjcuOCIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGxpbmUgeDE9IjkuMSIgeTE9IjEyOS44IiB4Mj0iMTIuNiIgeTI9IjEyNy44IiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIiLz4KICA8Y2lyY2xlIGN4PSI3OC4wIiBjeT0iMTM1LjEiIHI9IjguNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yMiIvPgogIDxjaXJjbGUgY3g9Ijc4LjAiIGN5PSIxMzUuMSIgcj0iMy4yIiBmaWxsPSIjOTRhM2I4IiBvcGFjaXR5PSIwLjI1Ii8+CiAgPGxpbmUgeDE9Ijc4LjAiIHkxPSIxNDUuNiIgeDI9Ijc4LjAiIHkyPSIxNDkuNiIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGxpbmUgeDE9IjY4LjkiIHkxPSIxMjkuOCIgeDI9IjY1LjQiIHkyPSIxMjcuOCIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGxpbmUgeDE9Ijg3LjEiIHkxPSIxMjkuOCIgeDI9IjkwLjYiIHkyPSIxMjcuOCIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+Cjwvc3ZnPgo="),
       linear-gradient(180deg, #1e1b4b 0%, #020617 55%);
     background-repeat: repeat, no-repeat;
     background-size: 78px 135.1px, 100% 100%;
   }
+  .app-main { flex: 1; overflow-y: auto; padding: 18px 20px; }
   .app-main .panel:last-child { margin-bottom: 0; }
 
   .app-chat { height: 210px; flex-shrink: 0; border-top: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; }
@@ -358,6 +406,21 @@
   .manual-fighter-card { flex: 1; min-width: 220px; border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #000; }
   .manual-fighter-card.mine { border-top: 3px solid var(--amber); }
   .manual-fighter-card.theirs { border-top: 3px solid var(--muted2); }
+  /* A hit landing should read as an impact, not just a bar quietly draining -- a brief
+     brightness flash plus a horizontal shake on the fighter that just took damage, timed to the
+     turn/step transition that dealt it. Runs once per re-render (a fresh element every time, per
+     renderManualBattleState's innerHTML="" full-rebuild), not looped or replayed on later
+     unrelated re-renders -- only when an actual HP decrease was detected for that side. */
+  @keyframes hit-flash {
+    0% { filter: brightness(1); transform: translateX(0); }
+    12% { filter: brightness(2.4) saturate(1.6); transform: translateX(-5px); }
+    28% { transform: translateX(4px); }
+    44% { transform: translateX(-3px); }
+    60% { transform: translateX(2px); }
+    78% { transform: translateX(-1px); }
+    100% { filter: brightness(1); transform: translateX(0); }
+  }
+  .hit-flash { animation: hit-flash 0.4s ease-out; }
   .manual-fighter-side-label { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
   .manual-fighter-name { font-size: 0.95rem; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 7px; }
   .manual-bar-row { margin-bottom: 8px; }
@@ -387,13 +450,32 @@
      Lock in button included -- would be permanently unreachable on any viewport shorter than
      the diagram. */
   .typechart-screen { height: 100vh; overflow-y: auto; padding: 32px 16px 190px; box-sizing: border-box; }
-  .typechart-body { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; justify-content: center; max-width: 1520px; margin: 0 auto; }
-  .typechart-svg-wrap { width: 100%; flex-shrink: 0; }
-  .typechart-svg-wrap svg { width: 100%; }
+  /* Grid, not flex: with flex, `justify-content: center` centers the SVG+panel pair as one
+     group, which pushes the diagram itself left of true center to make room for the panel.
+     A 3-column grid with two equal (1fr) outer tracks flanking a fixed-content middle track
+     keeps the diagram (middle column) genuinely centered regardless of the panel's width --
+     the panel sits in the right track and is free to be off-center, exactly like the outer
+     left track is an intentional empty mirror of it. Falls back to a single stacked column
+     on viewports too narrow to fit both side by side (see the media query below). */
+  .typechart-body {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: start; gap: 28px; max-width: 1520px; margin: 0 auto;
+  }
+  .typechart-svg-wrap { grid-column: 2; width: 100%; }
+  .typechart-info-panel { grid-column: 3; justify-self: stretch; }
+  @media (max-width: 600px) {
+    .typechart-body { grid-template-columns: 1fr; }
+    .typechart-svg-wrap, .typechart-info-panel { grid-column: 1; justify-self: stretch; }
+  }
+  /* The tessellation reads as clutter directly behind the diagram's own lines/arrows, so it's
+     masked out there specifically: a solid --bg circle over the dense cluster area, fading to
+     fully transparent by the diagram's outer edge so the page's normal background reappears
+     smoothly around it (and still shows normally everywhere else -- heading, info panel, banner). */
+  .typechart-svg-wrap svg { display: block; width: 100%; margin: 0 auto; background: radial-gradient(circle at center, var(--bg) 0%, var(--bg) 45%, transparent 75%); }
   .typechart-heading { font-size: 1.4rem; font-weight: 600; color: var(--amber); margin: 0 0 4px; text-align: center; }
   .typechart-subtitle { color: var(--muted); font-size: 0.9rem; margin: 0 0 24px; text-align: center; }
   .typechart-info-panel {
-    flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 16px;
+    min-width: 240px; display: flex; flex-direction: column; gap: 16px;
     background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; min-height: 420px;
   }
   .typechart-hint { color: var(--muted); font-size: 0.88rem; line-height: 1.6; margin: 0; }
@@ -420,6 +502,69 @@
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
   .typechart-banner-prompt { color: var(--muted2); font-size: 1.1rem; text-align: center; margin: 0; }
+
+  /* ---- Standardized tutorial popup (see showTutorialPopup below). A real modal, not a
+     tooltip: a fixed, full-viewport, high-z-index overlay dims and intercepts every pointer
+     event aimed at whatever's behind it -- nothing under it can be clicked, hovered, or have its
+     text selected while a tutorial message is up, deliberately, so a first-time explanation
+     can't be half-missed by a stray click landing on the game underneath it. There's no backdrop-
+     click-to-dismiss and no Escape handler for the same reason: the message closes only via its
+     own button, once actually acknowledged. ---- */
+  .tutorial-overlay {
+    position: fixed; inset: 0; z-index: 500; background: rgba(2,6,23,0.8);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  /* Anchored/placed variants position the box themselves (see showTutorialPopup), so the overlay
+     stops being the thing that centers it -- it still covers and click-blocks the full viewport,
+     but its own background is handled differently in each case (see below) rather than the flat
+     dim every corner of a plain centered popup gets. */
+  .tutorial-overlay.tutorial-overlay-anchored,
+  .tutorial-overlay.tutorial-overlay-placed { display: block; padding: 0; }
+  /* Anchored specifically: the DIM comes from .tutorial-highlight's own box-shadow below, not
+     from this element's background -- a real spotlight cutout (the target's own rectangle stays
+     fully lit, everything else dims) rather than a highlight ring drawn on TOP of an already-
+     uniformly-dark page, which would leave the "highlighted" button dimmed like everything else. */
+  .tutorial-overlay.tutorial-overlay-anchored { background: transparent; }
+  .tutorial-box {
+    background: var(--panel); border: 1px solid var(--amber); border-radius: 12px;
+    max-width: 440px; width: 100%; padding: 24px 26px; box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+  }
+  /* Placed (screen-corner, no specific element) and anchored (specific element) boxes are
+     positioned in JS via inline left/top, not flex-centered -- max-width still caps their width,
+     but they need an explicit width or they'd only ever be as wide as their content demands. */
+  .tutorial-box-placed, .tutorial-box-anchored { position: fixed; width: 380px; }
+  .tutorial-title { color: var(--amber); font-size: 1.1rem; font-weight: 600; margin: 0 0 12px; }
+  .tutorial-body { color: var(--text); font-size: 0.92rem; line-height: 1.65; margin: 0 0 20px; }
+  .tutorial-body p { margin: 0 0 10px; }
+  .tutorial-body p:last-child { margin-bottom: 0; }
+  .tutorial-actions { display: flex; justify-content: flex-end; }
+  .tutorial-actions .primary { width: auto; margin-top: 0; padding-left: 22px; padding-right: 22px; }
+
+  /* The spotlight itself: sized/positioned in JS to exactly match the anchor element's real
+     bounding box. Its own area is fully transparent (so the real page shows through, undimmed,
+     lit) -- the 9999px spread box-shadow is what actually paints the dim over literally
+     everything else on the page in one pass, standard technique for this effect. A slimmer amber
+     spread + border draws attention to the cutout's edge without needing a separate element.
+     pointer-events:none so clicks still land on .tutorial-overlay beneath it (blocked), not on
+     whatever real button happens to be highlighted -- gesturing at a button here means "look
+     here," not "you may now click this," consistent with the rest of this modal only closing via
+     its own button. */
+  .tutorial-highlight {
+    position: fixed; z-index: 500; border-radius: 8px; border: 2px solid var(--amber);
+    box-shadow: 0 0 0 9999px rgba(2,6,23,0.82), 0 0 0 5px rgba(251,191,36,0.18), 0 0 22px 3px rgba(251,191,36,0.4);
+    pointer-events: none; transition: left 0.15s ease, top 0.15s ease, width 0.15s ease, height 0.15s ease;
+  }
+  /* Speech-bubble style pointer: a small rotated square, two of its four borders hidden so only
+     an amber "V" or "^" shape shows, matching the panel's own background/border so it reads as
+     part of the box rather than a separate shape floating next to it. */
+  .tutorial-box-anchored::after {
+    content: ""; position: absolute; width: 14px; height: 14px; background: var(--panel);
+    border: 1px solid var(--amber); transform: rotate(45deg);
+  }
+  .tutorial-box-anchored[data-arrow-side="bottom"]::after { top: -8px; left: 50%; margin-left: -7px; border-right: none; border-bottom: none; }
+  .tutorial-box-anchored[data-arrow-side="top"]::after { bottom: -8px; left: 50%; margin-left: -7px; border-left: none; border-top: none; }
+  .tutorial-box-anchored[data-arrow-side="left"]::after { right: -8px; top: 50%; margin-top: -7px; border-bottom: none; border-left: none; }
+  .tutorial-box-anchored[data-arrow-side="right"]::after { left: -8px; top: 50%; margin-top: -7px; border-top: none; border-right: none; }
 </style>
 </head>
 <body>
@@ -633,6 +778,38 @@ async function fetchAbilityOptions(cls, aff) {
 function replayLink(battleId) {
   return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}`, target: "_blank" }, STRINGS.battle.watchReplay);
 }
+// A history row's "what was this actually" tag -- your own team is always fully known, but the
+// opponent's is only as revealed as what /battles' summarizeTeams computed server-side (a bench
+// slot that never went active comes back as `null`, rendered as "???" here rather than leaking
+// something the player never actually saw during the fight).
+function teamAffinityPill(aff) {
+  if (!aff) return el("span", { class: "teams-summary-pill unknown" }, STRINGS.battle.unrevealedFighter);
+  const color = AFFINITY_COLOR[aff] || "#8B8F98";
+  return el("span", { class: "teams-summary-pill", style: `background:${tintBg(color, 0.18)}; color:${color}; border-color:${tintBg(color, 0.5)};` }, AFFINITY_LABEL[aff] || aff);
+}
+function teamsSummarySide(team, side) {
+  const children = [];
+  team.forEach((aff, i) => {
+    if (i > 0) children.push(", ");
+    children.push(teamAffinityPill(aff));
+  });
+  return el("span", { class: `teams-summary-side ${side}` }, children);
+}
+function teamsSummaryTag(leftTeam, rightTeam) {
+  return el("div", { class: "teams-summary" }, [
+    teamsSummarySide(leftTeam, "left"),
+    el("span", { class: "teams-summary-vs" }, STRINGS.battle.teamsSummaryVs),
+    teamsSummarySide(rightTeam, "right"),
+  ]);
+}
+// Tier 1's early-game track auto-grants a free teammate at scripted points (see
+// game/earlyGameTrack.js) -- the character just lands on the bench, so this is the only signal
+// telling the player it happened and that they need to go activate it themselves.
+function appendTeammateGrantedNotices(container, teammatesGranted) {
+  for (const aff of teammatesGranted || []) {
+    container.appendChild(el("div", { class: "notice-box" }, STRINGS.battle.teammateGranted(AFFINITY_LABEL[aff] || aff)));
+  }
+}
 // score is "yourAlive-theirAlive" (e.g. "0-3") -- how many characters each side had left standing
 // when the battle ended, not just who won. Derived from the record's own last-turn bench state,
 // no server change needed since battleEngine.js already snapshots alive/dead per bench slot.
@@ -719,6 +896,87 @@ function sidebarToggle(side, sidebarEl) {
   return { rail, resizeHandle };
 }
 
+// ---------------- Standardized tutorial popup: a real modal (dims and blocks the rest of the
+// page, no backdrop-click or Escape shortcut -- see the .tutorial-overlay CSS comment for why),
+// meant to be the one shared mechanism every tutorial/onboarding moment in the app uses, rather
+// than each screen inventing its own explanation UI. `body` is a string or array of strings (one
+// paragraph each), so a longer explanation doesn't have to be crammed into one dense block.
+// opts: { title, body, buttonLabel, onClose } ----
+// opts, beyond title/body/buttonLabel/onClose:
+//   anchorTo   - an element to spotlight and point at (see .tutorial-highlight's CSS comment for
+//                how the cutout itself works). The box is placed on whichever side has room.
+//   placement  - preferred side for an anchored box: "top" | "bottom" | "left" | "right"
+//                (default "bottom"), used if it fits; falls back to whichever side actually does.
+//   screenArea - for a box with no specific element to point at, but that still shouldn't sit
+//                dead center: "top-left" | "top-right" | "bottom-left" | "bottom-right".
+// Plain centered (today's default) when neither anchorTo nor screenArea is given.
+function showTutorialPopup({ title, body, buttonLabel, onClose, anchorTo, placement, screenArea } = {}) {
+  const paragraphs = (Array.isArray(body) ? body : [body]).filter(Boolean).map((p) => el("p", {}, p));
+  const closeBtn = el("button", { class: "primary" }, buttonLabel || STRINGS.tutorial.gotIt);
+  const boxClass = anchorTo ? "tutorial-box tutorial-box-anchored" : screenArea ? "tutorial-box tutorial-box-placed" : "tutorial-box";
+  const box = el("div", { class: boxClass }, [
+    title ? el("h2", { class: "tutorial-title" }, title) : null,
+    el("div", { class: "tutorial-body" }, paragraphs),
+    el("div", { class: "tutorial-actions" }, [closeBtn]),
+  ]);
+  const overlayClass = anchorTo ? "tutorial-overlay tutorial-overlay-anchored" : screenArea ? "tutorial-overlay tutorial-overlay-placed" : "tutorial-overlay";
+  const overlay = el("div", { class: overlayClass }, [box]);
+  let highlight = null;
+
+  const MARGIN = 16, GAP = 14;
+  function positionAnchored() {
+    if (!document.body.contains(anchorTo)) return;
+    const r = anchorTo.getBoundingClientRect();
+    if (!highlight) { highlight = el("div", { class: "tutorial-highlight" }); overlay.insertBefore(highlight, box); }
+    highlight.style.left = `${r.left - 6}px`;
+    highlight.style.top = `${r.top - 6}px`;
+    highlight.style.width = `${r.width + 12}px`;
+    highlight.style.height = `${r.height + 12}px`;
+
+    const bw = box.offsetWidth, bh = box.offsetHeight;
+    // Whichever side was asked for, if it doesn't actually fit in the viewport, fall through to
+    // the next side that does, in a fixed order -- a box that would render partly off-screen
+    // defeats the entire point of pointing at something.
+    const fits = {
+      bottom: r.bottom + GAP + bh <= window.innerHeight,
+      top: r.top - GAP - bh >= 0,
+      right: r.right + GAP + bw <= window.innerWidth,
+      left: r.left - GAP - bw >= 0,
+    };
+    const order = [placement, "bottom", "top", "right", "left"].filter(Boolean);
+    const side = order.find((s) => fits[s]) || "bottom";
+
+    let left, top;
+    if (side === "bottom") { left = r.left + r.width / 2 - bw / 2; top = r.bottom + GAP; }
+    else if (side === "top") { left = r.left + r.width / 2 - bw / 2; top = r.top - bh - GAP; }
+    else if (side === "right") { left = r.right + GAP; top = r.top + r.height / 2 - bh / 2; }
+    else { left = r.left - bw - GAP; top = r.top + r.height / 2 - bh / 2; }
+    left = Math.max(MARGIN, Math.min(left, window.innerWidth - bw - MARGIN));
+    top = Math.max(MARGIN, Math.min(top, window.innerHeight - bh - MARGIN));
+    box.style.left = `${left}px`;
+    box.style.top = `${top}px`;
+    box.setAttribute("data-arrow-side", side);
+  }
+  function positionInCorner() {
+    const bw = box.offsetWidth, bh = box.offsetHeight;
+    const top = screenArea.startsWith("top");
+    const leftSide = screenArea.endsWith("left");
+    box.style.left = leftSide ? `${MARGIN}px` : `${window.innerWidth - bw - MARGIN}px`;
+    box.style.top = top ? `${MARGIN}px` : `${window.innerHeight - bh - MARGIN}px`;
+  }
+  const reposition = anchorTo ? positionAnchored : screenArea ? positionInCorner : null;
+
+  closeBtn.addEventListener("click", () => {
+    if (reposition) window.removeEventListener("resize", reposition);
+    overlay.remove();
+    if (onClose) onClose();
+  });
+  document.body.appendChild(overlay);
+  if (reposition) { reposition(); window.addEventListener("resize", reposition); }
+  closeBtn.focus();
+  return overlay;
+}
+
 // ---------------- Type-chart character picker: wraps public/typechart.js's diagram with this
 // app's API call + navigation, since typechart.js itself knows nothing about POST /characters or
 // this app's screen-swap convention. Used both for the mandatory first-fighter gate below (no
@@ -732,11 +990,19 @@ function showCharacterPicker({ user, heading, cancelable, onCancel }) {
     heading,
     tokens: user,
     cancelable,
+    isFirstPick: !cancelable,
     onCancel,
     onLock: async (cls, aff) => {
       await api("/characters", { method: "POST", body: JSON.stringify({ cls, aff }) });
       const fresh = await api("/me");
       renderDashboard(fresh.user);
+      // Only on the mandatory first-fighter gate (not "Create Character" from the dashboard
+      // later) -- a brand-new player has just picked their starter and is about to see the
+      // dashboard for the very first time, the one moment the early-game track's whole shape
+      // (fixed fights, teammates on the bench, the boss) actually needs explaining.
+      if (!cancelable) {
+        showTutorialPopup({ title: STRINGS.tutorial.firstCampaignTitle, body: STRINGS.tutorial.firstCampaignBody });
+      }
     },
   });
 }
@@ -811,6 +1077,7 @@ function renderDashboard(user) {
       const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : (data.coin !== undefined ? STRINGS.battle.rewardPlainCoin(data.coin) : "");
       battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
       battleResult.appendChild(replayLink(data.battleId));
+      appendTeammateGrantedNotices(battleResult, data.teammatesGranted);
       await refreshAll();
     } catch (e) {
       battleError.textContent = e.message;
@@ -1265,7 +1532,7 @@ function renderDashboard(user) {
       el("div", { class: "manual-bar-track" }, [el("div", { class: "manual-bar-fill", style: `width:${pct}%; background:${color};` })]),
     ]);
   }
-  function manualFighterCard(sideLabel, snapshot, isMine) {
+  function manualFighterCard(sideLabel, snapshot, isMine, hit) {
     const f = snapshot.active;
     const affColor = AFFINITY_COLOR[f.aff] || "#8B8F98";
     const hpFrac = f.maxHp > 0 ? f.hp / f.maxHp : 0;
@@ -1279,7 +1546,7 @@ function renderDashboard(user) {
       }, known ? "" : "?");
       return dot;
     });
-    return el("div", { class: `manual-fighter-card ${isMine ? "mine" : "theirs"}` }, [
+    return el("div", { class: `manual-fighter-card ${isMine ? "mine" : "theirs"} ${hit ? "hit-flash" : ""}` }, [
       el("div", { class: "manual-fighter-side-label" }, sideLabel),
       el("div", { class: "manual-fighter-name" }, [
         el("span", { class: "aff-dot", style: `background:${affColor}` }),
@@ -1296,9 +1563,21 @@ function renderDashboard(user) {
   const manualPanel = el("div", { class: "panel" }, [sectionLabel("swords", STRINGS.manualBattle.sectionLabel), manualBattleBox]);
   manualPanel.style.display = "none";
 
+  // Tracks the previous render's snapshot purely to detect "this side's HP just dropped" for the
+  // hit-flash animation -- reset to null at both entry points below (a fresh battle start, or
+  // resuming one already in progress) so the very first render of a session never falsely
+  // flashes by comparing against a DIFFERENT battle's leftover state.
+  let prevManualSnapshot = null;
+  function manualSideTookDamage(prev, snap) {
+    if (!prev) return false;
+    const f = snap.active, p = prev.active;
+    return f.aff === p.aff && f.cls === p.cls && f.hp < p.hp;
+  }
+
   async function startManualBattle(mode, cls) {
     setCenterView("manual");
     manualBattleBox.innerHTML = "";
+    prevManualSnapshot = null;
     const opponentLabel = mode === "ladder" ? STRINGS.battle.farmLadder(cls) : STRINGS.battle.fightCampaign;
     manualBattleBox.appendChild(el("p", { class: "empty-note" }, STRINGS.manualBattle.starting(opponentLabel)));
     try {
@@ -1315,6 +1594,7 @@ function renderDashboard(user) {
     try {
       const data = await api("/battle/manual/state");
       setCenterView("manual");
+      prevManualSnapshot = null;
       renderManualBattleState(data.state);
     } catch (e) { /* no manual battle in progress -- nothing to resume */ }
   }
@@ -1330,6 +1610,7 @@ function renderDashboard(user) {
         const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : "";
         battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
         battleResult.appendChild(replayLink(data.battleId));
+        appendTeammateGrantedNotices(battleResult, data.teammatesGranted);
         await refreshAll();
       } else {
         renderManualBattleState(data.state);
@@ -1354,10 +1635,13 @@ function renderDashboard(user) {
   });
 
   function renderManualBattleState(state) {
+    const hitLeft = manualSideTookDamage(prevManualSnapshot && prevManualSnapshot.left, state.left);
+    const hitRight = manualSideTookDamage(prevManualSnapshot && prevManualSnapshot.right, state.right);
+    prevManualSnapshot = state;
     manualBattleBox.innerHTML = "";
     manualBattleBox.appendChild(el("div", { class: "manual-fighters" }, [
-      manualFighterCard(STRINGS.manualBattle.youLabel, state.left, true),
-      manualFighterCard(STRINGS.manualBattle.opponentLabel, state.right, false),
+      manualFighterCard(STRINGS.manualBattle.youLabel, state.left, true, hitLeft),
+      manualFighterCard(STRINGS.manualBattle.opponentLabel, state.right, false, hitRight),
     ]));
 
     if (state.lastTurn && state.lastTurn.log.length) {
@@ -1545,12 +1829,24 @@ function renderDashboard(user) {
       const isOpen = expandedCharId === c.id;
 
       const toggleBtn = el("button", { class: "secondary" }, isActive ? STRINGS.roster.benchButton : STRINGS.roster.activateButton);
-      if (!isActive && nextFreeSlot === null) toggleBtn.disabled = true;
       toggleBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
         toggleBtn.disabled = true;
         try {
-          await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: isActive ? null : nextFreeSlot }) });
+          if (isActive) {
+            await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: null }) });
+          } else if (nextFreeSlot !== null) {
+            await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: nextFreeSlot }) });
+          } else {
+            // No free slot -- swap in for whoever's occupying slot 0 (the only slot at Tier 1,
+            // and the predictable choice at any tier): free that slot first, then take it. This
+            // is the only way to bring in a benched character (e.g. an early-game-track
+            // teammate, see game/earlyGameTrack.js) once the roster is already full for the
+            // tier -- previously this button was just disabled here instead.
+            const occupant = roster.find((r) => r.slot_position === 0);
+            if (occupant) await api(`/characters/${occupant.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: null }) });
+            await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: 0 }) });
+          }
           await refreshAll();
         } catch (err) {
           createError.textContent = err.message;
@@ -1569,8 +1865,9 @@ function renderDashboard(user) {
         onmouseleave: (e) => { e.currentTarget.style.background = restTint; },
       }, [
         el("span", { class: "name" }, [
-          el("span", { class: "aff-dot", style: `background:${affColor}` }),
+          renderBadgeIcon(c.aff, 16),
           STRINGS.roster.nameDisplay(c.aff, c.cls),
+          el("span", { class: "level-badge" }, STRINGS.roster.levelBadge(c.level)),
         ]),
         el("div", { class: "actions" }, [
           el("span", { class: `badge ${isActive ? "active" : ""}` }, isActive ? STRINGS.roster.activeSlot(c.slot_position) : STRINGS.roster.benched),
@@ -1587,6 +1884,36 @@ function renderDashboard(user) {
   // saved the instant it's clicked (no separate save step) via POST /characters/:id/loadout.
   // Slot 1/2 are shown for context but aren't choices -- they're automatic (own basic, fixed
   // signature), same as the real battle engine treats them.
+  // Character level: a meta-progression stat (see /characters/:id/levelup in index.js), not a
+  // battle-setup choice like boots/loadout below -- shown as its own block for that reason. Cap
+  // is account-wide (state.user.campaign_levels_beaten + 1), not per-character, so leveling one
+  // fighter up doesn't cost any other fighter's headroom, but the ceiling itself only rises by
+  // beating more campaign levels.
+  function buildLevelUpRow(c) {
+    const cap = (state.user.campaign_levels_beaten || 0) + 1;
+    const atCap = c.level >= cap;
+    const cost = c.level;
+    const levelUpBtn = el("button", { class: "secondary" }, c.cls === "Wark" ? STRINGS.roster.levelUpCostWark(cost) : STRINGS.roster.levelUpCost(cost, c.cls));
+    levelUpBtn.disabled = atCap;
+    levelUpBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      levelUpBtn.disabled = true;
+      try {
+        await api(`/characters/${c.id}/levelup`, { method: "POST" });
+        await refreshAll();
+      } catch (err) {
+        createError.textContent = STRINGS.roster.levelUpFailed(err.message);
+        createError.classList.add("show");
+        levelUpBtn.disabled = false;
+      }
+    });
+    return el("div", { class: "slot-block" }, [
+      el("div", { class: "slot-label" }, STRINGS.roster.levelSectionLabel(c.level)),
+      el("div", { class: "level-up-row" }, [levelUpBtn]),
+      atCap ? el("div", { class: "level-up-cap-note" }, STRINGS.roster.levelCapNote(cap)) : null,
+    ]);
+  }
+
   function buildCharEditor(c) {
     const container = el("div", { class: "char-editor" }, [el("div", { class: "editor-loading" }, STRINGS.roster.editorLoading)]);
 
@@ -1599,8 +1926,11 @@ function renderDashboard(user) {
       })),
     ]);
 
+    const levelRow = buildLevelUpRow(c);
+
     fetchAbilityOptions(c.cls, c.aff).then((opts) => {
       container.innerHTML = "";
+      container.appendChild(levelRow);
       container.appendChild(bootsRow);
 
       container.appendChild(el("div", { class: "slot-block" }, [
@@ -1654,12 +1984,13 @@ function renderDashboard(user) {
       return;
     }
     for (const b of battles) {
-      historyBox.appendChild(el("div", { class: "history-row" }, [
+      historyBox.appendChild(el("div", { class: "history-row battle-history-row" }, [
         el("span", {}, [
           STRINGS.battle.historyOpponentLine(b.opponent_kind, b.opponent_ref),
           el("span", { class: `badge ${b.winner === "L" ? "active" : ""}` }, b.winner === "L" ? STRINGS.battle.outcomeWon : b.winner === "R" ? STRINGS.battle.outcomeLost : STRINGS.battle.outcomeDraw),
           el("div", { class: "history-meta" }, b.created_at),
         ]),
+        teamsSummaryTag(b.leftTeam || [], b.rightTeam || []),
         replayLink(b.id),
       ]));
     }
@@ -1673,8 +2004,13 @@ function renderDashboard(user) {
     statMelee.textContent = String(me.user.melee_tokens);
     statRanged.textContent = String(me.user.ranged_tokens);
     subtitle.textContent = STRINGS.battle.tierLevel(me.user.tier, me.user.level);
-    campaignBtn.disabled = me.user.level === 10;
-    campaignBtn.title = me.user.level === 10 ? STRINGS.battle.tierBossNotImplemented : "";
+    // Level 10 is only a real, fightable boss for Tier 1 right now (see game/earlyGameTrack.js);
+    // Tier 2+ bosses are still the honest "not implemented" stub, so the button stays disabled
+    // there -- but disabling it unconditionally at level 10 (the original rule, from before Tier
+    // 1's boss existed) would permanently wall a Tier 1 player out of their own boss fight.
+    const bossNotImplemented = me.user.level === 10 && me.user.tier !== 1;
+    campaignBtn.disabled = bossNotImplemented;
+    campaignBtn.title = bossNotImplemented ? STRINGS.battle.tierBossNotImplemented : "";
     renderTeamStrip(me.roster, me.user.tier);
     renderRoster(me.roster, me.user.tier);
     renderHistory(historyData.battles);

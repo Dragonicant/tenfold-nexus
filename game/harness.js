@@ -9,7 +9,11 @@ const CLASSES = {
   Magic: { defense: 90, maxMana: 200, affinities: ["Water", "Fire", "Nature"] },
   Melee: { defense: 110, maxMana: 50, affinities: ["Slash", "Stab", "Smash"] },
   Ranged: { defense: 100, maxMana: 100, affinities: ["Bow", "LightCrossbow", "HeavyCrossbow"] },
-  Wark: { defense: 120, maxMana: 50, affinities: ["Wark"] },
+  // Defense 140, not the original 120 -- see EARLY_GAME_TRACK_DESIGN.md, paired with the Wark
+  // Basic power buff below. Unbuffed, Wark had a genuine 0% basics-only win rate against all 9
+  // other types (no affinity/class advantage in either direction, ever, plus the lowest basic
+  // power in the game); this buff brings it to a mixed profile instead of dead on arrival.
+  Wark: { defense: 140, maxMana: 50, affinities: ["Wark"] },
 };
 
 // Magic > Melee > Ranged > Magic, attacker-only 1.25x
@@ -75,7 +79,12 @@ function glowFor(hex) { return { boxShadow: `0 0 0 1px ${hex}, 0 0 14px 2px ${he
 
 // Basic attacks — power/effects are CONFIRMED, mana costs are TBD placeholders
 const BASICS = {
-  Water: { name: "Water Basic", power: 100, manaCost: 10, manaCostTBD: false, speedMod: 0, tag: null, note: "Fixed 10 Mana cost (unique exception to the 10%-of-max rule)." },
+  // +1 Speed (0 -> 1) and a conditional power tag, not a flat power buff -- see
+  // EARLY_GAME_TRACK_DESIGN_v2.md. A flat 110-120 power was explicitly rejected (120 exactly
+  // matches Fire's basic, which would make Water strictly redundant with Fire); a flat Defense
+  // buff was also rejected (Magic's low Defense is Water's own class-level tradeoff for the
+  // largest Mana pool in the game). Speed was the only lever that didn't hit either wall.
+  Water: { name: "Water Basic", power: 100, manaCost: 10, manaCostTBD: false, speedMod: 1, tag: "power_if_first", tagValue: 0.20, note: "+1 Speed this turn. +20% Power (120 total) if Water user acts first. Fixed 10 Mana cost (unique exception to the 10%-of-max rule)." },
   Fire: { name: "Fire Basic", power: 120, manaCost: 20, manaCostTBD: false, speedMod: 0, tag: null, note: "10% of Magic max Mana (200)." },
   Nature: { name: "Nature Basic", power: 80, manaCost: 20, manaCostTBD: false, speedMod: 0, tag: "lifesteal_pct", tagValue: 0.5, note: "Heals user for 50% of damage dealt. 10% of Magic max Mana (200)." },
   Stab: { name: "Stab Basic", power: 100, manaCost: 5, manaCostTBD: false, speedMod: 1, tag: null, note: "+1 Speed this turn. 10% of Melee max Mana (50)." },
@@ -84,7 +93,10 @@ const BASICS = {
   Bow: { name: "Bow Basic", power: 90, manaCost: 10, manaCostTBD: false, speedMod: 2, tag: null, note: "+2 Speed this turn. 10% of Ranged max Mana (100)." },
   HeavyCrossbow: { name: "Heavy Crossbow Basic", power: 130, manaCost: 10, manaCostTBD: false, speedMod: -2, tag: null, note: "-2 Speed this turn. 10% of Ranged max Mana (100)." },
   LightCrossbow: { name: "Light Crossbow Basic", power: 100, manaCost: 10, manaCostTBD: false, speedMod: 0, tag: "reduce_opp_power_if_first", tagValue: 0.20, note: "If user acts first, opponent's Power is reduced 20% this turn. 10% of Ranged max Mana (100)." },
-  Wark: { name: "Wark Basic", power: 70, manaCost: 5, manaCostTBD: false, speedMod: -3, tag: null, note: "Heavily tanky, low damage, slow. \"Wark\" (short for Bulwark) is a placeholder single value — this class sits outside the 9-affinity chart entirely (always neutral 1.0x affinity multiplier). Utility abilities not designed yet." },
+  // Power 88, not the original 70 -- see EARLY_GAME_TRACK_DESIGN_v2.md (paired with the Defense
+  // buff on CLASSES.Wark above). 88 was the value found to cleanly self-cover exactly 4 opponents
+  // (Nature, Slash, Stab, Bow), matching every other affinity's solo-opening shape.
+  Wark: { name: "Wark Basic", power: 88, manaCost: 5, manaCostTBD: false, speedMod: -3, tag: null, note: "Heavily tanky, low damage, slow. \"Wark\" (short for Bulwark) is a placeholder single value — this class sits outside the 9-affinity chart entirely (always neutral 1.0x affinity multiplier). Utility abilities not designed yet." },
 };
 
 // Class-specific pool (Slot 3 includes these + the other two basics of the class)
@@ -219,6 +231,7 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
   }
   let power = action.power;
   if (action.tag === "power_if_second" && actsSecond) power *= 1 + action.tagValue;
+  if (action.tag === "power_if_first" && actsFirst) power *= 1 + action.tagValue;
   if (action.effect === "snipe" && actsFirst) power *= 1.4;
   if (action.effect === "impale" && actsFirst) power += 40; // "still faster despite the self-penalty"
   if (powerReduction) power *= 1 - powerReduction;
@@ -228,14 +241,28 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
   let mysticMult = 1;
   if (attacker.mysticArmed) { mysticMult = 1.5; }
 
+  // Level advantage: a meta-progression stat (see /characters/:id/levelup in index.js), not
+  // something set at battle creation like boots -- the higher-level fighter gets a flat
+  // (levelA - levelB)% boost, one-sided (no penalty for the lower-level side), same shape as the
+  // class triangle's own attacker-only bonus. Computed fresh per hit, since it depends on
+  // whichever specific opponent is being fought this instant, not a fixed per-fighter value.
+  // Power's share follows the SAAB/Class/Affinity/Mystic convention (a separate, explicitly
+  // labeled multiplier) rather than being silently folded into the displayed Power number the
+  // way boots' powerMult is; Defense's share follows Toughen/boots' convention instead (folded
+  // into defMult, reflected only in the displayed Def(x) value) since defense-side adjustments
+  // have never gotten their own labeled term here.
+  const levelDiff = (attacker.level || 1) - (defender.level || 1);
+  const attackerLevelMult = levelDiff > 0 ? 1 + levelDiff / 100 : 1;
+  const defenderLevelMult = levelDiff < 0 ? 1 + -levelDiff / 100 : 1;
+
   const isOwnAffinity = action.isBasic && action.aff === attacker.aff;
   const saab = isOwnAffinity ? 1.25 : 1.0;
   const cMult = classAffinityMult(attacker.cls, defender.cls);
   const aAff = action.isBasic ? action.aff : attacker.aff;
   const aMult = affinityMult(aAff, defender.aff);
-  const defMult = getDefMult(defender);
+  const defMult = getDefMult(defender) * defenderLevelMult;
 
-  const totalMult = saab * cMult * aMult * mysticMult;
+  const totalMult = saab * cMult * aMult * mysticMult * attackerLevelMult;
   let dmg = Math.round(2.0 * power * (100 / (defender.defense * defMult)) * totalMult);
   dmg = Math.max(1, dmg);
   // Deliberately NOT clamped to defender.hp here. That clamp used to exist purely to avoid a
@@ -257,6 +284,7 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
   if (cMult !== 1) multParts.push(`Class x${cMult}`);
   if (aMult !== 1) multParts.push(`Affinity x${aMult}`);
   if (mysticMult !== 1) multParts.push(`Mystic x${mysticMult}`);
+  if (attackerLevelMult !== 1) multParts.push(`Level x${Math.round(attackerLevelMult * 100) / 100}`);
   events.push(
     `${action.name}: ${parts.join(" x ")}${multParts.length ? " x " + multParts.join(" x ") : ""} = ${dmg} dmg`
   );
@@ -273,18 +301,24 @@ const AFFINITY_CLASS = {};
 Object.entries(CLASSES).forEach(([cls, data]) => data.affinities.forEach((a) => (AFFINITY_CLASS[a] = cls)));
 const ALL_AFFINITIES = Object.keys(AFFINITY_CLASS);
 
-// Simulates two fighters spamming ONLY their own basic attack until one is KO'd.
-// No boots, no Slot 3/4/Special, no mana gating — isolates the pure Speed/Power/
-// SAAB/Class/Affinity math. Speed ties are a genuine 50/50 coin flip each turn.
-function makeFighter(cls, aff, boots, slot3Id, slot4Id, specialId) {
+// basicsOnly (default false) restricts this fighter to Slot 1 (own basic) only -- no Signature,
+// Slot 3/4, or Special -- used for the Tier 1 (levels 1-10) campaign track (see
+// EARLY_GAME_TRACK_DESIGN.md), which is deliberately basics-only: computeFighterMoves/
+// computeFighterSpecial in battleEngine.js are what actually enforce it, this just carries the
+// flag onto the fighter object those functions read.
+function makeFighter(cls, aff, boots, slot3Id, slot4Id, specialId, basicsOnly = false, level = 1) {
   const c = CLASSES[cls];
+  // boots is optional -- falsy (null/undefined) means no boots at all (see
+  // EARLY_GAME_TRACK_DESIGN_v2.md's "no boots exist yet" environmental rule for Tier 1). Every
+  // other boots-dependent computation in this file already guards with `if (fighter.boots)`; this
+  // one didn't, and would throw the moment a caller actually tried fielding a boot-less fighter.
   const b = BOOTS[boots];
   return {
-    cls, aff, boots, slot3Id, slot4Id, specialId,
+    cls, aff, boots, slot3Id, slot4Id, specialId, basicsOnly, level,
     maxHp: 1000, hp: 1000,
     maxMana: c.maxMana, mana: c.maxMana,
     baseDefense: c.defense,
-    defense: Math.round(c.defense * b.defenseMult),
+    defense: Math.round(c.defense * (b ? b.defenseMult : 1)),
     // Per-source boolean flags — Power/Defense totals are computed additively from these on
     // demand (see getPowerMult/getDefMult) rather than stored as a running sum, so re-selecting
     // an already-active buff can never accidentally double-count it.

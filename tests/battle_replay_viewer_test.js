@@ -26,6 +26,10 @@ async function main() {
 
   check("The viewer exposes its test hook", !!window.__replayViewer, "");
   check("The viewer starts with the dropzone visible and the player hidden", window.document.getElementById("viewer").classList.contains("active") === false);
+  // STRINGS is declared with `const` inside the inlined script, so it's a top-level lexical
+  // binding, not a `window` property -- captured here from the button's own real rendered text
+  // instead of reaching for `window.STRINGS.replay.playLabel` (which would be undefined).
+  const playLabel = window.document.getElementById("btn-play").textContent;
 
   const left = AI_PRESETS.find((p) => p.name === "The Fortress (Hard)");
   const right = AI_PRESETS.find((p) => p.name === "The Blitz (Hard)");
@@ -36,6 +40,18 @@ async function main() {
 
   check("Loading a battle switches from the dropzone to the player view", window.document.getElementById("viewer").classList.contains("active") === true);
   check("The matchup title renders the real battle's title", window.document.getElementById("matchup-names").textContent === record.title, window.document.getElementById("matchup-names").textContent);
+
+  // --- Full battle log: a static, whole-battle listing (unlike #turn-log, which only ever shows
+  // the current step and changes as you navigate) -- rendered once at load time, below "Load a
+  // different battle", so it shouldn't move when currentIndex changes. ---
+  const fullLogHtml = window.document.getElementById("full-log").innerHTML;
+  check("The full log renders a turn marker for every real turn", record.turns.every((t) => fullLogHtml.includes(`Turn ${t.turnNum}`)), "");
+  const someRealLine = record.turns[0].log.find((l) => !l.startsWith("—"));
+  check("Sanity: the first turn has at least one real (non-marker) log line", !!someRealLine, "");
+  check("The full log includes a real log line from the first turn", fullLogHtml.includes(someRealLine), someRealLine);
+  const lastTurn = record.turns[record.turns.length - 1];
+  const lastRealLine = lastTurn.log.find((l) => !l.startsWith("—"));
+  check("The full log includes a real log line from the LAST turn too (the whole battle, not just the start)", fullLogHtml.includes(lastRealLine), lastRealLine);
 
   // --- Turn 0: the record's `initial` snapshot (starting positions, before either side has
   // acted) should be the very first thing shown, not the first action already resolved.
@@ -61,6 +77,31 @@ async function main() {
   check("Turn log shows the real turn marker", logText.includes(`Turn ${firstTurn.turnNum}`), logText.slice(0, 60));
   check("Turn log shows at least one real log line from the captured battle", firstTurn.log.some((l) => !l.startsWith("—") && logText.includes(l)), "");
 
+  // --- Damage formula reveal: a real damage line renders shortened ("Side: Move: N dmg") with
+  // the number as a click target, full formula one click away (see formatLogLine/parseDamageLine
+  // in battle-replay-viewer.html). ---
+  const damageLine = record.turns.flatMap((t) => t.log).find((l) => /Power [\d.]+ x 100\/Def\(/.test(l));
+  check("Sanity: this real battle has at least one real damage line to test against", !!damageLine, "");
+  if (damageLine) {
+    const dmgValue = damageLine.match(/= (\d+) dmg$/)[1];
+    const stepIdx = window.__replayViewer.getState().steps.findIndex((s) => s.log.includes(damageLine));
+    check("Sanity: the damage line appears in some step's log", stepIdx !== -1, "");
+    if (stepIdx !== -1) {
+      window.__replayViewer.goTo(stepIdx);
+      const dmgBtn = [...window.document.querySelectorAll("#turn-log .dmg-reveal")].find((b) => b.getAttribute("data-line") === damageLine);
+      check("The damage line renders a clickable dmg-reveal button showing the real damage value", !!dmgBtn && dmgBtn.textContent.includes(dmgValue), dmgBtn ? dmgBtn.textContent : "not found");
+      check("The full formula is NOT shown by default (the fraction text is hidden until clicked)", !window.document.getElementById("turn-log").textContent.includes("100/Def"), window.document.getElementById("turn-log").textContent);
+      const tooltip = window.document.getElementById("formula-tooltip");
+      check("The formula tooltip starts hidden", tooltip.style.display !== "block", tooltip.style.display);
+      dmgBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      check("Clicking the damage number reveals the formula tooltip", tooltip.style.display === "block", tooltip.style.display);
+      check("The revealed formula shows the real damage result", tooltip.textContent.includes(dmgValue), tooltip.textContent);
+      check("The revealed formula explains the Defense fraction", tooltip.textContent.includes("Def"), tooltip.textContent);
+      dmgBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      check("Clicking the same damage number again closes the tooltip", tooltip.style.display !== "block", tooltip.style.display);
+    }
+  }
+
   // Find the first step where the SAME fighter (still active on the same side, not a fresh
   // switch-in -- comparing a switch-in's HP to the previous fighter's isn't a meaningful delta,
   // and the viewer correctly suppresses it there) actually lost or gained HP, and confirm that
@@ -82,6 +123,7 @@ async function main() {
   window.__replayViewer.goTo(2);
   const state = window.__replayViewer.getState();
   check("Navigating to step index 2 updates the internal current index", state.currentIndex === 2, `${state.currentIndex}`);
+  check("Navigating steps doesn't change the full log's content (it's static per battle)", window.document.getElementById("full-log").innerHTML === fullLogHtml, "");
 
   // --- Half-turn (finest-grained) navigation: a turn with a captured `half` (both sides took a
   // real action, no switch involved) should expand into two steps -- first action resolved, then
@@ -120,6 +162,19 @@ async function main() {
   const winnerTagText = window.document.getElementById("winner-tag").textContent;
   const expectedSubstring = record.winner === "draw" ? "Draw" : record.winner === "L" ? left.name : right.name;
   check("On the final step, the winner tag shows the correct outcome", winnerTagText.includes(expectedSubstring) || (record.winner === "draw" && winnerTagText.includes("Draw")), winnerTagText);
+
+  // --- Reaching the end during Play should pause AND return to frame 0, not just stop dead on
+  // the final frame (which would otherwise strand the viewer on a state where hitting Play again
+  // does nothing, since currentIndex is already at the last step). ---
+  window.document.getElementById("speed").value = "350"; // fast, so this doesn't need a real 30s wait
+  window.__replayViewer.goTo(finalStepIdx); // already at the end -- next tick should trigger completion
+  window.document.getElementById("btn-play").dispatchEvent(new window.Event("click"));
+  check("Clicking Play at the final frame shows Pause immediately (different label)", window.document.getElementById("btn-play").textContent !== playLabel, window.document.getElementById("btn-play").textContent);
+  await new Promise((res) => setTimeout(res, 500));
+  check("After playback completes, it auto-pauses (button reads Play again)", window.document.getElementById("btn-play").textContent === playLabel, window.document.getElementById("btn-play").textContent);
+  check("After playback completes, it returns to frame 0", window.__replayViewer.getState().currentIndex === 0, `${window.__replayViewer.getState().currentIndex}`);
+  const endTurn0Counter = window.document.getElementById("turn-counter").textContent;
+  check("Frame 0 after auto-reset reads 'Before Turn 1', same as the real starting frame", endTurn0Counter === "Before Turn 1", endTurn0Counter);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exitCode = failed ? 1 : 0;

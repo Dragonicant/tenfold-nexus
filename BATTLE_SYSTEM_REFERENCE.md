@@ -36,7 +36,7 @@ from class:
 | Magic | 90 | 200 | Water, Fire, Nature |
 | Melee | 110 | 50 | Slash, Stab, Smash |
 | Ranged | 100 | 100 | Bow, LightCrossbow, HeavyCrossbow |
-| Wark | 120 | 50 | Wark (only) |
+| Wark | 140 | 50 | Wark (only) |
 
 A fighter is defined by picking one **Class**, then one **Affinity** within that class (Wark's
 class and affinity are the same thing -- it's the one class with no internal choice). Affinity
@@ -79,7 +79,7 @@ damage = round( 2.0 × Power × (100 / (Defense × DefenseMultiplier)) × TotalM
 ```
 
 Where `TotalMultiplier` is the product of every multiplier that applies (see Section 5 for what
-each one is and when it applies): Same-Affinity-As-Basic (SAAB), Class advantage, Affinity
+each one is and when it applies): Same Affinity Attack Bonus (SAAB), Class advantage, Affinity
 advantage, and Mystic's 1.5x if armed.
 
 - **Damage is never less than 1** (a hard floor), even against a wildly over-defended target.
@@ -97,9 +97,10 @@ e.g. Snipe gets +40% Power if it acts first), and Brace's stored +100% payoff if
 
 ## 5. The multiplier system (this is the heart of the strategy layer)
 
-Four independent multipliers can apply to a single hit, and they all multiply together:
+Five independent multipliers can apply to a single hit, and they all multiply together (Level
+advantage is the exception in *where* it applies -- see its own entry below):
 
-### Same-Affinity-As-Basic (SAAB) -- 1.25x
+### Same Affinity Attack Bonus (SAAB) -- 1.25x
 Using your own basic attack (not an alt-basic from elsewhere in your class, not a signature or
 ability) always gets a flat **1.25x** bonus, since it's your fighter's own natural weapon.
 
@@ -137,6 +138,27 @@ entirely, not just as an attacker.
 Only applies to the one attack Mystic empowers (see Section 6, Specials). Stacks with
 everything above.
 
+### Level advantage -- (levelA - levelB)%, one-directional, meta-progression not a battle stat
+Every fighter also carries a **level**, raised outside of battle by spending tokens of its own
+class (Wark: one of every token type) up to a cap set by the owning account's total campaign
+progress -- see `/characters/:id/levelup` in `index.js`. This is **not** part of the loadout
+(boots, Slot 3/4, Special); it's a persistent account-side investment in one specific fighter.
+
+If the attacker is higher-level than the defender, the attacker gets a flat
+**`(attackerLevel - defenderLevel)`%** bonus. Like Class advantage, this is one-directional --
+the lower-level side gets no penalty, just no bonus. Unlike every other multiplier here, the two
+halves of this bonus land in different places, not both folded into one shared `totalMult`:
+- The **attacker's** share multiplies the total the same way SAAB/Class/Affinity/Mystic do (shown
+  as its own `Level x1.0N` term in the battle log when it applies).
+- The **defender's** share instead raises effective Defense for this hit (folded into the
+  displayed `Def(x)` value, the same way Toughen or boots' Defense multiplier already are) --
+  it does not get its own labeled log term.
+
+Two same-level fighters see none of this: both shares are exactly 1.0x, so the fight plays out
+exactly as if levels didn't exist. The size of the swing is genuinely large even at a small gap
+-- see Section 4's damage formula for why a percentage bonus compounds with everything else
+multiplicatively, not additively.
+
 ### Power buffs/debuffs -- additive, not multiplicative
 Berserk (+50%), Fierce (+100%), and Insanity (+50%) all add into **one shared bonus pool**
 rather than each multiplying separately -- e.g. all three active at once is `1 + 0.5 + 1.0 +
@@ -172,7 +194,7 @@ turn have resolved, rounded to the nearest whole number.
 
 | Affinity | Name | Power | Mana | Speed mod | Notes |
 |---|---|---|---|---|---|
-| Water | Water Basic | 100 | **10 (fixed)** | +0 | Deliberate exception to the 10%-of-max rule below -- see callout |
+| Water | Water Basic | 100 | **10 (fixed)** | +1 | Deals +20% Power (120 total) if the Water user acts first this turn. Mana cost is a deliberate exception to the 10%-of-max rule below -- see callout |
 | Fire | Fire Basic | 120 | 20 | +0 | 10% of Magic's 200 max Mana |
 | Nature | Nature Basic | 80 | 20 | +0 | Heals the user for 50% of damage dealt |
 | Slash | Slash Basic | 100 | 5 | +0 | +20% Power if acting *second* this turn |
@@ -181,7 +203,7 @@ turn have resolved, rounded to the nearest whole number.
 | Bow | Bow Basic | 90 | 10 | +2 | 10% of Ranged's 100 max Mana |
 | LightCrossbow | Light Crossbow Basic | 100 | 10 | +0 | If acting first, opponent's Power is cut 20% this turn |
 | HeavyCrossbow | Heavy Crossbow Basic | 130 | 10 | -2 | 10% of Ranged's 100 max Mana |
-| Wark | Wark Basic | 70 | 5 | -3 | Weakest basic on purpose -- Wark leans on bulk, not damage |
+| Wark | Wark Basic | 88 | 5 | -3 | Low basic power on purpose -- Wark leans on bulk, not damage |
 
 **Important, easy-to-get-wrong detail for guide copy**: every basic's mana cost is exactly 10%
 of its class's max Mana **except Water**, which is deliberately fixed at 10 (half of what the
@@ -296,7 +318,7 @@ independently-tracked effects that happen to share the same magnitude.
 
 ## 10. Glossary (for consistent guide terminology)
 
-- **SAAB** -- "Same Affinity As Basic": the 1.25x bonus for using your own basic attack,
+- **SAAB** -- "Same Affinity Attack Bonus": the 1.25x bonus for using your own basic attack,
   specifically (not an alt-basic, not a signature).
 - **Super-effective** -- the 2.0x affinity advantage.
 - **Resisted** -- the 0.5x affinity disadvantage.
