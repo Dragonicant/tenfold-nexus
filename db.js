@@ -7,6 +7,14 @@ const path = require("path");
 
 const DB_PATH = path.join(__dirname, "game.db");
 const db = new DatabaseSync(DB_PATH);
+// WAL lets readers and a writer proceed concurrently instead of serializing on a single exclusive
+// lock (the default rollback journal); busy_timeout makes a writer that still collides with
+// another one retry for up to 5s instead of failing instantly with "database is locked". Surfaced
+// by the cooldown-ring polling (every request settles the account, which can write) landing
+// several times a second per open tab -- without this, concurrent requests from just one active
+// player, let alone several, could intermittently 500 on an ordinary write.
+db.exec("PRAGMA journal_mode = WAL");
+db.exec("PRAGMA busy_timeout = 5000");
 db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
 
 // One-time migration for databases created before market_trades' FK columns were made nullable
@@ -60,6 +68,42 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   const charCols = db.prepare("PRAGMA table_info(characters)").all();
   if (!charCols.some((c) => c.name === "level")) {
     db.exec("ALTER TABLE characters ADD COLUMN level INTEGER NOT NULL DEFAULT 1");
+  }
+})();
+
+// One-time migration adding the ladder streak policy columns to `users` (see schema.sql and
+// game/ladderStreaks.js) -- new nullable/defaulted columns, plain ADD COLUMN is safe here.
+(function migrateLadderStreakColumns() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  const names = cols.map((c) => c.name);
+  if (!names.includes("ladder_policy")) db.exec("ALTER TABLE users ADD COLUMN ladder_policy TEXT NOT NULL DEFAULT 'auto_bank'");
+  if (!names.includes("ladder_policy_depth")) db.exec("ALTER TABLE users ADD COLUMN ladder_policy_depth INTEGER");
+  if (!names.includes("unlocked_policy_tier")) db.exec("ALTER TABLE users ADD COLUMN unlocked_policy_tier INTEGER NOT NULL DEFAULT 0");
+})();
+
+// One-time migration replacing the ticks resource-counter columns with the cooldown-ring model
+// (see schema.sql's comment on `cooldown_ends_at`/`queued_action_json`) -- there's no resource to
+// carry over from the old columns, so this is a straight drop-and-add, not a data migration.
+(function migrateTicksToCooldown() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  const names = cols.map((c) => c.name);
+  if (names.includes("ticks")) db.exec("ALTER TABLE users DROP COLUMN ticks");
+  if (names.includes("ticks_updated_at")) db.exec("ALTER TABLE users DROP COLUMN ticks_updated_at");
+  if (!names.includes("cooldown_ends_at")) db.exec("ALTER TABLE users ADD COLUMN cooldown_ends_at TEXT");
+  if (!names.includes("queued_action_json")) db.exec("ALTER TABLE users ADD COLUMN queued_action_json TEXT");
+})();
+
+// One-time migration adding the Tactics columns (see schema.sql and game/tactics.js):
+// users.tactics_unlocks_json (account-wide purchases) and characters.tactics_json (each
+// character's own rule list) -- new nullable columns, plain ADD COLUMN is safe here.
+(function migrateTacticsColumns() {
+  const userCols = db.prepare("PRAGMA table_info(users)").all();
+  if (!userCols.some((c) => c.name === "tactics_unlocks_json")) {
+    db.exec("ALTER TABLE users ADD COLUMN tactics_unlocks_json TEXT");
+  }
+  const charCols = db.prepare("PRAGMA table_info(characters)").all();
+  if (!charCols.some((c) => c.name === "tactics_json")) {
+    db.exec("ALTER TABLE characters ADD COLUMN tactics_json TEXT");
   }
 })();
 

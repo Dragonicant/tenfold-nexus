@@ -3,6 +3,7 @@
 // teammate auto-grants, boss fight, and tier progression all behave as designed. Requires the
 // server to already be running on :3001 (node index.js). Run: node tests/early_game_track_test.js
 const { TRACK, TIER1_BOSS } = require("../game/earlyGameTrack.js");
+const { run: dbRun, get: dbGet } = require("../db.js");
 const STARTER_CLASS = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
 
 let passed = 0, failed = 0;
@@ -27,6 +28,13 @@ async function runStarter(starterAff) {
   const suffix = `${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   const username = `track_${starterAff.toLowerCase()}_${suffix}`;
   const token = await signup(username);
+  const userId = dbGet("SELECT id FROM users WHERE username = ?", [username]).id;
+  // Every campaign attempt now starts a 3-minute cooldown (see ladder-streak-system-spec.md) --
+  // this test fires a full Tier 1 track (10 levels, plus retries on the deliberately-real-risk
+  // fights) back to back with no real time passing, so each attempt below clears the cooldown
+  // directly first. Same "seed state directly, don't wait on it" convention as the rest of this
+  // codebase's tests -- there's no resource to seed anymore, just a clock to roll back.
+  function clearCooldown() { dbRun("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL WHERE id = ?", [userId]); }
 
   const created = await api(token, "/characters", { method: "POST", body: JSON.stringify({ cls: Object.entries(STARTER_CLASS).find(([, affs]) => affs.includes(starterAff))[0], aff: starterAff }) });
   check(`${starterAff}: character created`, created.status === 201, JSON.stringify(created.data));
@@ -73,6 +81,7 @@ async function runStarter(starterAff) {
         if (candidateIdx < 0) candidateIdx = 0;
         await activate(candidateIds[candidateIdx]);
       }
+      clearCooldown();
       attempt = await api(token, "/campaign/attempt", { method: "POST" });
       totalTries++;
     } while (attempt.status === 200 && attempt.data.winner !== "L" && totalTries < 400);

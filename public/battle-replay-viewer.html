@@ -204,6 +204,7 @@
 <div id="formula-tooltip"></div>
 
 <script src="strings.js"></script>
+<script src="replayFormat.js"></script>
 <script>
 document.getElementById("back-link-label").textContent = STRINGS.replay.backToDashboard;
 document.getElementById("page-heading").textContent = STRINGS.replay.heading;
@@ -238,94 +239,11 @@ function displayName(aff, cls) {
   return aff === "Wark" ? "Wark" : `${AFFINITY_LABEL[aff]} ${CLASS_LABEL[cls]}`;
 }
 
-function escapeHtml(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-
-// ---- Damage formula reveal: a damage line from the engine (see resolveAttack in harness.js)
-// always looks like "L: Slash Basic: Power 100 x 100/Def(100) x SAAB x1.25 x Class x1.25 x
-// Affinity x2 = 625 dmg" -- real information, but it's noise on every single line at a glance.
-// The log renders just "Side: Move: N dmg" by default, with the full breakdown one click away on
-// the damage number itself. This parses the engine's own already-consistent text format rather
-// than requiring any change to the engine or to already-stored battle records (both the live
-// engine's format and every record saved so far already match this exact shape). ----
-const DAMAGE_LINE_RE = /^([LR]): (.+?): Power ([\d.]+) x 100\/Def\(([\d.]+)\)((?: x [A-Za-z]+ x[\d.]+)*) = (\d+) dmg$/;
-function parseDamageLine(line) {
-  const m = line.match(DAMAGE_LINE_RE);
-  if (!m) return null;
-  const [, side, actionName, power, defVal, multsRaw, dmg] = m;
-  const mults = [];
-  const multRe = /x ([A-Za-z]+) x([\d.]+)/g;
-  let mm;
-  while ((mm = multRe.exec(multsRaw))) mults.push({ label: mm[1], value: mm[2] });
-  return { side, actionName, power, defVal, mults, dmg };
-}
-const MULT_EXPLAIN = {
-  SAAB: "SAAB (Same Affinity Attack Bonus): +25% for using your own affinity's attack.",
-  Class: "Class: the class triangle's 1.25x advantage (Magic beats Melee, Melee beats Ranged, Ranged beats Magic).",
-  Affinity: "Affinity: 2x (super effective) or 0.5x (resisted) multiplier.",
-  Mystic: "Mystic: the Special's own 1.5x damage bonus.",
-};
-// Always shown, not just for whichever multipliers happened to apply -- the "100" sitting right
-// next to "Power" looks like it could be related to it at a glance, when it's actually a flat
-// constant baked into every single hit in the game, completely unrelated to which move is used.
-const ALWAYS_EXPLAIN = [
-  "The 100 above the line is a constant.",
-  "Def: the target's effective Defense.",
-];
-function buildFormulaHtml(parsed) {
-  const { actionName, power, defVal, mults, dmg } = parsed;
-  const terms = [
-    `<span class="formula-term-label">Move Power</span> <b>${power}</b>`,
-    `<span class="formula-frac"><span class="formula-num formula-constant">100</span><span class="formula-den">Def <b>${defVal}</b></span></span>`,
-    ...mults.map((m) => `${m.label} <b>${m.value}</b>`),
-  ];
-  const expr = terms.map((t) => `<span class="formula-term">${t}</span>`).join('<span class="formula-op">&times;</span>')
-    + `<span class="formula-op">=</span><span class="formula-result"><b>${dmg}</b> dmg</span>`;
-  const legend = [...ALWAYS_EXPLAIN, ...mults.map((m) => MULT_EXPLAIN[m.label]).filter(Boolean)];
-  return `<div class="formula-title">${escapeHtml(actionName)}</div><div class="formula-expr">${expr}</div>`
-    + `<div class="formula-legend">${legend.map((l) => `<div>${l}</div>`).join("")}</div>`;
-}
-// Renders one log line: a real damage line collapses to "Side: Move: N dmg" with the damage
-// number as a click target (see the click handler below); anything else (heals, status effects,
-// switches...) renders as plain escaped text, untouched.
-function formatLogLine(line) {
-  const parsed = parseDamageLine(line);
-  if (!parsed) return `<div class="line">${escapeHtml(line)}</div>`;
-  return `<div class="line">${escapeHtml(parsed.side)}: ${escapeHtml(parsed.actionName)}: <button type="button" class="dmg-reveal" data-line="${escapeHtml(line)}">${parsed.dmg} dmg</button></div>`;
-}
-const formulaTooltip = document.getElementById("formula-tooltip");
-// Tracks which button the tooltip is currently showing, to support toggle-closes-on-same-button.
-// Deliberately a plain variable, not a data-attribute on formulaTooltip -- `dataset` values are
-// always coerced to strings, so storing an element reference there would silently stringify it
-// to "[object HTMLButtonElement]" and every `=== btn` comparison would just be false.
-let formulaTooltipBtn = null;
-function hideFormulaTooltip() { formulaTooltip.style.display = "none"; formulaTooltipBtn = null; }
-function showFormulaTooltip(btn) {
-  const parsed = parseDamageLine(btn.getAttribute("data-line"));
-  if (!parsed) return;
-  formulaTooltip.innerHTML = buildFormulaHtml(parsed);
-  formulaTooltip.style.display = "block";
-  formulaTooltipBtn = btn;
-  const r = btn.getBoundingClientRect();
-  const tw = formulaTooltip.offsetWidth, th = formulaTooltip.offsetHeight;
-  let left = Math.min(r.left, window.innerWidth - tw - 12);
-  let top = r.bottom + 6 + th > window.innerHeight ? r.top - th - 6 : r.bottom + 6;
-  formulaTooltip.style.left = `${Math.max(12, left)}px`;
-  formulaTooltip.style.top = `${Math.max(12, top)}px`;
-}
-document.addEventListener("click", (e) => {
-  const btn = e.target.closest(".dmg-reveal");
-  if (btn) {
-    e.stopPropagation();
-    if (formulaTooltip.style.display === "block" && formulaTooltipBtn === btn) { hideFormulaTooltip(); return; }
-    showFormulaTooltip(btn);
-    return;
-  }
-  if (!e.target.closest("#formula-tooltip")) hideFormulaTooltip();
-});
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideFormulaTooltip(); });
-window.addEventListener("resize", hideFormulaTooltip);
+// escapeHtml/parseDamageLine/buildFormulaHtml/formatLogLine/the formula tooltip singleton all
+// live in replayFormat.js now, shared with index.html's inline "while you were away" auto-replay
+// -- see that file's own header comment for why duplicating this ever became a problem worth
+// fixing at the source instead of patching the symptom.
+initFormulaTooltip(document.getElementById("formula-tooltip"));
 
 let battleData = null;
 let steps = [];

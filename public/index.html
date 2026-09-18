@@ -143,6 +143,10 @@
   }
   button.secondary:hover:not(:disabled) { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); }
   button.secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+  /* Bank/Push (see renderStreakDecision): button.primary's own width:100% makes it a full-width
+     bar on its own line inside a plain .btn-row, dwarfing button.secondary next to it, which just
+     sizes to its own text -- this makes both split the row evenly instead, same size either way. */
+  .decision-btn-row button { flex: 1; width: auto; margin-top: 0; }
   .roster-row .actions { display: flex; gap: 8px; align-items: center; }
   .result-banner {
     display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 11px 14px; margin-bottom: 12px;
@@ -262,6 +266,22 @@
   .header-stat .value { font-size: 0.92rem; font-weight: 600; }
   .app-header button.logout { width: auto; margin-top: 0; padding: 8px 14px; flex-shrink: 0; }
   .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  /* Cooldown ring -- the single always-visible representation of "what's the account waiting on
+     right now" (see ladder-streak-system-spec.md). There is no resource counter anywhere in this
+     system; this ring IS the pacing mechanism, sitting between identity and the coin/token stats. */
+  .cooldown-widget { display: none; align-items: center; gap: 8px; flex-shrink: 0; }
+  .cooldown-widget.active { display: flex; }
+  .cooldown-ring { position: relative; width: 34px; height: 34px; flex-shrink: 0; }
+  .cooldown-ring svg { width: 100%; height: 100%; }
+  .cooldown-ring .ring-track { fill: none; stroke: var(--border); stroke-width: 3; }
+  .cooldown-ring .ring-progress {
+    fill: none; stroke: var(--amber); stroke-width: 3; stroke-linecap: round;
+    transform: rotate(-90deg); transform-origin: 20px 20px; transition: stroke-dashoffset 0.9s linear;
+  }
+  .cooldown-text { font-size: 0.72rem; line-height: 1.3; }
+  .cooldown-text .queued-label { color: var(--amber); font-weight: 600; }
+  .cooldown-text .time-label { color: var(--muted); font-variant-numeric: tabular-nums; }
 
   .app-body { flex: 1; display: flex; min-height: 0; }
 
@@ -383,9 +403,9 @@
   .market-level.sell { background: rgba(239,68,68,0.08); color: #fca5a5; }
   .market-empty-book { color: var(--muted2); font-size: 0.78rem; font-style: italic; padding: 6px 0; }
 
+  .field-small { display: flex; flex-direction: column; gap: 4px; }
+  .field-small label { margin: 0; font-size: 0.72rem; color: var(--muted); }
   .market-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 14px; }
-  .market-form .field-small { display: flex; flex-direction: column; gap: 4px; }
-  .market-form .field-small label { margin: 0; }
   .market-form input[type="number"] { width: 100px; }
   .side-toggle { display: flex; gap: 4px; }
   .side-toggle button { padding: 9px 16px; }
@@ -440,8 +460,43 @@
 
   .manual-log { border: 1px solid var(--border-soft); border-radius: 8px; background: #000; padding: 10px 12px; font-size: 0.8rem; line-height: 1.6; max-height: 140px; overflow-y: auto; margin-bottom: 14px; color: var(--text); }
   .manual-log-line { margin: 0; }
+  /* .line is what replayFormat.js's formatLogLine() renders each entry as -- shared with
+     battle-replay-viewer.html, which is also where this exact rule (and the dmg-reveal/formula-*
+     rules below it) originally lived; kept visually identical here on purpose. */
+  .manual-log .line { color: #cbd5e1; }
   .manual-forced-switch-note { color: var(--amber); font-size: 0.85rem; margin-bottom: 10px; }
   .manual-actions-footer { display: flex; justify-content: flex-end; margin-top: 4px; }
+
+  /* ---- Damage formula reveal (see replayFormat.js) -- identical to
+     battle-replay-viewer.html's own copy of these rules, since both render the exact same
+     dmg-reveal buttons and #formula-tooltip markup. ---- */
+  button.dmg-reveal {
+    background: none; border: none; padding: 0; margin: 0; cursor: pointer; font: inherit;
+    color: var(--amber); text-decoration: underline dotted; text-underline-offset: 2px;
+  }
+  button.dmg-reveal:hover { color: #fff; }
+  #formula-tooltip {
+    display: none; position: fixed; z-index: 100; max-width: 340px;
+    background: var(--panel2); border: 1px solid var(--amber); border-radius: 8px;
+    padding: 12px 14px; box-shadow: 0 8px 28px rgba(0,0,0,0.6);
+    font-family: ui-monospace, monospace; font-size: 0.78rem;
+  }
+  .formula-title { color: var(--amber); font-weight: 600; margin-bottom: 8px; font-family: ui-sans-serif, system-ui, sans-serif; }
+  .formula-expr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; line-height: 1.3; }
+  .formula-term { color: var(--text); white-space: nowrap; }
+  .formula-term-label { color: var(--muted); font-weight: 400; }
+  .formula-op { color: var(--muted); }
+  .formula-result { color: #4ade80; }
+  .formula-frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; }
+  .formula-num { border-bottom: 1.5px solid var(--text); padding: 0 3px 1px; }
+  .formula-den { padding: 1px 3px 0; }
+  .formula-constant { color: var(--muted); font-weight: 400; }
+  .formula-legend {
+    margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);
+    color: var(--muted); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 0.72rem; line-height: 1.5;
+  }
+  .formula-legend div + div { margin-top: 4px; }
+  .formula-legend b { color: var(--muted2); }
 
   /* ---- Type-chart character picker (public/typechart.js renders the SVG + panel content into
      these wrappers) -- a full-viewport screen, same as the dashboard, not a centered card. ---- */
@@ -569,8 +624,10 @@
 </head>
 <body>
 <div id="root"></div>
+<div id="formula-tooltip"></div>
 
 <script src="strings.js"></script>
+<script src="replayFormat.js"></script>
 <script src="typechart.js"></script>
 <script>
 const API_BASE = ""; // same origin -- the server serves this file itself
@@ -737,6 +794,16 @@ function renderAuthScreen(mode = "login") {
 
 // ---------------- Dashboard: real roster management + battle attempts + history/replay ----------------
 const LADDER_CLASSES = ["Magic", "Melee", "Ranged"];
+// Mirrors game/ladderStreaks.js's TICK_INTERVAL_MS -- every battle-starting action (campaign,
+// ladder streak, manual battle) shares this one tick economy server-side; this client-side copy
+// is only used to render an accurate "next tick in mm:ss" countdown, never to decide whether an
+// action is actually allowed (the server is always the real gate).
+const TICK_INTERVAL_MS = 3 * 60 * 1000;
+// Set up once at page scope, not inside renderDashboard -- initFormulaTooltip guards against
+// double-attaching its document-level click/keydown/resize listeners, but there's still only
+// ever one #formula-tooltip element on this page, so there's nothing to gain from calling this
+// again on every login/logout cycle.
+initFormulaTooltip(document.getElementById("formula-tooltip"));
 // Same affinity palette battle-prototype.jsx and battle-replay-viewer.html already use, so a
 // fighter's color identity is consistent everywhere it shows up.
 const AFFINITY_COLOR = {
@@ -777,6 +844,25 @@ async function fetchAbilityOptions(cls, aff) {
 
 function replayLink(battleId) {
   return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}`, target: "_blank" }, STRINGS.battle.watchReplay);
+}
+// Flattens a stored battle record's turns into its finest-grained observable steps -- same logic
+// as battle-replay-viewer.html's own flattenToSteps (kept in sync by hand; both read the exact
+// same record shape saveBattle produces). A turn with a captured `half` (both sides took a real,
+// non-switching action) splits into "first action resolved" / "second action resolved"; anything
+// else stays one step. Used by playAutoReplay below to play a just-auto-fired battle out turn by
+// turn instead of just posting its final result.
+function flattenToSteps(record) {
+  const out = [];
+  if (record.initial) out.push({ turnNum: 0, log: [], left: record.initial.left, right: record.initial.right });
+  for (const turn of record.turns) {
+    if (turn.half) {
+      out.push({ turnNum: turn.turnNum, log: turn.half.log, left: turn.half.left, right: turn.half.right });
+      out.push({ turnNum: turn.turnNum, log: turn.log.slice(turn.half.log.length), left: turn.left, right: turn.right });
+    } else {
+      out.push({ turnNum: turn.turnNum, log: turn.log, left: turn.left, right: turn.right });
+    }
+  }
+  return out;
 }
 // A history row's "what was this actually" tag -- your own team is always fully known, but the
 // opponent's is only as revealed as what /battles' summarizeTeams computed server-side (a bench
@@ -1029,6 +1115,8 @@ function renderDashboard(user) {
   const root = document.getElementById("root");
   root.innerHTML = "";
   let state = { user, roster: [] };
+  let cooldownEndsAtMs = null; // set by renderCooldown; drives the ring's per-second tick and the "ask the server what happened" poll below
+  let lastSeenBattleId = null; // set by refreshAll; lets the passive polls notice a battle that resolved on its own (see playAutoReplay)
   let expandedCharId = null;
 
   const statCoin = el("div", { class: "value" }, String(user.coin));
@@ -1036,6 +1124,66 @@ function renderDashboard(user) {
   const statMelee = el("div", { class: "value" }, String(user.melee_tokens));
   const statRanged = el("div", { class: "value" }, String(user.ranged_tokens));
   const subtitle = el("p", { class: "subtitle" }, STRINGS.battle.tierLevel(user.tier, user.level));
+
+  // ---- Cooldown ring: the single visual for "what's the account waiting on right now" (see
+  // ladder-streak-system-spec.md) -- no resource counter anywhere, just this ring, sitting between
+  // identity and the coin/token stats. Filled in by refreshCooldown below.
+  // SVG elements need the SVG namespace -- el()'s plain document.createElement can't produce a
+  // real <circle>/<svg>, so this is built as an HTML string via el()'s `html` prop instead, then
+  // the live circle node is grabbed by reference for the per-tick stroke-dashoffset updates. ----
+  const RING_R = 16, RING_C = 2 * Math.PI * RING_R;
+  const cooldownWidget = el("div", { class: "cooldown-widget" }, [
+    el("div", {
+      class: "cooldown-ring",
+      html: `<svg viewBox="0 0 40 40"><circle class="ring-track" cx="20" cy="20" r="${RING_R}"/><circle class="ring-progress" cx="20" cy="20" r="${RING_R}" stroke-dasharray="${RING_C}" stroke-dashoffset="${RING_C}"/></svg>`,
+    }),
+    el("div", { class: "cooldown-text" }, [
+      el("div", { class: "queued-label" }, ""),
+      el("div", { class: "time-label" }, ""),
+    ]),
+  ]);
+  const ringProgressCircle = cooldownWidget.querySelector(".ring-progress");
+  const cooldownQueuedLabel = cooldownWidget.querySelector(".queued-label");
+  const cooldownTimeLabel = cooldownWidget.querySelector(".time-label");
+
+  function formatCountdown(ms) {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const m = Math.floor(totalSec / 60), s = totalSec % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+  function queuedActionLabel(queued) {
+    if (!queued) return "";
+    if (queued.kind === "push") return STRINGS.ladderStreak.queuedKindPush;
+    if (queued.kind === "campaign") return STRINGS.ladderStreak.queuedKindCampaign;
+    if (queued.kind === "ladder") return STRINGS.ladderStreak.queuedKindLadder(queued.cls);
+    return "";
+  }
+  // Redraws the ring for a fresh `cooldown` object from the server ({endsAt, queued} -- see
+  // index.js's describeCooldown); tickCooldownVisual (below) handles the smooth per-second
+  // countdown in between server round-trips.
+  function renderCooldown(cooldown) {
+    cooldownEndsAtMs = cooldown && cooldown.endsAt ? Date.parse(cooldown.endsAt) : null;
+    if (cooldownEndsAtMs === null || cooldownEndsAtMs <= Date.now()) {
+      cooldownWidget.classList.remove("active");
+      cooldownEndsAtMs = null;
+      return;
+    }
+    cooldownWidget.classList.add("active");
+    cooldownQueuedLabel.textContent = cooldown.queued ? STRINGS.ladderStreak.ringQueuedLabel(queuedActionLabel(cooldown.queued)) : "";
+    cooldownWidget.title = STRINGS.ladderStreak.ringRunningTitle(formatCountdown(cooldownEndsAtMs - Date.now()));
+    tickCooldownVisual();
+  }
+  // Runs every second regardless of view -- purely visual (ring fill + mm:ss text) between the
+  // real server round-trips refreshAll() makes. Never decides anything on its own.
+  function tickCooldownVisual() {
+    if (cooldownEndsAtMs === null) return;
+    const remaining = cooldownEndsAtMs - Date.now();
+    if (remaining <= 0) return; // the 1s poll in refreshAll's caller will ask the server what happened
+    const frac = Math.max(0, Math.min(1, 1 - remaining / TICK_INTERVAL_MS));
+    ringProgressCircle.setAttribute("stroke-dashoffset", String(RING_C * (1 - frac)));
+    cooldownTimeLabel.textContent = formatCountdown(remaining);
+    cooldownWidget.title = STRINGS.ladderStreak.ringRunningTitle(formatCountdown(remaining));
+  }
 
   const teamStrip = el("div", { class: "team-strip" });
   const rosterBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, STRINGS.roster.loading)]);
@@ -1074,10 +1222,17 @@ function renderDashboard(user) {
     allBtns.forEach((b) => (b.disabled = true));
     try {
       const data = await api(path, { method: "POST" });
-      const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : (data.coin !== undefined ? STRINGS.battle.rewardPlainCoin(data.coin) : "");
-      battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
-      battleResult.appendChild(replayLink(data.battleId));
-      appendTeammateGrantedNotices(battleResult, data.teammatesGranted);
+      if (data.queued) {
+        // The ring's already running from something else -- this became the queued action
+        // instead of fighting immediately (see ladder-streak-system-spec.md).
+        renderCooldown({ endsAt: data.cooldownEndsAt, queued: { kind: data.kind, cls: data.cls } });
+        battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindCampaign)));
+      } else {
+        const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : (data.coin !== undefined ? STRINGS.battle.rewardPlainCoin(data.coin) : "");
+        battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
+        battleResult.appendChild(replayLink(data.battleId));
+        appendTeammateGrantedNotices(battleResult, data.teammatesGranted);
+      }
       await refreshAll();
     } catch (e) {
       battleError.textContent = e.message;
@@ -1091,8 +1246,11 @@ function renderDashboard(user) {
     else runAttempt("/campaign/attempt", campaignBtn);
   });
   for (const cls of LADDER_CLASSES) ladderBtns[cls].addEventListener("click", () => {
+    // Auto-resolve ladder farming now goes through the streak/tick system (see
+    // ladder-streak-system-spec.md) instead of the old single-fight endpoint -- manual (turn-by-
+    // turn) mode is untouched for now, that integration is a separate, not-yet-built piece.
     if (manualModeCheckbox.checked) startManualBattle("ladder", cls);
-    else runAttempt(`/ladder/${cls}/attempt`, ladderBtns[cls]);
+    else startStreakLadder(cls);
   });
 
   const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, STRINGS.battle.loadingHistory)]);
@@ -1105,10 +1263,8 @@ function renderDashboard(user) {
   // renders whatever anyone types, so skipping the escape step would be a stored-XSS hole --
   // someone typing a <script> or <img onerror=...> tag would run it in every other viewer's
   // browser. Emoji need no special handling; they're just Unicode text and pass through the
-  // escape step untouched.
-  function escapeHtml(s) {
-    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-  }
+  // escape step untouched. escapeHtml itself now comes from replayFormat.js (shared with the
+  // battle-log formatting below), not redeclared here.
   function formatChatBody(raw) {
     return escapeHtml(raw).replace(
       /\*\*([^\n]+?)\*\*|~~([^\n]+?)~~|\*([^\n]+?)\*|_([^\n]+?)_/g,
@@ -1498,6 +1654,37 @@ function renderDashboard(user) {
     }
   });
 
+  // ---- Dev tools: a local convenience for testing the cooldown ring without waiting out the
+  // real 3 minutes or hand-editing the DB (see /dev/reset-cooldown in index.js, off by default in
+  // production). A toggle checkbox reveals the actual reset button -- persisted per-browser via
+  // localStorage, same convention the session token itself already uses, purely so it doesn't
+  // have to be re-shown every reload while testing. The server's own NODE_ENV gate is the real
+  // safety net, not this checkbox -- this just keeps the button out of the way until wanted. ----
+  const DEV_TOOLS_TOGGLE_KEY = "pbbg_dev_tools_shown";
+  const devResetBtn = el("button", { class: "secondary" }, STRINGS.settings.devResetCooldownButton);
+  const devResetResult = el("div", { class: "hint" }, "");
+  const devToolsBody = el("div", {}, [el("p", { class: "hint" }, STRINGS.settings.devToolsHint), devResetBtn, devResetResult]);
+  devToolsBody.style.display = localStorage.getItem(DEV_TOOLS_TOGGLE_KEY) === "1" ? "" : "none";
+  const devToolsCheckbox = el("input", { type: "checkbox", id: "dev-tools-toggle" });
+  devToolsCheckbox.checked = devToolsBody.style.display !== "none";
+  devToolsCheckbox.addEventListener("change", () => {
+    devToolsBody.style.display = devToolsCheckbox.checked ? "" : "none";
+    localStorage.setItem(DEV_TOOLS_TOGGLE_KEY, devToolsCheckbox.checked ? "1" : "0");
+  });
+  devResetBtn.addEventListener("click", async () => {
+    devResetBtn.disabled = true;
+    devResetResult.textContent = "";
+    try {
+      await api("/dev/reset-cooldown", { method: "POST" });
+      devResetResult.textContent = STRINGS.settings.devResetCooldownDone;
+      await refreshAll();
+    } catch (e) {
+      devResetResult.textContent = e.message;
+    } finally {
+      devResetBtn.disabled = false;
+    }
+  });
+
   const settingsPanel = el("div", { class: "panel" }, [
     sectionLabel("settings", STRINGS.settings.sectionLabel),
     el("div", { class: "roster-list" }, [el("div", { class: "history-row" }, [el("span", {}, STRINGS.settings.usernameFieldLabel), el("span", {}, user.username)])]),
@@ -1510,6 +1697,9 @@ function renderDashboard(user) {
     changePwBtn,
     sectionLabel("guide", STRINGS.settings.privacyPolicySectionLabel),
     ...privacySections(),
+    el("label", { class: "section-label", style: "margin-top:26px" }, STRINGS.settings.devToolsSectionLabel),
+    el("div", { class: "manual-toggle-row" }, [devToolsCheckbox, el("label", { for: "dev-tools-toggle" }, STRINGS.settings.devToolsToggleLabel)]),
+    devToolsBody,
     el("label", { class: "section-label danger-label", style: "margin-top:26px" }, STRINGS.settings.dangerZoneSectionLabel),
     deleteStartBtn,
     deleteConfirmForm,
@@ -1572,6 +1762,75 @@ function renderDashboard(user) {
     if (!prev) return false;
     const f = snap.active, p = prev.active;
     return f.aff === p.aff && f.cls === p.cls && f.hp < p.hp;
+  }
+
+  // A queued action that fires on its own (see ladder-streak-system-spec.md's cooldown ring/queue)
+  // happened without anyone watching it -- rather than just posting the final win/loss like a live
+  // click does, this plays the whole battle back turn by turn right here, at a deliberately slow,
+  // legible pace, with the combat log unfolding one step at a time instead of dumping it all at
+  // once. `generation` guards against a stale setTimeout chain overwriting whatever the player's
+  // looking at now if they navigate away mid-playback or a second auto-replay starts first.
+  const AUTO_REPLAY_STEP_MS = 2500; // deliberately slower than even the standalone replay viewer's "Slow" (1200ms) -- this is a passive "watch what happened" moment, not something to rush past
+  let autoReplayGeneration = 0;
+  async function playAutoReplay(battleId, extraText, pendingStreak) {
+    const generation = ++autoReplayGeneration;
+    let record;
+    try {
+      const data = await api(`/battles/${battleId}`);
+      record = data.battle.record;
+    } catch { return; } // best-effort -- a failed fetch just means no inline replay, not a hard error
+    if (generation !== autoReplayGeneration) return; // superseded while fetching
+
+    const steps = flattenToSteps(record);
+    const lastTurnNum = steps[steps.length - 1].turnNum;
+
+    // If this win opened a streak decision, show it immediately -- Bank/Push shouldn't be stuck
+    // waiting behind a slow replay the player might not even be watching -- with the replay
+    // playing out right underneath it in the SAME panel, not a separate screen that then gets
+    // replaced by the decision (which is what made the replay seem to never show at all: it was
+    // there, then instantly swapped out the moment it finished). Otherwise (a plain campaign/
+    // ladder result with nothing pending) it plays in the activity view same as before.
+    let resultContainer;
+    if (pendingStreak) {
+      setCenterView("streak");
+      renderStreakDecision(pendingStreak);
+      startStreakTimers();
+      streakBattleResult.innerHTML = "";
+      resultContainer = streakBattleResult;
+    } else {
+      setCenterView("activity");
+      battleResult.innerHTML = "";
+      resultContainer = battleResult;
+    }
+
+    resultContainer.appendChild(el("p", { class: "hint" }, STRINGS.battle.autoReplayIntro));
+    const turnCounterEl = el("p", { class: "hint" }, "");
+    const fightersBox = el("div", { class: "manual-fighters" });
+    const logBox = el("div", { class: "manual-log" });
+    resultContainer.appendChild(turnCounterEl);
+    resultContainer.appendChild(fightersBox);
+    resultContainer.appendChild(logBox);
+
+    let i = 0, prevStep = null;
+    function step() {
+      if (generation !== autoReplayGeneration) return; // interrupted by navigation or a newer replay
+      const s = steps[i];
+      turnCounterEl.textContent = s.turnNum === 0 ? STRINGS.replay.beforeTurn1 : STRINGS.replay.turnCounter(s.turnNum, lastTurnNum);
+      fightersBox.innerHTML = "";
+      fightersBox.appendChild(manualFighterCard(STRINGS.manualBattle.youLabel, s.left, true, manualSideTookDamage(prevStep && prevStep.left, s.left)));
+      fightersBox.appendChild(manualFighterCard(STRINGS.manualBattle.opponentLabel, s.right, false, manualSideTookDamage(prevStep && prevStep.right, s.right)));
+      // formatLogLine (replayFormat.js, shared with battle-replay-viewer.html) collapses a
+      // damage line to "Side: Move: N dmg" with the full formula one click away, instead of
+      // showing the whole raw expression inline -- same treatment the standalone viewer gets.
+      for (const line of s.log) { if (!line.startsWith("—")) logBox.appendChild(el("div", { html: formatLogLine(line) })); }
+      logBox.scrollTop = logBox.scrollHeight;
+      prevStep = s;
+      i++;
+      if (i < steps.length) { setTimeout(step, AUTO_REPLAY_STEP_MS); return; }
+      resultContainer.appendChild(resultBanner(record.winner, survivorScore(record), extraText));
+      resultContainer.appendChild(replayLink(battleId));
+    }
+    step();
   }
 
   async function startManualBattle(mode, cls) {
@@ -1698,28 +1957,283 @@ function renderDashboard(user) {
     manualBattleBox.appendChild(el("div", { class: "manual-actions-footer" }, [manualForfeitBtn]));
   }
 
+  // ---- Ladder streak: push-your-luck PvE ladder farming (see ladder-streak-system-spec.md).
+  // The decision screen is persistent server-side state (a ladder_streaks row), not client-only --
+  // same treatment as the manual battle session above, and for the same reason: a reload,
+  // reconnect, or the 3-minute window elapsing while the tab is closed all have to resume/resolve
+  // correctly, not just whatever happened to be sitting in memory in this tab. ----
+  const streakBattleResult = el("div", {});
+  const streakDecisionBox = el("div", {});
+  // Decision controls come first (always immediately actionable, never buried below a slow
+  // replay), the battle result/notice area sits right under it -- same panel, not a screen that
+  // gets replaced once the decision appears (see playAutoReplay).
+  const streakBox = el("div", {}, [streakDecisionBox, streakBattleResult]);
+  const streakPanel = el("div", { class: "panel" }, [sectionLabel("swords", STRINGS.ladderStreak.sectionLabel), streakBox]);
+  streakPanel.style.display = "none";
+
+  // Uses the SAME clock the header ring runs on (cooldownEndsAtMs/tickCooldownVisual, set by
+  // renderCooldown) rather than a second, separate countdown -- a pending streak decision IS what
+  // the ring is currently timing, so there's no reason for two timers to exist for one deadline.
+  let streakCountdownEl = null;
+  let streakPollInterval = null;
+  function stopStreakTimers() {
+    if (streakPollInterval) { clearInterval(streakPollInterval); streakPollInterval = null; }
+  }
+  function streakCountdownText() {
+    if (cooldownEndsAtMs === null) return STRINGS.ladderStreak.decisionOverdue;
+    const remaining = cooldownEndsAtMs - Date.now();
+    return remaining > 0 ? STRINGS.ladderStreak.decideWithin(formatCountdown(remaining)) : STRINGS.ladderStreak.decisionOverdue;
+  }
+
+  function renderStreakDecision(streak) {
+    streakDecisionBox.innerHTML = "";
+    if (!streak) return;
+
+    streakDecisionBox.appendChild(el("div", { class: "btn-row" }, [
+      el("span", { class: "teams-summary-pill" }, STRINGS.ladderStreak.ladderBadge(streak.ladderClass)),
+      el("span", { class: "teams-summary-pill" }, STRINGS.ladderStreak.depthBadge(streak.depth)),
+    ]));
+    streakCountdownEl = el("p", { class: "hint" }, streakCountdownText());
+    streakDecisionBox.appendChild(streakCountdownEl);
+    streakDecisionBox.appendChild(el("p", { class: "hint" }, STRINGS.ladderStreak.policyPreviewLine(streak.policyPreview === "push" ? STRINGS.ladderStreak.policyPush : STRINGS.ladderStreak.policyBank)));
+
+    if (streak.pendingIntent === "push") {
+      streakDecisionBox.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.pushQueuedNotice));
+    }
+
+    const bankBtn = el("button", { class: "secondary" }, STRINGS.ladderStreak.bankButton);
+    const pushBtn = el("button", { class: "primary" }, STRINGS.ladderStreak.pushButton);
+    bankBtn.title = STRINGS.ladderStreak.bankHint;
+    pushBtn.title = STRINGS.ladderStreak.pushHint;
+    pushBtn.disabled = streak.pendingIntent === "push"; // already locked in -- nothing left to click
+    bankBtn.addEventListener("click", () => submitStreakDecision("bank", [bankBtn, pushBtn]));
+    pushBtn.addEventListener("click", () => submitStreakDecision("push", [bankBtn, pushBtn]));
+    streakDecisionBox.appendChild(el("div", { class: "btn-row decision-btn-row" }, [bankBtn, pushBtn]));
+  }
+
+  // Push never fires immediately now -- there's no resource to spend early with, so clicking it
+  // just locks in the choice for when the ring (the decision window) finishes on its own.
+  async function submitStreakDecision(action, allBtns) {
+    if (allBtns) allBtns.forEach((b) => (b.disabled = true));
+    try {
+      const data = await api("/ladder/streak/decide", { method: "POST", body: JSON.stringify({ action }) });
+      if (data.action === "bank") {
+        stopStreakTimers();
+        setCenterView("activity");
+        battleResult.innerHTML = "";
+        battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.bankedNotice()));
+      } else {
+        streakBattleResult.innerHTML = "";
+        streakBattleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.pushQueuedNotice));
+        renderStreakDecision(data.streak);
+      }
+      await refreshAll();
+    } catch (e) {
+      const errBox = el("div", { class: "error-box show" }, e.message);
+      streakDecisionBox.insertBefore(errBox, streakDecisionBox.firstChild);
+    } finally {
+      if (allBtns) allBtns.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  // A background 5s poll catches anything that changed server-side without a live click here --
+  // the window elapsing and the active policy (or a locked-in Push) firing. Stops the moment the
+  // panel isn't the one showing (leaving it running would just be wasted requests for a screen
+  // nobody's looking at). The per-second countdown text itself piggybacks on the header ring's own
+  // global tick (see the bottom of renderDashboard), not a separate interval here.
+  function startStreakTimers() {
+    stopStreakTimers();
+    streakPollInterval = setInterval(async () => {
+      try {
+        // Routed through refreshAll (not a separate /ladder/streak/status-only call) so an
+        // auto-fired push updates the header's coin/token stats and battle history immediately,
+        // not just the ring/decision box -- those balances change every time a leg resolves.
+        const { streak } = await refreshAll();
+        if (!streak) { stopStreakTimers(); setCenterView("activity"); return; }
+        renderStreakDecision(streak);
+      } catch { /* transient network hiccup -- next poll retries */ }
+    }, 5000);
+  }
+
+  async function startStreakLadder(cls) {
+    setCenterView("streak");
+    streakBattleResult.innerHTML = "";
+    streakDecisionBox.innerHTML = "";
+    streakDecisionBox.appendChild(el("p", { class: "empty-note" }, STRINGS.ladderStreak.starting(cls)));
+    try {
+      const data = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls }) });
+      streakDecisionBox.innerHTML = "";
+      if (data.queued) {
+        // The ring's already running from something else -- this just became the one queued
+        // action, tracked by the header ring; there's no dedicated screen to show yet.
+        setCenterView("activity");
+        renderCooldown({ endsAt: data.cooldownEndsAt, queued: { kind: "ladder", cls } });
+        battleResult.innerHTML = "";
+        battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindLadder(cls))));
+      } else if (data.winner === "L") {
+        streakBattleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.wonLegNotice(1, data.tokensAwarded)));
+        streakBattleResult.appendChild(replayLink(data.battleId));
+        renderStreakDecision(data.streak);
+        startStreakTimers();
+      } else {
+        // A fresh-attempt loss just ends the attempt -- nothing pending, so this belongs in the
+        // activity view's own result area, same as the old single-fight ladder's loss did.
+        setCenterView("activity");
+        battleResult.innerHTML = "";
+        battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.freshLossNotice));
+        battleResult.appendChild(replayLink(data.battleId));
+      }
+      await refreshAll();
+    } catch (e) {
+      setCenterView("activity");
+      battleError.textContent = e.message;
+      battleError.classList.add("show");
+    }
+  }
+
+
+  // ---- Ladder policy: purchasable bank/push automation for the streak above (see
+  // game/ladderStreaks.js's POLICIES). Sequential unlock tiers, same framing as Tactics. ----
+  const policyBox = el("div", { class: "roster-list" });
+  const policyPanel = el("div", { class: "panel" }, [sectionLabel("settings", STRINGS.ladderStreak.policiesSectionLabel), el("p", { class: "hint" }, STRINGS.ladderStreak.policiesHint), policyBox]);
+  policyPanel.style.display = "none";
+
+  async function refreshPolicies() {
+    const data = await api("/ladder/policies");
+    policyBox.innerHTML = "";
+    for (const p of data.policies) {
+      const unlocked = data.unlockedTier >= p.tier;
+      const isActive = data.active.policy === p.id;
+      const row = el("div", { class: "roster-row" });
+      row.appendChild(el("div", {}, [
+        el("div", {}, STRINGS.ladderStreak.policyNames[p.id]),
+        el("div", { class: "hint" }, STRINGS.ladderStreak.policyDescriptions[p.id]),
+      ]));
+      const controls = el("div", { class: "btn-row" });
+      const errBox = el("div", { class: "error-box" });
+      if (!unlocked) {
+        const canUnlockNow = data.unlockedTier === p.tier - 1;
+        const unlockBtn = el("button", { class: "secondary" }, canUnlockNow ? STRINGS.ladderStreak.unlockButton(p.unlockCost) : STRINGS.ladderStreak.lockedTag);
+        unlockBtn.disabled = !canUnlockNow;
+        unlockBtn.addEventListener("click", async () => {
+          unlockBtn.disabled = true;
+          try { await api("/ladder/policies/unlock", { method: "POST" }); await refreshPolicies(); await refreshAll(); }
+          catch (e) { errBox.textContent = e.message; errBox.classList.add("show"); unlockBtn.disabled = false; }
+        });
+        controls.appendChild(unlockBtn);
+      } else {
+        // push_to_fixed_depth carries a target-depth number alongside "which policy is active" --
+        // shown/editable inline whenever this policy is unlocked, not just while it's the active
+        // one, so switching to it and setting its depth can happen in either order.
+        const depthField = p.id === "push_to_fixed_depth"
+          ? el("input", { type: "number", min: "1", step: "1", value: String((isActive && data.active.depth) || 3), style: "width:60px" })
+          : null;
+        const activateBtn = el("button", { class: isActive ? "secondary" : "primary" }, isActive ? STRINGS.ladderStreak.activeTag : STRINGS.ladderStreak.useButton);
+        activateBtn.disabled = isActive && p.id !== "push_to_fixed_depth"; // fixed-depth stays clickable so a changed depth can be re-saved
+        activateBtn.addEventListener("click", async () => {
+          const depth = depthField ? parseInt(depthField.value, 10) : undefined;
+          if (depthField && (!Number.isInteger(depth) || depth < 1)) { errBox.textContent = STRINGS.ladderStreak.depthInputLabel; errBox.classList.add("show"); return; }
+          activateBtn.disabled = true;
+          try { await api("/ladder/policies/active", { method: "POST", body: JSON.stringify({ policy: p.id, depth }) }); await refreshPolicies(); }
+          catch (e) { errBox.textContent = e.message; errBox.classList.add("show"); }
+          finally { activateBtn.disabled = isActive && p.id !== "push_to_fixed_depth"; }
+        });
+        if (depthField) controls.appendChild(el("div", { class: "field-small" }, [el("label", {}, STRINGS.ladderStreak.depthInputLabel), depthField]));
+        controls.appendChild(activateBtn);
+      }
+      row.appendChild(controls);
+      policyBox.appendChild(row);
+      policyBox.appendChild(errBox);
+    }
+  }
+
+  // ---- Tactics shop: account-wide purchases of conditions/actions/rule-slots/fallback-config
+  // (see tactics-system-spec.md and game/tactics.js). Unlike ladder policies, conditions and
+  // actions are independently purchasable in any order -- only rule slots are sequential. ----
+  const tacticsShopBox = el("div", { class: "roster-list" });
+  const tacticsPanel = el("div", { class: "panel" }, [sectionLabel("settings", STRINGS.tactics.sectionLabel), el("p", { class: "hint" }, STRINGS.tactics.shopHint), tacticsShopBox]);
+  tacticsPanel.style.display = "none";
+
+  function tacticsUnlockRow(label, description, isUnlocked, cost, onUnlock) {
+    const row = el("div", { class: "roster-row" });
+    row.appendChild(el("div", {}, [el("div", {}, label), el("div", { class: "hint" }, description)]));
+    const errBox = el("div", { class: "error-box" });
+    if (isUnlocked) {
+      row.appendChild(el("span", { class: "badge active" }, STRINGS.tactics.unlockedTag));
+    } else {
+      const unlockBtn = el("button", { class: "secondary" }, STRINGS.tactics.unlockButton(cost));
+      unlockBtn.addEventListener("click", async () => {
+        unlockBtn.disabled = true;
+        try { await onUnlock(); await refreshTacticsShop(); await refreshAll(); }
+        catch (e) { errBox.textContent = STRINGS.tactics.unlockFailed(e.message); errBox.classList.add("show"); unlockBtn.disabled = false; }
+      });
+      row.appendChild(unlockBtn);
+    }
+    return [row, errBox];
+  }
+
+  async function refreshTacticsShop() {
+    const data = await api("/tactics/catalog");
+    tacticsShopBox.innerHTML = "";
+    tacticsShopBox.appendChild(el("div", { class: "slot-label" }, STRINGS.tactics.conditionsHeading));
+    for (const c of data.conditions) {
+      for (const node of tacticsUnlockRow(
+        STRINGS.tactics.conditionNames[c.id] || c.id, STRINGS.tactics.conditionDescriptions[c.id] || "",
+        data.unlocks.conditions.includes(c.id), c.cost,
+        () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "condition", id: c.id }) })
+      )) tacticsShopBox.appendChild(node);
+    }
+    tacticsShopBox.appendChild(el("div", { class: "slot-label" }, STRINGS.tactics.actionsHeading));
+    for (const a of data.actions) {
+      for (const node of tacticsUnlockRow(
+        STRINGS.tactics.actionNames[a.id] || a.id, "",
+        data.unlocks.actions.includes(a.id), a.cost,
+        () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "action", id: a.id }) })
+      )) tacticsShopBox.appendChild(node);
+    }
+    tacticsShopBox.appendChild(el("div", { class: "slot-label" }, STRINGS.tactics.ruleSlotsHeading));
+    const nextSlot = data.ruleSlotCosts.find((s) => s.slot === data.unlocks.ruleSlots + 1);
+    for (const node of tacticsUnlockRow(
+      STRINGS.tactics.ruleSlotLabel(data.unlocks.ruleSlots + 1), "",
+      !nextSlot, nextSlot ? nextSlot.cost : 0,
+      () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "ruleSlot" }) })
+    )) tacticsShopBox.appendChild(node);
+    for (const node of tacticsUnlockRow(
+      STRINGS.tactics.fallbackUnlockLabel, STRINGS.tactics.fallbackUnlockDescription,
+      data.unlocks.fallbackConfigurable, data.fallbackUnlockCost,
+      () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "fallback" }) })
+    )) tacticsShopBox.appendChild(node);
+  }
+
   // ---- Center view switching: Activity is home; Market/Leaderboard/Guide/Settings each swap
   // in over it rather than living as separate pages, so the layout (header/sidebars/chat) never
   // has to rebuild. ----
   const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("coins", 15) }), STRINGS.battle.navMarket]);
   const leaderboardNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("leaderboard", 15) }), STRINGS.battle.navLeaderboard]);
   const guideNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("guide", 15) }), STRINGS.battle.navGuide]);
+  const policyNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("history", 15) }), STRINGS.ladderStreak.policiesSectionLabel]);
+  const tacticsNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("swords", 15) }), STRINGS.tactics.sectionLabel]);
   const settingsNavBtn = el("button", { class: "nav-btn settings-nav-btn" }, [el("span", { html: icon("settings", 15) }), STRINGS.battle.navSettings]);
 
-  const CENTER_VIEWS = { activity: activityView, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, settings: settingsPanel, manual: manualPanel };
-  const NAV_BUTTONS = { market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, settings: settingsNavBtn };
+  const CENTER_VIEWS = { activity: activityView, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, policy: policyPanel, tactics: tacticsPanel, settings: settingsPanel, manual: manualPanel, streak: streakPanel };
+  const NAV_BUTTONS = { market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, policy: policyNavBtn, tactics: tacticsNavBtn, settings: settingsNavBtn };
   let currentCenterView = "activity";
   function setCenterView(view) {
+    if (currentCenterView === "streak" && view !== "streak") stopStreakTimers(); // no point polling a screen nobody's looking at
     currentCenterView = view;
     for (const [name, el2] of Object.entries(CENTER_VIEWS)) el2.style.display = name === view ? "" : "none";
     for (const [name, btn] of Object.entries(NAV_BUTTONS)) btn.classList.toggle("active", name === view);
     if (view === "market") refreshMarket().catch(() => {});
     if (view === "leaderboard") refreshLeaderboard().catch(() => {});
+    if (view === "policy") refreshPolicies().catch(() => {});
+    if (view === "tactics") refreshTacticsShop().catch(() => {});
   }
   function toggleCenterView(view) { setCenterView(currentCenterView === view ? "activity" : view); }
   marketNavBtn.addEventListener("click", () => toggleCenterView("market"));
   leaderboardNavBtn.addEventListener("click", () => toggleCenterView("leaderboard"));
   guideNavBtn.addEventListener("click", () => toggleCenterView("guide"));
+  policyNavBtn.addEventListener("click", () => toggleCenterView("policy"));
+  tacticsNavBtn.addEventListener("click", () => toggleCenterView("tactics"));
   settingsNavBtn.addEventListener("click", () => toggleCenterView("settings"));
 
   // ---- Layout ----
@@ -1736,6 +2250,8 @@ function renderDashboard(user) {
         marketNavBtn,
         leaderboardNavBtn,
         guideNavBtn,
+        policyNavBtn,
+        tacticsNavBtn,
       ]),
       // Pinned to the bottom of the sidebar regardless of how much sits above it -- Settings
       // belongs at the end of the left nav, not floated in the header where it reads as a
@@ -1765,6 +2281,7 @@ function renderDashboard(user) {
       el("div", { class: "identity" }, [
         el("h1", {}, [el("span", { html: icon("swords", 18) }), STRINGS.dashboard.header.welcome(user.username)]),
       ]),
+      cooldownWidget,
       el("div", { class: "header-stats" }, [
         el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.coin), statCoin]),
         el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.magic), statMagic]),
@@ -1783,8 +2300,11 @@ function renderDashboard(user) {
           marketPanel,
           leaderboardPanel,
           guidePanel,
+          policyPanel,
+          tacticsPanel,
           settingsPanel,
           manualPanel,
+          streakPanel,
         ]),
         chatPanel,
       ]),
@@ -1914,6 +2434,135 @@ function renderDashboard(user) {
     ]);
   }
 
+  // ---- Per-character Tactics rule builder (see tactics-system-spec.md and game/tactics.js) --
+  // only reachable once this character is level 11+; below that, computeFighterMoves gates
+  // Signature at the exact same threshold, so there's nothing meaningful to author yet anyway.
+  // Uses <select>/<input> form controls (not the button-grid slotBlock pattern used elsewhere in
+  // this editor) since a rule has several small interdependent fields -- condition type, its
+  // value, action type, its value -- that read better as a compact row than as button grids. ----
+  function conditionTypeSelect(rule, catalog, rerender) {
+    const options = catalog.conditions.filter((c) => catalog.unlocks.conditions.includes(c.id));
+    const select = el("select", {}, options.map((c) => el("option", { value: c.id }, STRINGS.tactics.conditionNames[c.id] || c.id)));
+    select.value = rule.condition.type;
+    select.addEventListener("change", () => { rule.condition = { type: select.value }; rerender(); });
+    return select;
+  }
+  function conditionValueControl(condition, catalog) {
+    const def = catalog.conditions.find((c) => c.id === condition.type);
+    if (!def || !def.needsValue) return null;
+    if (def.needsValue === "percent") {
+      if (condition.value === undefined) condition.value = 50;
+      const input = el("input", { type: "number", min: "1", max: "99", step: "1", value: String(condition.value), style: "width:60px" });
+      input.addEventListener("change", () => { condition.value = Math.min(99, Math.max(1, parseInt(input.value, 10) || 1)); });
+      return el("span", { class: "tactics-inline" }, [input, STRINGS.tactics.percentSuffix]);
+    }
+    if (def.needsValue === "statusKey" || def.needsValue === "affinity") {
+      const choices = def.needsValue === "statusKey" ? catalog.statusKeys : catalog.affinities;
+      const labelFor = (v) => (def.needsValue === "statusKey" ? (STRINGS.tactics.statusKeyLabels[v] || v) : v);
+      if (!choices.includes(condition.value)) condition.value = choices[0];
+      const select = el("select", {}, choices.map((v) => el("option", { value: v }, labelFor(v))));
+      select.value = condition.value;
+      select.addEventListener("change", () => { condition.value = select.value; });
+      return select;
+    }
+    return null;
+  }
+  function actionTypeSelect(actionRef, catalog, rerender) {
+    const options = catalog.actions.filter((a) => catalog.unlocks.actions.includes(a.id));
+    const select = el("select", {}, options.map((a) => el("option", { value: a.id }, STRINGS.tactics.actionNames[a.id] || a.id)));
+    select.value = actionRef.type;
+    select.addEventListener("change", () => {
+      Object.keys(actionRef).forEach((k) => delete actionRef[k]);
+      actionRef.type = select.value;
+      rerender();
+    });
+    return select;
+  }
+  function actionValueControl(actionRef) {
+    if (actionRef.type !== "switch") return null;
+    if (!Number.isInteger(actionRef.targetSlot)) actionRef.targetSlot = 0;
+    const select = el("select", {}, [0, 1, 2, 3, 4].map((n) => el("option", { value: String(n) }, STRINGS.tactics.switchTargetLabel(n))));
+    select.value = String(actionRef.targetSlot);
+    select.addEventListener("change", () => { actionRef.targetSlot = parseInt(select.value, 10); });
+    return select;
+  }
+
+  function renderTacticsEditor(container, c, tacticsInit, catalog) {
+    let rules = tacticsInit.rules.map((r) => ({ condition: { ...r.condition }, action: { ...r.action } }));
+    let fallback = { ...tacticsInit.fallback };
+    const hasAnyUnlock = catalog.unlocks.conditions.length > 0 && catalog.unlocks.actions.length > 0;
+    const body = el("div", {});
+    const errBox = el("div", { class: "error-box" });
+
+    function rerender() {
+      body.innerHTML = "";
+      if (!hasAnyUnlock) body.appendChild(el("div", { class: "hint" }, STRINGS.tactics.shopHint));
+      rules.forEach((rule, i) => {
+        const removeBtn = el("button", { class: "secondary" }, STRINGS.tactics.removeRuleButton);
+        removeBtn.addEventListener("click", () => { rules.splice(i, 1); rerender(); });
+        body.appendChild(el("div", { class: "roster-row tactics-rule-row" }, [
+          el("div", {}, STRINGS.tactics.ruleRowLabel(i + 1)),
+          el("span", {}, STRINGS.tactics.ifLabel), conditionTypeSelect(rule, catalog, rerender), conditionValueControl(rule.condition, catalog),
+          el("span", {}, STRINGS.tactics.thenLabel), actionTypeSelect(rule.action, catalog, rerender), actionValueControl(rule.action),
+          removeBtn,
+        ]));
+      });
+      const addBtn = el("button", { class: "secondary" }, STRINGS.tactics.addRuleButton);
+      addBtn.disabled = !hasAnyUnlock || rules.length >= catalog.unlocks.ruleSlots;
+      addBtn.addEventListener("click", () => {
+        rules.push({ condition: { type: catalog.unlocks.conditions[0] }, action: { type: catalog.unlocks.actions[0] } });
+        rerender();
+      });
+      body.appendChild(addBtn);
+
+      const fallbackRow = el("div", { class: "roster-row" }, [el("div", {}, STRINGS.tactics.fallbackSectionLabel)]);
+      if (catalog.unlocks.fallbackConfigurable) {
+        const fbOptions = [{ id: "slot1" }, ...catalog.actions.filter((a) => catalog.unlocks.actions.includes(a.id))];
+        const fbSelect = el("select", {}, fbOptions.map((a) => el("option", { value: a.id }, a.id === "slot1" ? STRINGS.tactics.fallbackHardcodedLabel : (STRINGS.tactics.actionNames[a.id] || a.id))));
+        fbSelect.value = fallback.type;
+        fbSelect.addEventListener("change", () => { fallback = { type: fbSelect.value }; rerender(); });
+        fallbackRow.appendChild(fbSelect);
+        const fbValue = actionValueControl(fallback);
+        if (fbValue) fallbackRow.appendChild(fbValue);
+      } else {
+        fallbackRow.appendChild(el("div", { class: "hint" }, STRINGS.tactics.fallbackHardcodedLabel));
+      }
+      body.appendChild(fallbackRow);
+    }
+    rerender();
+
+    const saveBtn = el("button", { class: "primary" }, STRINGS.tactics.saveRulesButton);
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      try {
+        await api(`/characters/${c.id}/tactics`, { method: "PUT", body: JSON.stringify({ rules, fallback }) });
+        errBox.classList.remove("show");
+      } catch (e) {
+        errBox.textContent = STRINGS.tactics.saveRulesFailed(e.message);
+        errBox.classList.add("show");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    container.appendChild(el("div", { class: "hint" }, STRINGS.tactics.editorHint));
+    container.appendChild(body);
+    container.appendChild(saveBtn);
+    container.appendChild(errBox);
+  }
+
+  function buildTacticsSection(c) {
+    const container = el("div", { class: "slot-block tactics-block" }, [el("div", { class: "slot-label" }, STRINGS.tactics.sectionLabel)]);
+    if (c.level < 11) {
+      container.appendChild(el("div", { class: "hint" }, STRINGS.tactics.lockedNote));
+      return container;
+    }
+    Promise.all([api(`/characters/${c.id}/tactics`), api("/tactics/catalog")])
+      .then(([tacticsData, catalog]) => renderTacticsEditor(container, c, tacticsData.tactics, catalog))
+      .catch((e) => container.appendChild(el("div", { class: "hint" }, STRINGS.roster.editorCouldntLoad(e.message))));
+    return container;
+  }
+
   function buildCharEditor(c) {
     const container = el("div", { class: "char-editor" }, [el("div", { class: "editor-loading" }, STRINGS.roster.editorLoading)]);
 
@@ -1944,6 +2593,7 @@ function renderDashboard(user) {
       container.appendChild(slotBlock(STRINGS.roster.editorSlot3, opts.slot3choices, c.slot3, (id, btn) => saveLoadout(c, { slot3: id }, btn)));
       container.appendChild(slotBlock(STRINGS.roster.editorSlot4, opts.slot4choices, c.slot4, (id, btn) => saveLoadout(c, { slot4: id }, btn)));
       container.appendChild(slotBlock(STRINGS.roster.editorSpecial, opts.specialChoices, c.special, (id, btn) => saveLoadout(c, { special: id }, btn)));
+      container.appendChild(buildTacticsSection(c));
     }).catch((e) => {
       container.innerHTML = "";
       container.appendChild(el("div", { class: "editor-loading" }, STRINGS.roster.editorCouldntLoad(e.message)));
@@ -1996,35 +2646,110 @@ function renderDashboard(user) {
     }
   }
 
-  async function refreshAll() {
-    const [me, historyData] = await Promise.all([api("/me"), api("/battles").catch(() => ({ battles: [] }))]);
+  async function refreshAll(opts = {}) {
+    const prevUser = state.user;
+    const [me, historyData, streakStatus] = await Promise.all([
+      api("/me"), api("/battles").catch(() => ({ battles: [] })), api("/ladder/streak/status").catch(() => null),
+    ]);
     state = { user: me.user, roster: me.roster };
     statCoin.textContent = String(me.user.coin);
     statMagic.textContent = String(me.user.magic_tokens);
     statMelee.textContent = String(me.user.melee_tokens);
     statRanged.textContent = String(me.user.ranged_tokens);
     subtitle.textContent = STRINGS.battle.tierLevel(me.user.tier, me.user.level);
+
     // Level 10 is only a real, fightable boss for Tier 1 right now (see game/earlyGameTrack.js);
     // Tier 2+ bosses are still the honest "not implemented" stub, so the button stays disabled
     // there -- but disabling it unconditionally at level 10 (the original rule, from before Tier
-    // 1's boss existed) would permanently wall a Tier 1 player out of their own boss fight.
+    // 1's boss existed) would permanently wall a Tier 1 player out of their own boss fight. Every
+    // OTHER battle-starting button stays enabled always now: with no resource to run out of,
+    // clicking either fights right away or queues for when the ring finishes (see
+    // ladder-streak-system-spec.md) -- there's no "can't act" state left to disable for.
     const bossNotImplemented = me.user.level === 10 && me.user.tier !== 1;
     campaignBtn.disabled = bossNotImplemented;
     campaignBtn.title = bossNotImplemented ? STRINGS.battle.tierBossNotImplemented : "";
+
+    renderCooldown(streakStatus ? streakStatus.cooldown : me.user.cooldown);
     renderTeamStrip(me.roster, me.user.tier);
     renderRoster(me.roster, me.user.tier);
     renderHistory(historyData.battles);
+
+    // Detects a battle that resolved without a live click -- a queued action (or a streak's own
+    // auto-pushed leg) firing on its own once the cooldown ring finished. Only checked from the
+    // passive polls (opts.detectAutoFired), never after a live action's own call to refreshAll --
+    // that one already showed its own immediate result, an inline replay of it would be redundant.
+    const topBattle = historyData.battles && historyData.battles[0];
+    const autoFired = !!(opts.detectAutoFired && topBattle && lastSeenBattleId !== null && topBattle.id !== lastSeenBattleId);
+    if (autoFired) {
+      const coinDelta = me.user.coin - prevUser.coin;
+      const tokenDelta = (me.user.magic_tokens - prevUser.magic_tokens) + (me.user.melee_tokens - prevUser.melee_tokens) + (me.user.ranged_tokens - prevUser.ranged_tokens);
+      const extraText = coinDelta > 0 ? STRINGS.battle.rewardCoin(coinDelta) : tokenDelta > 0 ? STRINGS.battle.rewardTokens(tokenDelta) : "";
+      playAutoReplay(topBattle.id, extraText, streakStatus ? streakStatus.streak : null);
+    }
+    if (topBattle) lastSeenBattleId = topBattle.id;
+
+    // autoFired tells a caller (see the boot sequence below) whether a fresh replay is already
+    // under way and will hand off to the streak panel itself once it finishes -- if so, the
+    // caller should NOT also jump there immediately and race it.
+    return { streak: streakStatus ? streakStatus.streak : null, autoFired };
   }
 
-  refreshAll().catch(() => {
-    rosterBox.innerHTML = "";
-    rosterBox.appendChild(el("div", { class: "roster-row empty" }, STRINGS.dashboard.couldntLoadRoster));
-    historyBox.innerHTML = "";
-    historyBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.dashboard.couldntLoadHistory));
-  });
-  // A page reload mid-manual-battle shouldn't strand the player -- the session lives server-side,
-  // so just ask if one's still open and drop them back into it instead of losing progress.
-  resumeManualBattleIfAny();
+  // A page load/reload has to be able to discover a battle that auto-fired WHILE the tab was
+  // closed (a queued action, or a streak leg, whose ring simply finished with nobody watching --
+  // a very normal thing to come back to, not a rare edge case) and still offer the inline replay
+  // for it, not just silently show the after-the-fact state. The trick: /battles never touches
+  // settleAccount (no side effects), so it's safe to read as a pre-boot baseline BEFORE the first
+  // real refreshAll() call, which DOES settle the account (via /me and /ladder/streak/status) and
+  // may cause exactly that auto-fire as a side effect. Without this pre-baseline, the very first
+  // check of the session would have nothing to compare against and could only ever show the
+  // already-resolved end state, never the replay.
+  (async () => {
+    try {
+      const preHistory = await api("/battles");
+      lastSeenBattleId = preHistory.battles[0] ? preHistory.battles[0].id : null;
+    } catch { /* fine -- falls back to no baseline, same as before this existed */ }
+
+    let boot;
+    try {
+      boot = await refreshAll({ detectAutoFired: true });
+    } catch {
+      rosterBox.innerHTML = "";
+      rosterBox.appendChild(el("div", { class: "roster-row empty" }, STRINGS.dashboard.couldntLoadRoster));
+      historyBox.innerHTML = "";
+      historyBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.dashboard.couldntLoadHistory));
+      return;
+    }
+    // A decision that was ALREADY pending before this page load (nothing new just fired) still
+    // needs to be shown directly -- if something DID just auto-fire, playAutoReplay already
+    // queued its own hand-off to this same panel once the replay finishes, so jumping there here
+    // too would race it.
+    if (boot.streak && !boot.autoFired) {
+      setCenterView("streak");
+      streakBattleResult.innerHTML = "";
+      renderStreakDecision(boot.streak);
+      startStreakTimers();
+    }
+    // A page reload mid-manual-battle shouldn't strand the player -- it lives server-side, so
+    // just ask if one's still open and drop them back into it instead of losing progress.
+    resumeManualBattleIfAny();
+  })();
+
+  // The one always-running clock for the whole dashboard: ticks the ring down every second, and
+  // -- once it reaches zero -- asks the server what just happened (an auto-fired queued action,
+  // an auto-resolved streak decision, or simply nothing) via the normal refreshAll(), rather than
+  // guessing client-side. This is the general replacement for the old per-mode "is a tick ready"
+  // polling: there's one ring, so there's one clock driving it, at the dashboard level.
+  setInterval(() => {
+    if (cooldownEndsAtMs === null) return;
+    if (Date.now() >= cooldownEndsAtMs) {
+      // Only offers the inline auto-replay when the player isn't already ON the streak panel --
+      // that panel handles its own leg-by-leg updates in place (see startStreakTimers), and
+      // yanking them over to Activity mid-decision for a slow-motion replay would just be jarring.
+      refreshAll({ detectAutoFired: currentCenterView !== "streak" }).catch(() => {});
+    } else {
+      tickCooldownVisual();
+    }
+  }, 1000);
 }
 
 // ---------------- Boot: restore a session if a valid token is already stored ----------------

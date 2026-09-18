@@ -121,9 +121,15 @@ const STRINGS = {
         const [, tier, level] = campaignMatch;
         return (tier === "1" ? `Campaign Level ${level}` : `Campaign Tier ${tier}, Level ${level}`) + " — ";
       }
+      // Streak kinds look like "ladder_ranged_streak" (see ladder-streak-system-spec.md) --
+      // stripped back down to the same "Ranged Ladder" label the old single-fight ladder used,
+      // with the streak's depth appended the same way campaign appends its level.
       if (kind.startsWith("ladder_")) {
-        const cls = kind.slice("ladder_".length);
-        return `${cls.charAt(0).toUpperCase()}${cls.slice(1)} Ladder — `;
+        const isStreak = kind.endsWith("_streak");
+        const cls = kind.slice("ladder_".length, isStreak ? -"_streak".length : undefined);
+        const label = `${cls.charAt(0).toUpperCase()}${cls.slice(1)} Ladder`;
+        const depthMatch = isStreak && ref.match(/_depth(\d+)$/);
+        return (depthMatch ? `${label} (Streak, Depth ${depthMatch[1]})` : label) + " — ";
       }
       if (kind === "ai_preset") return "Practice Match — ";
       return `${kind} (${ref}) — `; // fallback for any future/unrecognized kind, old behavior
@@ -134,6 +140,65 @@ const STRINGS = {
     manualToggleHint: "Pick your own moves turn by turn, instead of auto-resolving.",
     earlyTrackOpponentLine: (aff) => `Opponent: ${aff}`,
     teammateGranted: (aff) => `New teammate recruited: ${aff}! Activate them from your roster below to fight with them.`,
+    // A queued action that fires on its own (the cooldown ring finishing while nobody clicked
+    // anything) plays out here instead of just posting a static result -- see
+    // ladder-streak-system-spec.md's ring/queue model and index.html's playAutoReplay.
+    autoReplayIntro: "While you were away:",
+  },
+
+  // PvE ladder streak/tick/policy system (see ladder-streak-system-spec.md): push-your-luck
+  // farming that replaced the old single-fight ladder attempt. Ticks gate every fight; a win
+  // opens a Bank/Push decision that either locks in what's been earned or carries the team's
+  // real HP/mana into a harder fight for a bigger reward.
+  ladderStreak: {
+    sectionLabel: "Ladder Streak",
+    starting: (cls) => `Entering the ${cls} ladder…`,
+    ladderBadge: (cls) => `${cls} Ladder`,
+    depthBadge: (depth) => `Streak Depth ${depth}`,
+    decideWithin: (mmss) => `Decide within ${mmss} — or your policy decides for you`,
+    decisionOverdue: "Resolving…",
+    bankButton: "Bank",
+    bankHint: "Lock in everything you've earned this streak. Doesn't shorten the wait already started by the win that opened this decision.",
+    pushButton: "Push",
+    pushHint: "Face a new, harder opponent the moment the ring finishes — HP and mana carry over as-is. Lose, and you only forfeit THIS fight's reward, not what you've already banked.",
+    pushQueuedNotice: "Push locked in — it fires the instant the ring finishes.",
+    policyPreviewLine: (label) => `If you don't respond in time: ${label}`,
+    policyBank: "Bank",
+    policyPush: "Push",
+    bankedNotice: (tokensTotal) => `Streak banked.`,
+    wonLegNotice: (depth, tokensAwarded) => `Depth ${depth} won — +${tokensAwarded} tokens.`,
+    lostLegNotice: "Lost the push — this fight's reward is forfeited, everything earned earlier is safe.",
+    freshLossNotice: "Lost — no reward this attempt.",
+    // The header ring (see index.html's cooldownRing) -- a single ring represents whatever the
+    // account is currently waiting on, whether that's a plain queued fresh action or a pending
+    // streak decision. There is no resource counter anywhere in this system on purpose.
+    ringIdleTitle: "Ready — pick a battle to start the ring.",
+    ringRunningTitle: (mmss) => `Ring finishes in ${mmss}`,
+    ringQueuedLabel: (label) => `Queued: ${label}`,
+    queuedFreshNotice: (label) => `${label} queued — it fires the instant the ring finishes.`,
+    queuedKindCampaign: "Campaign",
+    queuedKindLadder: (cls) => `${cls} Ladder`,
+    queuedKindPush: "Push",
+    cooldownActiveError: "Still on cooldown — manual battles can't be queued. Wait for the ring to finish.",
+    policiesSectionLabel: "Ladder Policy",
+    policiesHint: "Governs what happens to a pending Bank/Push decision if you don't answer in time -- and while you're away, the whole streak.",
+    policyNames: {
+      auto_bank: "Auto-Bank",
+      push_to_fixed_depth: "Push to Depth",
+      push_until_loss: "Push Until Loss",
+    },
+    policyDescriptions: {
+      auto_bank: "Free, and the default for every account. Always banks -- the safest choice.",
+      push_to_fixed_depth: "Keeps pushing until your chosen depth, then banks automatically.",
+      push_until_loss: "Never banks on its own -- keeps pushing every time until a loss ends the streak.",
+    },
+    lockedTag: "Locked",
+    activeTag: "Active",
+    unlockButton: (cost) => `Unlock (${cost} coin)`,
+    useButton: "Use this policy",
+    depthInputLabel: "Target depth",
+    saveDepthButton: "Save",
+    allUnlocked: "All ladder policies are unlocked.",
   },
 
   manualBattle: {
@@ -183,6 +248,64 @@ const STRINGS = {
     levelUpCost: (cost, cls) => `Level Up (${cost} ${cls} token${cost === 1 ? "" : "s"})`,
     levelCapNote: (cap) => `Capped at Level ${cap} by your account's campaign progress — beat more campaign levels to raise it.`,
     levelUpFailed: (message) => `Couldn't level up: ${message}`,
+  },
+
+  // Tactics: the idle-team AI behavior system (see tactics-system-spec.md and game/tactics.js).
+  // conditionNames/conditionDescriptions/actionNames are keyed by the real ids game/tactics.js's
+  // CONDITIONS/ACTIONS catalogs use, so the UI never hardcodes a duplicate id list of its own.
+  tactics: {
+    sectionLabel: "Tactics",
+    shopHint: "Spend coin to unlock more of your team's decision-making while you're away. Every character shares the same unlocks, but authors its own rule list.",
+    lockedNote: "Tactics unlocks at level 11 — the same level Signature (Slot 2) becomes available.",
+    editorHint: "Rules are checked top to bottom; the first one whose condition holds fires. If none fire, the fallback below runs.",
+    conditionNames: {
+      self_hp_below: "My HP below",
+      enemy_hp_below: "Enemy HP below",
+      self_mana_available: "I can afford this action",
+      enemy_status_present: "Enemy has status",
+      self_status_present: "I have status",
+      enemy_affinity_is: "Enemy affinity is",
+    },
+    conditionDescriptions: {
+      self_hp_below: "Fires when your own HP drops below a chosen percent.",
+      enemy_hp_below: "Fires when the opponent's HP drops below a chosen percent.",
+      self_mana_available: "Fires only if you currently have enough Mana for this same rule's action -- so it never fires and then fails to afford it.",
+      enemy_status_present: "Fires while the opponent has a specific status (e.g. Chilled).",
+      self_status_present: "Fires while you have a specific status (e.g. Frozen).",
+      enemy_affinity_is: "Fires while the opponent's affinity is exactly the one you pick here -- picked by hand, never auto-detected.",
+    },
+    actionNames: {
+      slot2: "Slot 2 (Signature)",
+      slot3: "Slot 3",
+      slot4: "Slot 4",
+      special: "Special",
+      switch: "Switch to teammate",
+    },
+    statusKeyLabels: {
+      frozen: "Frozen", stunnedActive: "Stunned", chilled: "Chilled", slowActive: "Slowed",
+      hamstrungActive: "Hamstrung", grappleActive: "Grappled", toxinActive: "Toxin",
+    },
+    fallbackHardcodedLabel: "Always use Slot 1 (Basic)",
+    fallbackSectionLabel: "Fallback (runs if no rule above fires)",
+    ruleRowLabel: (n) => `Rule ${n}`,
+    ifLabel: "If",
+    thenLabel: "then",
+    percentSuffix: "%",
+    switchTargetLabel: (slot) => `Teammate in slot ${slot + 1}`,
+    addRuleButton: "Add rule",
+    removeRuleButton: "Remove",
+    saveRulesButton: "Save rules",
+    saveRulesFailed: (message) => `Couldn't save rules: ${message}`,
+    conditionsHeading: "Conditions",
+    actionsHeading: "Actions",
+    ruleSlotsHeading: "Rule slots",
+    ruleSlotLabel: (n) => `Slot ${n}`,
+    fallbackUnlockLabel: "Configurable fallback",
+    fallbackUnlockDescription: "Replace the hardcoded \"Always Slot 1\" default with any action you've unlocked.",
+    lockedTag: "Locked",
+    unlockedTag: "Unlocked",
+    unlockButton: (cost) => `Unlock (${cost} coin)`,
+    unlockFailed: (message) => `Couldn't unlock: ${message}`,
   },
 
   // The full-screen type-chart picker used for every character creation -- both the mandatory
@@ -299,6 +422,14 @@ const STRINGS = {
     deleteConfirmButton: "Permanently Delete My Account",
     deleteCancelButton: "Cancel",
     errorDeletePasswordRequired: "Enter your password to confirm.",
+    // Local-only convenience for testing the cooldown ring without waiting out the real 3 minutes
+    // or hand-editing the DB -- only rendered at all when /me reports the server will honor it
+    // (see index.js's DEV_TOOLS_ENABLED, off by default in production).
+    devToolsSectionLabel: "Developer Tools",
+    devToolsToggleLabel: "Show dev tools",
+    devToolsHint: "Local convenience only -- resets your cooldown ring (and clears any pending streak decision) so you don't have to wait or hand-edit the DB while testing.",
+    devResetCooldownButton: "Reset Cooldown Ring",
+    devResetCooldownDone: "Cooldown ring reset.",
   },
 
   chat: {

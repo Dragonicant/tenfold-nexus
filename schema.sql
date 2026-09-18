@@ -30,6 +30,34 @@ CREATE TABLE IF NOT EXISTS users (
   -- thing from this users.level column, mind the name collision) can be raised to; see
   -- /characters/:id/levelup in index.js.
   campaign_levels_beaten INTEGER NOT NULL DEFAULT 0,
+  -- PvE battle pacing (see ladder-streak-system-spec.md and game/ladderStreaks.js) -- there is no
+  -- stockpiled resource here on purpose: every battle-starting action (campaign, ladder streak,
+  -- manual) starts a fixed TICK_INTERVAL_MS cooldown before another can happen, full stop, never
+  -- faster regardless of how long the account sat idle beforehand. cooldown_ends_at is NULL when
+  -- idle (ready right now); set to a future timestamp the instant an action fires. While a ladder
+  -- streak's own pending decision exists (ladder_streaks.decision_deadline), THAT is the
+  -- authoritative cooldown instead -- see index.js's settleAccount, which always checks the
+  -- streak first. queued_action_json is the one thing a player can set WHILE the cooldown is
+  -- running ("what should fire automatically the moment it ends") -- e.g. {"kind":"campaign"} or
+  -- {"kind":"ladder","cls":"Magic"}; consumed (cleared) the instant it fires, one-shot, not a
+  -- repeating policy. NULL when the cooldown ends means nothing happens and it just clears.
+  cooldown_ends_at TEXT,
+  queued_action_json TEXT,
+  -- Which bank/push automation policy is currently active (see game/ladderStreaks.js's POLICIES)
+  -- and, for push_to_fixed_depth, the target depth it pushes to before auto-banking.
+  -- unlocked_policy_tier gates which policies are purchasable-and-selectable (sequential, like
+  -- Tactics' unlock framing) -- 0 means only the free default (auto_bank) is available.
+  ladder_policy TEXT NOT NULL DEFAULT 'auto_bank',
+  ladder_policy_depth INTEGER,
+  unlocked_policy_tier INTEGER NOT NULL DEFAULT 0,
+  -- Tactics: the idle-team AI behavior system (see tactics-system-spec.md and game/tactics.js).
+  -- Account-wide purchases (which conditions/actions/rule-slots/fallback-config this player has
+  -- bought), as JSON text -- same "structured JSON as TEXT" precedent as turn_log_json/
+  -- team_state_json below, chosen over per-item rows/columns because the unlock surface here is
+  -- open-ended (6 condition types x 5 action types x N rule slots x 1 fallback toggle) rather than
+  -- the small fixed set ladder_policy's own flat columns cover. NULL means nothing purchased yet
+  -- (game/tactics.js's parseUnlocks treats NULL the same as an explicit empty/default blob).
+  tactics_unlocks_json TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -53,6 +81,15 @@ CREATE TABLE IF NOT EXISTS characters (
   -- level fighter gets a flat (levelA - levelB)% boost to both Power and Defense -- see
   -- resolveAttack's levelDiff comment in game/harness.js for exactly how.
   level INTEGER NOT NULL DEFAULT 1,
+  -- This character's own Tactics rule list + fallback (see tactics-system-spec.md and
+  -- game/tactics.js's parseTactics), as JSON text -- per-character, not per-account, since the
+  -- spec is explicit that rules aren't shared per-team (switching changes who's active, and each
+  -- character keeps its own ordered rule list). NULL means not configured yet (falls back to
+  -- game/tactics.js's DEFAULT_TACTICS: zero rules, hardcoded "always Slot 1"), same convention as
+  -- users.tactics_unlocks_json above. Only takes effect once this character is level 11+ (see
+  -- battleEngine.js's computeFighterMoves for the matching Signature gate); index.js only ever
+  -- attaches a fighter's tacticsRules in battle after checking that.
+  tactics_json TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -62,10 +99,33 @@ CREATE TABLE IF NOT EXISTS characters (
 CREATE TABLE IF NOT EXISTS battles (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id),
-  opponent_kind TEXT NOT NULL,   -- 'campaign' | 'ladder_magic' | 'ladder_melee' | 'ladder_ranged' | 'ai_preset' (legacy MVP spar); 'pvp_user' once real PvP exists
+  opponent_kind TEXT NOT NULL,   -- 'campaign' | 'ladder_magic' | 'ladder_melee' | 'ladder_ranged' | 'ladder_magic_streak' | 'ladder_melee_streak' | 'ladder_ranged_streak' | 'ai_preset' (legacy MVP spar); 'pvp_user' once real PvP exists
   opponent_ref TEXT,             -- e.g. preset name/tier
   winner TEXT NOT NULL,          -- 'L' | 'R' | 'draw' (L is always the requesting user's side)
   turn_log_json TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- At most one active PvE ladder streak per account (user_id is the PK, not just a foreign key) --
+-- its existence at all IS "a bank/push decision is currently pending" (see index.js's
+-- settleAccount/describeStreak); a banked or lost streak just deletes this row rather than
+-- leaving it in some other state. team_state_json is the player's own team exactly as it stood at
+-- the end of the last won leg (HP/mana/statuses/specialUsed, everything) -- Push carries this
+-- forward verbatim into the next fight rather than a fresh full-HP team; Bank/loss discard it.
+-- `tier` is captured at streak-start (not re-read from users.tier) so a mid-streak campaign
+-- tier-up can't desync the streak's own team size from the opponent generator's. pending_intent
+-- is a live Push commitment made before decision_deadline arrives -- there's no early-fire path
+-- (no stockpiled resource to fire it with), it just tells settleAccount which action to take
+-- ONCE the deadline naturally hits, instead of falling back to the account's configured policy.
+CREATE TABLE IF NOT EXISTS ladder_streaks (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  ladder_class TEXT NOT NULL,
+  tier INTEGER NOT NULL,
+  depth INTEGER NOT NULL,
+  team_state_json TEXT NOT NULL,
+  active_l INTEGER NOT NULL,
+  decision_deadline TEXT NOT NULL,
+  pending_intent TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

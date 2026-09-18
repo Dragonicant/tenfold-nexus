@@ -1,8 +1,13 @@
 const express = require("express");
 const { run, get, all, transaction } = require("./db.js");
 const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth.js");
-const { runBattle } = require("./game/battleEngine.js");
-const { generateCampaignTeam, generateLadderTeam } = require("./game/rosterGenerator.js");
+const { runBattle, runBattleFromTeams, instantiateSide } = require("./game/battleEngine.js");
+const { generateCampaignTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
+const { TICK_INTERVAL_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
+const {
+  CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
+  parseUnlocks, parseTactics, validateRuleList,
+} = require("./game/tactics.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
 const { abilityOptions, classOfAffinity } = require("./game/harness.js");
 const { TRACK: EARLY_TRACK, entryFor: earlyTrackEntryFor, bossOpponentFor: earlyTrackBossOpponentFor } = require("./game/earlyGameTrack.js");
@@ -56,6 +61,30 @@ function summarizeTeams(record) {
   };
 }
 
+// Builds one player-owned character's battle setup, carrying the two fields battleEngine.js needs
+// to gate Signature and dispatch to Tactics instead of the heuristic AI (see its
+// computeFighterMoves/chooseAction and tactics-system-spec.md): `isPlayerCharacter` (NPCs,
+// generated fresh by rosterGenerator.js, never carry this or a meaningful level) and
+// `tacticsRules` (only attached once this specific character has actually unlocked Tactics,
+// i.e. level 11+ -- a locked character's tactics_json, if any, is simply never read into battle).
+// `basicsOnly` (Tier 1 campaign/ladder format) still zeroes out boots/slot3/slot4/special exactly
+// as every existing call site already did by hand; this just centralizes that instead of repeating
+// the same five-field object shape at every call site.
+function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
+  const tacticsRules = c.level >= 11 && c.tactics_json ? parseTactics(c.tactics_json) : null;
+  return {
+    cls: c.cls, aff: c.aff,
+    boots: basicsOnly ? null : c.boots,
+    slot3: basicsOnly ? null : c.slot3,
+    slot4: basicsOnly ? null : c.slot4,
+    special: basicsOnly ? null : c.special,
+    level: c.level,
+    basicsOnly,
+    isPlayerCharacter: true,
+    tacticsRules: tacticsRules && tacticsRules.rules.length ? tacticsRules : null,
+  };
+}
+
 // ---- Static game data ----
 // The 12 evolutionarily-extracted AI presets (4 archetypes x Easy/Medium/Hard), see
 // tools/extract_ai_presets.js. Not wired into any opponent-generation endpoint yet -- campaign
@@ -101,10 +130,11 @@ app.post("/login", async (req, res) => {
 });
 
 app.get("/me", requireAuth, (req, res) => {
-  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten FROM users WHERE id = ?", [req.userId]);
+  settleAccount(req.userId);
+  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, cooldown_ends_at, queued_action_json FROM users WHERE id = ?", [req.userId]);
   if (!user) return res.status(404).json({ error: "User not found" });
   const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId]);
-  res.json({ user, roster });
+  res.json({ user: { ...user, cooldown: describeCooldown(req.userId, user), devToolsEnabled: DEV_TOOLS_ENABLED }, roster });
 });
 
 // ---- Roster ----
@@ -229,13 +259,50 @@ app.post("/characters/:id/levelup", requireAuth, (req, res) => {
   res.json({ character: get("SELECT * FROM characters WHERE id = ?", [req.params.id]), tokens: updatedUser });
 });
 
+// ---- Tactics (see tactics-system-spec.md and game/tactics.js): a character's own rule list is
+// per-character (not shared per-team, since switching changes who's active), and only takes
+// effect in battle once this specific character is level 11+ -- see toPlayerFighterSetup and
+// battleEngine.js's matching Signature gate. Purchasing conditions/actions/slots/the fallback
+// toggle is account-wide (see the /tactics endpoints further down); this pair of endpoints is
+// just reading/writing one character's own authored rules against whatever the account has
+// already unlocked. ----
+app.get("/characters/:id/tactics", requireAuth, (req, res) => {
+  const character = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
+  if (!character) return res.status(404).json({ error: "Character not found" });
+  res.json({ unlocked: character.level >= 11, tactics: parseTactics(character.tactics_json) });
+});
+
+app.put("/characters/:id/tactics", requireAuth, (req, res) => {
+  const character = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
+  if (!character) return res.status(404).json({ error: "Character not found" });
+  if (character.level < 11) return res.status(403).json({ error: "Tactics unlocks at level 11 -- this character isn't there yet" });
+
+  const { rules, fallback } = req.body || {};
+  const user = get("SELECT tactics_unlocks_json FROM users WHERE id = ?", [req.userId]);
+  const unlocks = parseUnlocks(user.tactics_unlocks_json);
+  const err = validateRuleList(rules || [], fallback || { type: "slot1" }, unlocks);
+  if (err) return res.status(400).json({ error: err });
+
+  const tactics = { rules: rules || [], fallback: fallback || { type: "slot1" } };
+  run("UPDATE characters SET tactics_json = ? WHERE id = ?", [JSON.stringify(tactics), req.params.id]);
+  res.json({ tactics });
+});
+
 // ---- Battle (server-authoritative -- the client never supplies a result, only asks for one) ----
 app.post("/battle/vs-ai", requireAuth, (req, res) => {
+  settleAccount(req.userId);
+  const pendingStreak = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+  if (pendingStreak) return res.status(409).json({ error: "You have a pending streak decision -- resolve it before starting a new battle" });
   const requester = get("SELECT username FROM users WHERE id = ?", [req.userId]);
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
   if (!roster.length) return res.status(400).json({ error: "You have no active roster to battle with" });
+  // Legacy one-off spar, not a real content type players choose from -- refused rather than
+  // queued while on cooldown, same as manual battles (nobody's there to play out an unattended one).
+  const cooldownUser = get("SELECT cooldown_ends_at FROM users WHERE id = ?", [req.userId]);
+  if (!isReady(cooldownUser)) return res.status(409).json({ error: "Still on cooldown -- wait for the ring to finish", cooldownEndsAt: cooldownUser.cooldown_ends_at });
+  startCooldown(req.userId, Date.now());
 
-  const teamL = roster.map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special, level: c.level }));
+  const teamL = roster.map((c) => toPlayerFighterSetup(c));
   // MVP opponent: a fixed, legal team matching the player's own roster size. Real ladder/Gym
   // opponent generation is a separate, already-designed piece (procedural N-core rosters) not
   // wired in here yet -- this endpoint's job is to prove the server-authoritative battle path
@@ -308,7 +375,7 @@ function buildEarlyTrackAttempt(userId, level) {
   const active = get("SELECT * FROM characters WHERE user_id = ? AND slot_position = 0", [userId]);
   if (!active) return null;
   const entry = earlyTrackEntryFor(starterAff, level);
-  const teamL = [{ cls: active.cls, aff: active.aff, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true, level: active.level }];
+  const teamL = [toPlayerFighterSetup(active, { basicsOnly: true })];
   const teamR = [{ cls: classOfAffinity(entry.opponent), aff: entry.opponent, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true }];
   return { teamL, teamR, opponentAff: entry.opponent, teammatesGranted };
 }
@@ -323,7 +390,7 @@ function buildTier1BossAttempt(userId) {
   const active = get("SELECT * FROM characters WHERE user_id = ? AND slot_position = 0", [userId]);
   if (!active) return null;
   const bossAff = earlyTrackBossOpponentFor(starterAff);
-  const teamL = [{ cls: active.cls, aff: active.aff, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true, level: active.level }];
+  const teamL = [toPlayerFighterSetup(active, { basicsOnly: true })];
   const teamR = [{ cls: classOfAffinity(bossAff), aff: bossAff, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true }];
   return { teamL, teamR, opponentAff: bossAff };
 }
@@ -335,26 +402,32 @@ function buildTier1BossAttempt(userId) {
 // the fixed cross-class-counter fight above; for Tier 2+ there's no "starter" concept to hang a
 // boss identity off of, so it stays an explicit, honest "not built yet" response rather than
 // quietly running a procedural fight and pretending it's the boss.
-app.post("/campaign/attempt", requireAuth, (req, res) => {
-  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
-  const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
-  if (roster.length < user.tier) return res.status(400).json({ error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` });
+// Legality check shared between a live /campaign/attempt click and settleAccount auto-firing a
+// queued one -- returns an {status, error} pair when illegal, or null when clear to fight.
+function campaignAttemptIllegality(userId, user) {
+  const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [userId]);
+  if (roster.length < user.tier) return { status: 400, error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` };
+  if (user.level === 10 && user.tier !== 1) return { status: 501, error: `Tier ${user.tier} boss is hand-authored content, not implemented yet. Campaign progression stops here for now.` };
+  return null;
+}
 
-  if (user.level === 10 && user.tier !== 1) {
-    return res.status(501).json({ error: `Tier ${user.tier} boss is hand-authored content, not implemented yet. Campaign progression stops here for now.` });
-  }
-
+// Runs the actual campaign fight and its rewards/progression -- shared by the live endpoint below
+// and settleAccount firing a queued attempt while the player was away. Always starts a fresh
+// cooldown at `atMs` (see startCooldown), win or lose -- every fight costs the same wait, there's
+// no resource to spend faster or slower than that.
+function runCampaignBattle(userId, user, atMs) {
+  const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [userId]);
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
   if (user.tier === 1 && user.level === 10) {
-    ({ teamL, teamR, opponentAff } = buildTier1BossAttempt(req.userId));
+    ({ teamL, teamR, opponentAff } = buildTier1BossAttempt(userId));
   } else if (user.tier === 1) {
-    ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(req.userId, user.level));
+    ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(userId, user.level));
   } else {
-    teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special, level: c.level }));
+    teamL = roster.slice(0, user.tier).map((c) => toPlayerFighterSetup(c));
     teamR = generateCampaignTeam(user.tier);
   }
   const result = runBattle(teamL, teamR);
-  const { battleId, record } = saveBattle(req.userId, "campaign", `tier${user.tier}_level${user.level}`, user.username, `Campaign T${user.tier} L${user.level}`, result);
+  const { battleId, record } = saveBattle(userId, "campaign", `tier${user.tier}_level${user.level}`, user.username, `Campaign T${user.tier} L${user.level}`, result);
 
   let newTier = user.tier, newLevel = user.level, coinAwarded = 0;
   if (result.winner === "L") {
@@ -372,37 +445,338 @@ app.post("/campaign/attempt", requireAuth, (req, res) => {
     // campaign_levels_beaten is a lifetime counter (every campaign win, early-track or
     // procedural, boss included) -- it's what caps how high a character's own level can be
     // raised to, see /characters/:id/levelup below.
-    run("UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1 WHERE id = ?", [coinAwarded, newTier, newLevel, req.userId]);
+    run("UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1 WHERE id = ?", [coinAwarded, newTier, newLevel, userId]);
   }
+  startCooldown(userId, atMs);
+  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tier: newTier, level: newLevel, opponentAff, teammatesGranted };
+}
 
-  res.json({ battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tier: newTier, level: newLevel, opponentAff, teammatesGranted });
+app.post("/campaign/attempt", requireAuth, (req, res) => {
+  settleAccount(req.userId);
+  const pendingStreak = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+  if (pendingStreak) return res.status(409).json({ error: "You have a pending streak decision -- resolve it before starting a new attempt", streak: describeStreak(pendingStreak, get("SELECT * FROM users WHERE id = ?", [req.userId])) });
+
+  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+  const illegal = campaignAttemptIllegality(req.userId, user);
+  if (illegal) return res.status(illegal.status).json({ error: illegal.error });
+
+  // Every battle-starting action shares the same cooldown, campaign included (see
+  // ladder-streak-system-spec.md) -- without this, switching to campaign was a free way to dodge
+  // the pacing this system exists to enforce. If the ring's still running, this queues the attempt
+  // instead of refusing it outright -- it'll fire on its own the moment the ring finishes.
+  const gate = readyOrQueue(req.userId, user, "campaign", null);
+  if (!gate.ready) return res.json({ queued: true, kind: "campaign", cooldownEndsAt: gate.cooldownEndsAt });
+
+  res.json(runCampaignBattle(req.userId, user, Date.now()));
 });
 
 // ---- Farming ladders: class-locked opponent, player's own roster (any composition) attacks it.
-// Rewards the ladder's own class token, scaled by tier -- the placeholder curve here is just
-// `tier` tokens per win; a real curve is an open design question, not decided yet. ----
+// The old single-fight "/ladder/:cls/attempt" endpoint (flat `tier` tokens per win, no tick cost)
+// has been fully superseded by the streak/tick system below and removed outright -- it was dead
+// code the moment the frontend switched over (nothing else called it), and leaving an ungated
+// battle-starting endpoint sitting around would just be a loophole around the tick economy the
+// whole point of this section is to enforce. See ladder-streak-system-spec.md. ----
 const LADDER_TOKEN_COLUMN = { Magic: "magic_tokens", Melee: "melee_tokens", Ranged: "ranged_tokens" };
-app.post("/ladder/:cls/attempt", requireAuth, (req, res) => {
-  const ladderClass = req.params.cls;
-  if (!LADDER_TOKEN_COLUMN[ladderClass]) return res.status(400).json({ error: "Ladder class must be Magic, Melee, or Ranged" });
 
-  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
-  const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
-  if (roster.length < user.tier) return res.status(400).json({ error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` });
+// ---- Battle pacing: a single cooldown ring, no stockpiled resource (see
+// ladder-streak-system-spec.md and schema.sql's comment on users.cooldown_ends_at). Every battle-
+// starting action starts a fixed TICK_INTERVAL_MS wait before another can happen -- exactly once,
+// never faster, no matter how long the account sat idle first. While the ring is running, a
+// player can set ONE queued action to auto-fire the instant it ends; if nothing's queued, the
+// ring just clears and the next live click starts a fresh one. ----
 
-  const teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special, level: c.level }));
-  const teamR = generateLadderTeam(ladderClass, user.tier);
-  const result = runBattle(teamL, teamR);
-  const { battleId, record } = saveBattle(req.userId, `ladder_${ladderClass.toLowerCase()}`, `tier${user.tier}`, user.username, `${ladderClass} Ladder T${user.tier}`, result);
+// Ready to act right now? False means a ring is currently running.
+function isReady(user) {
+  return !user.cooldown_ends_at || Date.parse(user.cooldown_ends_at) <= Date.now();
+}
+// Every battle-starting action calls this, win or lose, live or auto-fired -- it's what makes the
+// wait uniform and unconditional. Also clears any queued action: whatever was queued just fired
+// (one-shot, not a repeating policy) or is being superseded by a live action bypassing it.
+function startCooldown(userId, atMs) {
+  run("UPDATE users SET cooldown_ends_at = ?, queued_action_json = NULL WHERE id = ?", [new Date(atMs + TICK_INTERVAL_MS).toISOString(), userId]);
+}
+// Thrown by live-only actions (manual battles, the legacy vs-ai spar) that can't be queued --
+// nobody's there to play out an unattended manual battle, so the ring just refuses instead of
+// offering to queue one.
+class CooldownActiveError extends Error {
+  constructor(cooldownEndsAt) {
+    super("Still on cooldown -- wait for the ring to finish");
+    this.status = 409;
+    this.cooldownEndsAt = cooldownEndsAt;
+  }
+}
+// Used by fresh-attempt endpoints (campaign, ladder streak start) that CAN be queued: if the
+// account is ready, the caller should just fight now; otherwise this records the request as the
+// one queued action and the caller should tell the player it's queued, not fight anything yet.
+function readyOrQueue(userId, user, kind, cls) {
+  if (isReady(user)) return { ready: true };
+  run("UPDATE users SET queued_action_json = ? WHERE id = ?", [JSON.stringify({ kind, cls: cls || null }), userId]);
+  return { ready: false, cooldownEndsAt: user.cooldown_ends_at };
+}
+// The one thing shown near the header ring (see index.html) regardless of WHICH kind of cooldown
+// is running -- a pending streak decision's own deadline takes priority over a plain queued fresh
+// action, since only one can be true at a time (starting a fresh action is refused while a streak
+// decision is pending, see the endpoints below).
+function describeCooldown(userId, user) {
+  const streakRow = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]);
+  if (streakRow) return { endsAt: streakRow.decision_deadline, queued: streakRow.pending_intent === "push" ? { kind: "push" } : null };
+  return { endsAt: user.cooldown_ends_at, queued: user.queued_action_json ? JSON.parse(user.queued_action_json) : null };
+}
 
-  let tokensAwarded = 0;
-  if (result.winner === "L") {
-    tokensAwarded = user.tier; // placeholder curve -- token yield vs. farmer-class efficiency is still an open question
-    run(`UPDATE users SET ${LADDER_TOKEN_COLUMN[ladderClass]} = ${LADDER_TOKEN_COLUMN[ladderClass]} + ? WHERE id = ?`, [tokensAwarded, req.userId]);
+function ladderRosterTeam(userId, tier) {
+  const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [userId]);
+  if (roster.length < tier) return null;
+  // Tier 1 ladders are basics-only for BOTH sides -- see generateLadderTeam/generateStreakOpponent
+  // in rosterGenerator.js for the opponent half of this same rule.
+  const basicsOnly = tier === 1;
+  return roster.slice(0, tier).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
+}
+
+function describeStreak(row, user) {
+  if (!row) return null;
+  return {
+    ladderClass: row.ladder_class,
+    tier: row.tier,
+    depth: row.depth,
+    decisionDeadline: row.decision_deadline,
+    pendingIntent: row.pending_intent || null,
+    policyPreview: user ? decidePolicyAction(user, row.depth) : null,
+  };
+}
+
+// Resolves one pending decision at wall-clock instant `atMs` -- Bank (free, just ends the streak;
+// deliberately does NOT start a fresh cooldown -- the wait was already imposed by the win that
+// created this decision, banking early doesn't buy back any of it) or Push (fights depth+1 with
+// the carried-over team, and -- like every fight -- starts a fresh cooldown regardless of outcome).
+// `atMs` is deliberately NOT always "now": a live call passes Date.now(), but settleAccount's
+// offline catch-up passes the decision's own (possibly long-past) deadline, so a long chain of
+// auto-resolved pushes advances in fixed TICK_INTERVAL_MS virtual steps instead of every step
+// collapsing onto the same instant.
+function applyStreakDecision(userId, user, streakRow, action, atMs) {
+  if (action === "bank") {
+    run("DELETE FROM ladder_streaks WHERE user_id = ?", [userId]);
+    return { action: "bank" };
   }
 
-  const updated = get("SELECT magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
-  res.json({ battleId, winner: result.winner, turns: result.turns, log: result.log, record, tokensAwarded, tokens: updated });
+  const carriedTeamL = JSON.parse(streakRow.team_state_json);
+  const depth = streakRow.depth + 1;
+  const teamR = instantiateSide(generateStreakOpponent(streakRow.ladder_class, streakRow.tier, depth));
+  const result = runBattleFromTeams(carriedTeamL, streakRow.active_l, teamR, 0);
+  saveBattle(userId, `ladder_${streakRow.ladder_class.toLowerCase()}_streak`, `tier${streakRow.tier}_depth${depth}`, user.username, `${streakRow.ladder_class} Ladder Streak T${streakRow.tier} D${depth}`, result);
+  run("DELETE FROM ladder_streaks WHERE user_id = ?", [userId]);
+  startCooldown(userId, atMs);
+
+  if (result.winner !== "L") return { action: "push", won: false };
+  const tokensAwarded = streakReward(streakRow.tier, depth);
+  run(`UPDATE users SET ${LADDER_TOKEN_COLUMN[streakRow.ladder_class]} = ${LADDER_TOKEN_COLUMN[streakRow.ladder_class]} + ? WHERE id = ?`, [tokensAwarded, userId]);
+  run(
+    "INSERT INTO ladder_streaks (user_id, ladder_class, tier, depth, team_state_json, active_l, decision_deadline) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [userId, streakRow.ladder_class, streakRow.tier, depth, JSON.stringify(result.finalTeamL), result.finalActiveL, new Date(atMs + TICK_INTERVAL_MS).toISOString()]
+  );
+  return { action: "push", won: true, depth, tokensAwarded };
+}
+
+// Fires the one queued fresh action (campaign or ladder streak start) the instant the cooldown
+// that was covering it ends -- called only from settleAccount. Re-validates legality at fire time
+// (roster could have shrunk since it was queued); an action that's gone illegal is just dropped,
+// not retried, since there's nothing sensible to fall back to.
+function fireQueuedFreshAction(userId, user, queued, atMs) {
+  if (queued.kind === "campaign" && !campaignAttemptIllegality(userId, user)) {
+    runCampaignBattle(userId, user, atMs);
+    return;
+  }
+  if (queued.kind === "ladder") {
+    const teamL = ladderRosterTeam(userId, user.tier);
+    if (teamL && LADDER_TOKEN_COLUMN[queued.cls]) {
+      runFreshLadderStreak(userId, user, queued.cls, teamL, atMs);
+      return;
+    }
+  }
+  run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL WHERE id = ?", [userId]);
+}
+
+// Lazily catches up an account's pacing state -- called at the top of every battle-starting
+// endpoint (and /me) so nothing ever depends on a background timer existing. Bounded to
+// MAX_CATCHUP_STEPS (~26h of elapsed time, per the spec's explicit "do not build catch-up beyond
+// 26h" instruction) so a long-abandoned account can't spin this forever.
+//
+// Checks the streak's own decision first (if one's pending, IT is the authoritative clock, not
+// users.cooldown_ends_at -- see describeCooldown), then falls back to the plain cooldown/queue.
+// Chains through as many auto-fired legs/attempts as elapsed time and the active policy/queue
+// allow, which is what makes "priced against offline hours saved" (Policies) and a queued fresh
+// action actually mean something while the player's away, not just while they're watching.
+function settleAccount(userId) {
+  for (let step = 0; step < MAX_CATCHUP_STEPS; step++) {
+    const user = get("SELECT * FROM users WHERE id = ?", [userId]);
+    const streakRow = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]);
+    const nowMs = Date.now();
+
+    if (streakRow) {
+      const deadlineMs = Date.parse(streakRow.decision_deadline);
+      if (deadlineMs > nowMs) return; // ring still running
+      const action = streakRow.pending_intent === "push" ? "push" : decidePolicyAction(user, streakRow.depth);
+      applyStreakDecision(userId, user, streakRow, action, deadlineMs);
+      continue;
+    }
+
+    if (!user.cooldown_ends_at) return; // idle, nothing running
+    const cooldownEndsMs = Date.parse(user.cooldown_ends_at);
+    if (cooldownEndsMs > nowMs) return; // ring still running
+
+    if (user.queued_action_json) {
+      fireQueuedFreshAction(userId, user, JSON.parse(user.queued_action_json), cooldownEndsMs);
+    } else {
+      run("UPDATE users SET cooldown_ends_at = NULL WHERE id = ?", [userId]); // ring just clears
+      return;
+    }
+  }
+}
+
+function runFreshLadderStreak(userId, user, cls, teamL, atMs) {
+  const teamR = generateStreakOpponent(cls, user.tier, 1);
+  const result = runBattle(teamL, teamR);
+  const { battleId, record } = saveBattle(userId, `ladder_${cls.toLowerCase()}_streak`, `tier${user.tier}_depth1`, user.username, `${cls} Ladder Streak T${user.tier} D1`, result);
+
+  let tokensAwarded = 0, streak = null;
+  if (result.winner === "L") {
+    tokensAwarded = streakReward(user.tier, 1);
+    run(`UPDATE users SET ${LADDER_TOKEN_COLUMN[cls]} = ${LADDER_TOKEN_COLUMN[cls]} + ? WHERE id = ?`, [tokensAwarded, userId]);
+    run(
+      "INSERT INTO ladder_streaks (user_id, ladder_class, tier, depth, team_state_json, active_l, decision_deadline) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [userId, cls, user.tier, 1, JSON.stringify(result.finalTeamL), result.finalActiveL, new Date(atMs + TICK_INTERVAL_MS).toISOString()]
+    );
+    streak = describeStreak(get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]), get("SELECT * FROM users WHERE id = ?", [userId]));
+  }
+  startCooldown(userId, atMs); // every fight starts the wait, win or lose -- no faster or slower
+  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, tokensAwarded, streak };
+}
+
+app.post("/ladder/streak/start", requireAuth, (req, res) => {
+  settleAccount(req.userId);
+  const { cls } = req.body || {};
+  if (!LADDER_TOKEN_COLUMN[cls]) return res.status(400).json({ error: "Ladder class must be Magic, Melee, or Ranged" });
+
+  const existing = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+  if (existing) return res.status(409).json({ error: "You have a pending streak decision -- resolve it before starting a new run", streak: describeStreak(existing, get("SELECT * FROM users WHERE id = ?", [req.userId])) });
+
+  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+  const teamL = ladderRosterTeam(req.userId, user.tier);
+  if (!teamL) return res.status(400).json({ error: `Your active roster is smaller than your current tier (${user.tier}) requires` });
+
+  const gate = readyOrQueue(req.userId, user, "ladder", cls);
+  if (!gate.ready) return res.json({ queued: true, kind: "ladder", cls, cooldownEndsAt: gate.cooldownEndsAt });
+
+  res.json(runFreshLadderStreak(req.userId, user, cls, teamL, Date.now()));
+});
+
+app.get("/ladder/streak/status", requireAuth, (req, res) => {
+  settleAccount(req.userId);
+  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+  const streakRow = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+  res.json({ cooldown: describeCooldown(req.userId, user), streak: describeStreak(streakRow, user) });
+});
+
+app.post("/ladder/streak/decide", requireAuth, (req, res) => {
+  settleAccount(req.userId);
+  const { action } = req.body || {};
+  if (action !== "bank" && action !== "push") return res.status(400).json({ error: "action must be 'bank' or 'push'" });
+
+  const streakRow = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+  if (!streakRow) return res.status(404).json({ error: "No streak decision pending" });
+  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+
+  if (action === "bank") {
+    applyStreakDecision(req.userId, user, streakRow, "bank", Date.now());
+    return res.json({ action: "bank", streak: null });
+  }
+
+  // Push always waits for the decision window to actually finish -- there's no resource to spend
+  // early with, so clicking Push before the deadline just records the choice. settleAccount fires
+  // it (running the fight, crediting rewards, everything) the instant the deadline arrives, live
+  // or not -- see settleAccount's streak branch.
+  run("UPDATE ladder_streaks SET pending_intent = 'push' WHERE user_id = ?", [req.userId]);
+  res.json({ action: "push", queued: true, streak: describeStreak(get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]), user) });
+});
+
+// ---- Tactics unlock shop: the game's main coin sink (see tactics-system-spec.md and
+// game/tactics.js). Account-wide -- every character shares the same purchased set of conditions/
+// actions/rule-slots/fallback-config, but each still authors its own rule list using them (see
+// the /characters/:id/tactics endpoints above). Conditions and actions are independently
+// purchasable in any order (unlike ladder policies' strictly sequential tiers); only rule slots
+// are sequential (slot N+1 requires already having slot N). ----
+app.get("/tactics/catalog", requireAuth, (req, res) => {
+  const user = get("SELECT tactics_unlocks_json, coin FROM users WHERE id = ?", [req.userId]);
+  res.json({
+    conditions: CONDITIONS, actions: ACTIONS, ruleSlotCosts: ADDITIONAL_RULE_SLOTS, fallbackUnlockCost: FALLBACK_UNLOCK_COST,
+    statusKeys: STATUS_KEYS, affinities: AFFINITIES,
+    unlocks: parseUnlocks(user.tactics_unlocks_json), coin: user.coin,
+  });
+});
+
+app.post("/tactics/unlock", requireAuth, (req, res) => {
+  const { type, id } = req.body || {};
+  const user = get("SELECT tactics_unlocks_json, coin FROM users WHERE id = ?", [req.userId]);
+  const unlocks = parseUnlocks(user.tactics_unlocks_json);
+
+  let cost;
+  if (type === "condition") {
+    const def = CONDITIONS.find((c) => c.id === id);
+    if (!def) return res.status(400).json({ error: `Unknown condition: ${id}` });
+    if (unlocks.conditions.includes(id)) return res.status(400).json({ error: `Condition '${id}' is already unlocked` });
+    cost = def.cost;
+    unlocks.conditions = [...unlocks.conditions, id];
+  } else if (type === "action") {
+    const def = ACTIONS.find((a) => a.id === id);
+    if (!def) return res.status(400).json({ error: `Unknown action: ${id}` });
+    if (unlocks.actions.includes(id)) return res.status(400).json({ error: `Action '${id}' is already unlocked` });
+    cost = def.cost;
+    unlocks.actions = [...unlocks.actions, id];
+  } else if (type === "ruleSlot") {
+    const next = ADDITIONAL_RULE_SLOTS.find((s) => s.slot === unlocks.ruleSlots + 1);
+    if (!next) return res.status(400).json({ error: "All rule slots are already unlocked" });
+    cost = next.cost;
+    unlocks.ruleSlots = next.slot;
+  } else if (type === "fallback") {
+    if (unlocks.fallbackConfigurable) return res.status(400).json({ error: "The configurable fallback is already unlocked" });
+    cost = FALLBACK_UNLOCK_COST;
+    unlocks.fallbackConfigurable = true;
+  } else {
+    return res.status(400).json({ error: "type must be 'condition', 'action', 'ruleSlot', or 'fallback'" });
+  }
+
+  if (user.coin < cost) return res.status(402).json({ error: `Unlocking this costs ${cost} coin`, coin: user.coin });
+  run("UPDATE users SET coin = coin - ?, tactics_unlocks_json = ? WHERE id = ?", [cost, JSON.stringify(unlocks), req.userId]);
+  res.json({ unlocks, coin: user.coin - cost });
+});
+
+// ---- Ladder streak policies: purchasable bank/push automation (see game/ladderStreaks.js).
+// Sequential unlock tiers, same "spend coin for more decision complexity" framing as Tactics. ----
+app.get("/ladder/policies", requireAuth, (req, res) => {
+  const user = get("SELECT unlocked_policy_tier, ladder_policy, ladder_policy_depth FROM users WHERE id = ?", [req.userId]);
+  res.json({ policies: POLICIES, unlockedTier: user.unlocked_policy_tier, active: { policy: user.ladder_policy, depth: user.ladder_policy_depth } });
+});
+
+app.post("/ladder/policies/unlock", requireAuth, (req, res) => {
+  const user = get("SELECT unlocked_policy_tier, coin FROM users WHERE id = ?", [req.userId]);
+  const next = POLICIES.find((p) => p.tier === user.unlocked_policy_tier + 1);
+  if (!next) return res.status(400).json({ error: "All ladder policies are already unlocked" });
+  if (user.coin < next.unlockCost) return res.status(402).json({ error: `Unlocking this policy costs ${next.unlockCost} coin`, coin: user.coin });
+  run("UPDATE users SET coin = coin - ?, unlocked_policy_tier = ? WHERE id = ?", [next.unlockCost, next.tier, req.userId]);
+  res.json({ unlockedTier: next.tier, unlockedPolicy: next.id, coin: user.coin - next.unlockCost });
+});
+
+app.post("/ladder/policies/active", requireAuth, (req, res) => {
+  const { policy, depth } = req.body || {};
+  const user = get("SELECT unlocked_policy_tier FROM users WHERE id = ?", [req.userId]);
+  if (!isPolicyUnlocked(user.unlocked_policy_tier, policy)) return res.status(403).json({ error: `Policy '${policy}' isn't unlocked yet` });
+
+  let policyDepth = null;
+  if (policy === "push_to_fixed_depth") {
+    if (!Number.isInteger(depth) || depth < 1) return res.status(400).json({ error: "depth must be a positive integer for push_to_fixed_depth" });
+    policyDepth = depth;
+  }
+  run("UPDATE users SET ladder_policy = ?, ladder_policy_depth = ? WHERE id = ?", [policy, policyDepth, req.userId]);
+  res.json({ policy, depth: policyDepth });
 });
 
 // ---- Manual battle: the same campaign/ladder attempts above, but resolved one player-chosen
@@ -418,6 +792,10 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
   if (mode !== "campaign" && mode !== "ladder") return res.status(400).json({ error: "mode must be 'campaign' or 'ladder'" });
   if (mode === "ladder" && !LADDER_TOKEN_COLUMN[cls]) return res.status(400).json({ error: "Ladder class must be Magic, Melee, or Ranged" });
 
+  settleAccount(req.userId);
+  const pendingStreak = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+  if (pendingStreak) return res.status(409).json({ error: "You have a pending streak decision -- resolve it before starting a new battle", streak: describeStreak(pendingStreak, get("SELECT * FROM users WHERE id = ?", [req.userId])) });
+
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
   if (roster.length < user.tier) return res.status(400).json({ error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` });
@@ -425,13 +803,23 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
     return res.status(501).json({ error: `Tier ${user.tier} boss is hand-authored content, not implemented yet. Campaign progression stops here for now.` });
   }
 
+  // Manual (turn-by-turn) battles share the same cooldown ring as auto-resolve ones -- picking
+  // manual mode isn't a way to dodge the wait that starting the SAME fight auto-resolved would
+  // have cost. Unlike campaign/ladder-streak starts, this refuses outright rather than queuing --
+  // nobody's there to play out an unattended manual battle if it fired while the player's away.
+  if (!isReady(user)) return res.status(409).json({ error: "Still on cooldown -- manual battles can't be queued, wait for the ring to finish", cooldownEndsAt: user.cooldown_ends_at });
+  startCooldown(req.userId, Date.now());
+
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
   if (mode === "campaign" && user.tier === 1 && user.level === 10) {
     ({ teamL, teamR, opponentAff } = buildTier1BossAttempt(req.userId));
   } else if (mode === "campaign" && user.tier === 1) {
     ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(req.userId, user.level));
   } else {
-    teamL = roster.slice(0, user.tier).map((c) => ({ cls: c.cls, aff: c.aff, boots: c.boots, slot3: c.slot3, slot4: c.slot4, special: c.special, level: c.level }));
+    // Ladder at tier 1 is basics-only for both sides (campaign at tier 1 never reaches here --
+    // it's already routed to buildTier1BossAttempt/buildEarlyTrackAttempt above).
+    const basicsOnly = mode === "ladder" && user.tier === 1;
+    teamL = roster.slice(0, user.tier).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
     teamR = mode === "ladder" ? generateLadderTeam(cls, user.tier) : generateCampaignTeam(user.tier);
   }
   const meta = {
@@ -703,6 +1091,7 @@ app.post("/account/delete", requireAuth, async (req, res) => {
   }
 
   transaction(() => {
+    run("DELETE FROM ladder_streaks WHERE user_id = ?", [req.userId]);
     run("DELETE FROM characters WHERE user_id = ?", [req.userId]);
     run("DELETE FROM battles WHERE user_id = ?", [req.userId]);
     run("DELETE FROM chat_messages WHERE user_id = ?", [req.userId]);
@@ -714,6 +1103,19 @@ app.post("/account/delete", requireAuth, async (req, res) => {
     run("DELETE FROM users WHERE id = ?", [req.userId]);
   });
 
+  res.json({ ok: true });
+});
+
+// ---- Dev tools: a convenience for testing the cooldown ring without waiting out the real clock
+// or hand-editing the DB. Off by default in production (NODE_ENV=production) -- this exists
+// purely to skip the pacing the whole ring/queue system (see ladder-streak-system-spec.md) is
+// built to enforce, so it must never be reachable once real players are involved. `devToolsEnabled`
+// is surfaced on /me so the frontend only shows the control when the server will actually honor it. ----
+const DEV_TOOLS_ENABLED = process.env.NODE_ENV !== "production";
+app.post("/dev/reset-cooldown", requireAuth, (req, res) => {
+  if (!DEV_TOOLS_ENABLED) return res.status(403).json({ error: "Dev tools are disabled (NODE_ENV=production)" });
+  run("DELETE FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+  run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL WHERE id = ?", [req.userId]);
   res.json({ ok: true });
 });
 

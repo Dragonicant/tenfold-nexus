@@ -7,6 +7,7 @@
 // writing a JSON file.
 const { makeFighter, abilityOptions, scoreAiCandidates } = require("./harness.js");
 const { resolveTeamTurn, resolveActionId } = require("./scenario.js");
+const { chooseTacticsAction } = require("./tactics.js");
 
 // Same status-tag list and per-turn snapshot shape as capture_battle.js, so a real player's
 // battle can be replayed in battle-replay-viewer.html exactly like an AI-preset matchup can --
@@ -46,7 +47,14 @@ function computeFighterMoves(f) {
   if (f.basicsOnly) return [opts.slot1];
   const s3 = opts.slot3choices.find((a) => a.id === f.slot3Id);
   const s4 = opts.slot4choices.find((a) => a.id === f.slot4Id);
-  return [opts.slot1, opts.slot2, s3, s4].filter(Boolean);
+  // Signature unlocks at level 11, the same level Tactics does (see tactics-system-spec.md) --
+  // gated only for real player characters (`isPlayerCharacter`, set by index.js when building a
+  // battle setup from an owned `characters` row). Procedurally generated NPC opponents never carry
+  // that flag and never carry a meaningful `level` either (rosterGenerator.js doesn't set one, so
+  // it defaults to makeFighter's `level = 1`) -- gating on level here unconditionally would have
+  // silently stripped Signature from every NPC in the game instead of just under-11 players.
+  const signatureLocked = f.isPlayerCharacter && f.level < 11;
+  return [opts.slot1, signatureLocked ? null : opts.slot2, s3, s4].filter(Boolean);
 }
 function computeFighterSpecial(f) {
   if (f.basicsOnly) return null;
@@ -83,6 +91,14 @@ function chooseAction(activeFighter, activeIdx, team, oppActiveFighter, oppTeam)
   const moves = computeFighterMoves(activeFighter);
   const special = computeFighterSpecial(activeFighter);
   const switches = computeSwitchTargets(team, activeIdx);
+  // A fighter only carries `tacticsRules` once it's a real player character that's actually
+  // unlocked Tactics (level 11+, see index.js) AND has an authored rule list -- everything else
+  // (NPC opponents, and player characters under 11) keeps using the heuristic scorer exactly as
+  // before, unchanged. See tactics-system-spec.md and game/tactics.js.
+  if (activeFighter.tacticsRules) {
+    const candidate = chooseTacticsAction(activeFighter, oppActiveFighter, special, switches, activeFighter.tacticsRules);
+    return resolveAiActionId(candidate.id, activeFighter);
+  }
   const knowledge = perfectKnowledgeOf(oppActiveFighter.boots);
   const candidates = scoreAiCandidates(activeFighter, team, oppActiveFighter, knowledge, moves, special, switches, oppTeam);
   const id = candidates.length ? candidates[0].id : "basic_own";
@@ -100,23 +116,38 @@ function chooseForcedSwitch(team) {
 // this field is a plain data flag on the fighter object, not something resolveTeamTurn itself
 // maintains, so whatever drives the battle (this file, or the JSX) is responsible for flipping
 // it on the initial pair and on every subsequent switch-in.
+function instantiateSide(setup) {
+  const team = setup.map((s) => {
+    const f = makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special, s.basicsOnly, s.level);
+    // Carried straight onto the fighter object rather than threaded through makeFighter's own
+    // params -- harness.js is generated (see tools/build_harness.py) from battle-prototype.jsx, so
+    // adding fields here avoids touching generated code for something that's purely about which
+    // decision-making path chooseAction takes, not core combat resolution.
+    if (s.isPlayerCharacter) f.isPlayerCharacter = true;
+    if (s.tacticsRules) f.tacticsRules = s.tacticsRules;
+    return f;
+  });
+  if (team[0]) team[0].revealed = true;
+  return team;
+}
 function instantiateTeams(teamLSetup, teamRSetup) {
-  const teamL = teamLSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special, s.basicsOnly, s.level));
-  const teamR = teamRSetup.map((s) => makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special, s.basicsOnly, s.level));
-  if (teamL[0]) teamL[0].revealed = true;
-  if (teamR[0]) teamR[0].revealed = true;
-  return { teamL, teamR };
+  return { teamL: instantiateSide(teamLSetup), teamR: instantiateSide(teamRSetup) };
 }
 
-// setup: [{cls, aff, boots, slot3, slot4, special}, ...] -- the plain shape already used
-// throughout meta_sim.js/ai_presets.js/capture_battle.js, so anything that already produces
-// legal rosters in this codebase can feed straight into this without translation.
-function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
-  let { teamL, teamR } = instantiateTeams(teamLSetup, teamRSetup);
-  let activeL = 0, activeR = 0;
+// The actual turn-resolution loop, shared by runBattle (fresh full-HP teams from setup) and the
+// PvE ladder streak's "push" leg (game/ladderStreaks.js's caller in index.js), which carries an
+// already-instantiated, still-damaged teamL over from the previous leg instead of starting fresh
+// -- HP/mana/statuses/specialUsed, everything, per the streak spec's "no reset on Push" rule.
+// Exposes finalTeamL/finalActiveL (and the R-side equivalents) in its return so a caller can
+// persist exactly that state for the next leg.
+function runBattleFromTeams(teamL, activeL, teamR, activeR, maxTurns = 60) {
   const initial = { left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) };
   const fullLog = [];
   const turnRecords = [];
+  const finish = (winner, turn, halfEtc) => {
+    turnRecords.push({ turnNum: turn, log: halfEtc.log, half: halfEtc.half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+    return { winner, turns: turn, log: fullLog, initial, turnRecords, finalTeamL: teamL, finalActiveL: activeL, finalTeamR: teamR, finalActiveR: activeR };
+  };
 
   for (let turn = 1; turn <= maxTurns; turn++) {
     if (!teamL.some((f) => f.hp > 0) || !teamR.some((f) => f.hp > 0)) break;
@@ -130,33 +161,32 @@ function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
     } : null;
     fullLog.push(...result.turnLog);
     teamL = result.teamL; teamR = result.teamR; activeL = result.activeL; activeR = result.activeR;
-    if (result.winner) {
-      turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
-      return { winner: result.winner, turns: turn, log: fullLog, initial, turnRecords };
-    }
+    if (result.winner) return finish(result.winner, turn, { log: result.turnLog, half });
     if (teamL[activeL].hp <= 0 && teamL.some((f) => f.hp > 0)) {
       const t = chooseForcedSwitch(teamL);
-      if (t === null) {
-        turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
-        return { winner: "R", turns: turn, log: fullLog, initial, turnRecords };
-      }
+      if (t === null) return finish("R", turn, { log: result.turnLog, half });
       activeL = t;
     }
     if (teamR[activeR].hp <= 0 && teamR.some((f) => f.hp > 0)) {
       const t = chooseForcedSwitch(teamR);
-      if (t === null) {
-        turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
-        return { winner: "L", turns: turn, log: fullLog, initial, turnRecords };
-      }
+      if (t === null) return finish("L", turn, { log: result.turnLog, half });
       activeR = t;
     }
     turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
   }
-  return { winner: "draw", turns: maxTurns, log: fullLog, initial, turnRecords };
+  return { winner: "draw", turns: maxTurns, log: fullLog, initial, turnRecords, finalTeamL: teamL, finalActiveL: activeL, finalTeamR: teamR, finalActiveR: activeR };
+}
+
+// setup: [{cls, aff, boots, slot3, slot4, special}, ...] -- the plain shape already used
+// throughout meta_sim.js/ai_presets.js/capture_battle.js, so anything that already produces
+// legal rosters in this codebase can feed straight into this without translation.
+function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
+  const { teamL, teamR } = instantiateTeams(teamLSetup, teamRSetup);
+  return runBattleFromTeams(teamL, 0, teamR, 0, maxTurns);
 }
 
 module.exports = {
-  runBattle, instantiateTeams, snapshotSide,
+  runBattle, runBattleFromTeams, instantiateTeams, instantiateSide, snapshotSide,
   computeFighterMoves, computeFighterSpecial, computeSwitchTargets,
   chooseAction, chooseForcedSwitch, resolveSubmittedActionId,
 };
