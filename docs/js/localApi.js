@@ -40,6 +40,10 @@ const manualBattle = GM["manualBattle.js"];
 // Enemy level runs continuously across tiers, 10 levels per tier: Tier 1 Level 1 = 1, Tier 1 boss
 // (Level 10) = 10, Tier 2 Level 1 = 11 ... Tier 10 Level 10 = 100. Never resets to 1 on a tier-up.
 function campaignEnemyLevel(tier, level) { return (tier - 1) * 10 + level; }
+// Ladder opponents level up with the tier too (depth doesn't change it): Tier 1 = level 1, Tier 2 =
+// level 10, Tier 3 = level 20, ... i.e. (tier - 1) * 10 from Tier 2 on.
+function ladderEnemyLevel(tier) { return tier === 1 ? 1 : (tier - 1) * 10; }
+function withLadderLevel(team, tier) { return team.map((t) => ({ ...t, level: ladderEnemyLevel(tier) })); }
 
 const VALID_CLASSES = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
 const VALID_BOOTS = ["Fast", "Power", "Tank"];
@@ -302,7 +306,7 @@ function applyStreakDecision(save, action, atMs) {
   }
   const carriedTeamL = JSON.parse(row.team_state_json);
   const depth = row.depth + 1;
-  const teamR = instantiateSide(generateStreakOpponent(row.ladder_class, row.tier, depth));
+  const teamR = instantiateSide(withLadderLevel(generateStreakOpponent(row.ladder_class, row.tier, depth), row.tier));
   const result = runBattleFromTeams(carriedTeamL, row.active_l, teamR, 0);
   saveBattle(save, `ladder_${row.ladder_class.toLowerCase()}_streak`, `tier${row.tier}_depth${depth}`, save.user.username, `${row.ladder_class} Ladder Streak T${row.tier} D${depth}`, result);
   save.ladderStreak = null;
@@ -320,7 +324,7 @@ function applyStreakDecision(save, action, atMs) {
 }
 function runFreshLadderStreak(save, cls, teamL, atMs) {
   const user = save.user;
-  const teamR = generateStreakOpponent(cls, user.tier, 1);
+  const teamR = withLadderLevel(generateStreakOpponent(cls, user.tier, 1), user.tier);
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(save, `ladder_${cls.toLowerCase()}_streak`, `tier${user.tier}_depth1`, user.username, `${cls} Ladder Streak T${user.tier} D1`, result);
 
@@ -548,7 +552,10 @@ route("POST", "/battle/vs-ai", ({ save }) => {
 
 route("POST", "/campaign/attempt", ({ save }) => {
   settleAccount(save);
-  if (save.ladderStreak) throw new ApiError("You have a pending streak decision -- resolve it before starting a new attempt");
+  // Picking a different action while a Bank/Push decision is pending just banks it (free, keeps every
+  // token already earned) instead of refusing -- in the idle-repeat model the player shouldn't have to
+  // hunt down the streak panel to change what they're doing.
+  if (save.ladderStreak) applyStreakDecision(save, "bank", Date.now());
   const illegal = campaignAttemptIllegality(save);
   if (illegal) throw new ApiError(illegal);
   const gate = readyOrQueue(save, "campaign", null);
@@ -560,7 +567,10 @@ route("POST", "/ladder/streak/start", ({ save, body }) => {
   settleAccount(save);
   const { cls } = body || {};
   if (!LADDER_TOKEN_COLUMN[cls]) throw new ApiError("Ladder class must be Magic, Melee, or Ranged");
-  if (save.ladderStreak) throw new ApiError("You have a pending streak decision -- resolve it before starting a new run");
+  // Picking a different action while a Bank/Push decision is pending just banks it (free, keeps every
+  // token already earned) instead of refusing -- in the idle-repeat model the player shouldn't have to
+  // hunt down the streak panel to change what they're doing.
+  if (save.ladderStreak) applyStreakDecision(save, "bank", Date.now());
   const teamL = ladderRosterTeam(save, save.user.tier);
   if (!teamL) throw new ApiError(`Your active roster is smaller than your current tier (${save.user.tier}) requires`);
   const gate = readyOrQueue(save, "ladder", cls);
@@ -667,7 +677,8 @@ route("POST", "/battle/manual/start", ({ save, body }) => {
   if (mode !== "campaign" && mode !== "ladder") throw new ApiError("mode must be 'campaign' or 'ladder'");
   if (mode === "ladder" && !LADDER_TOKEN_COLUMN[cls]) throw new ApiError("Ladder class must be Magic, Melee, or Ranged");
   settleAccount(save);
-  if (save.ladderStreak) throw new ApiError("You have a pending streak decision -- resolve it before starting a new battle");
+  // Same as campaign/ladder: a different action while a decision is pending just banks it.
+  if (save.ladderStreak) applyStreakDecision(save, "bank", Date.now());
   const user = save.user;
   const roster = activeRoster(save);
   if (roster.length < user.tier) throw new ApiError(`Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires`);
@@ -684,7 +695,7 @@ route("POST", "/battle/manual/start", ({ save, body }) => {
   } else {
     const basicsOnly = mode === "ladder" && user.tier === 1;
     teamL = roster.slice(0, user.tier).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
-    teamR = mode === "ladder" ? generateLadderTeam(cls, user.tier) : generateCampaignTeam(user.tier).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+    teamR = mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, user.tier), user.tier) : generateCampaignTeam(user.tier).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
   }
   const meta = {
     mode, ladderClass: cls || null,

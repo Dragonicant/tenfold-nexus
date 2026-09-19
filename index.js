@@ -20,6 +20,10 @@ app.use(express.static(require("path").join(__dirname, "public")));
 // Enemy level runs continuously across tiers, 10 levels per tier: Tier 1 Level 1 = 1, Tier 1 boss
 // (Level 10) = 10, Tier 2 Level 1 = 11 ... Tier 10 Level 10 = 100. Never resets to 1 on a tier-up.
 function campaignEnemyLevel(tier, level) { return (tier - 1) * 10 + level; }
+// Ladder opponents level up with the tier too (depth doesn't change it): Tier 1 = level 1, Tier 2 =
+// level 10, Tier 3 = level 20, ... i.e. (tier - 1) * 10 from Tier 2 on.
+function ladderEnemyLevel(tier) { return tier === 1 ? 1 : (tier - 1) * 10; }
+function withLadderLevel(team, tier) { return team.map((t) => ({ ...t, level: ladderEnemyLevel(tier) })); }
 
 const VALID_CLASSES = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
 const VALID_BOOTS = ["Fast", "Power", "Tank"];
@@ -462,7 +466,10 @@ function runCampaignBattle(userId, user, atMs) {
 app.post("/campaign/attempt", requireAuth, (req, res) => {
   settleAccount(req.userId);
   const pendingStreak = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
-  if (pendingStreak) return res.status(409).json({ error: "You have a pending streak decision -- resolve it before starting a new attempt", streak: describeStreak(pendingStreak, get("SELECT * FROM users WHERE id = ?", [req.userId])) });
+  // Picking a different action while a Bank/Push decision is pending just banks it (free, keeps every
+  // token already earned) instead of refusing -- in the idle-repeat model the player shouldn't have to
+  // hunt down the streak panel to change what they're doing.
+  if (pendingStreak) applyStreakDecision(req.userId, get("SELECT * FROM users WHERE id = ?", [req.userId]), pendingStreak, "bank", Date.now());
 
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   const illegal = campaignAttemptIllegality(req.userId, user);
@@ -579,7 +586,7 @@ function applyStreakDecision(userId, user, streakRow, action, atMs) {
 
   const carriedTeamL = JSON.parse(streakRow.team_state_json);
   const depth = streakRow.depth + 1;
-  const teamR = instantiateSide(generateStreakOpponent(streakRow.ladder_class, streakRow.tier, depth));
+  const teamR = instantiateSide(withLadderLevel(generateStreakOpponent(streakRow.ladder_class, streakRow.tier, depth), streakRow.tier));
   const result = runBattleFromTeams(carriedTeamL, streakRow.active_l, teamR, 0);
   saveBattle(userId, `ladder_${streakRow.ladder_class.toLowerCase()}_streak`, `tier${streakRow.tier}_depth${depth}`, user.username, `${streakRow.ladder_class} Ladder Streak T${streakRow.tier} D${depth}`, result);
   run("DELETE FROM ladder_streaks WHERE user_id = ?", [userId]);
@@ -652,7 +659,7 @@ function settleAccount(userId) {
 }
 
 function runFreshLadderStreak(userId, user, cls, teamL, atMs) {
-  const teamR = generateStreakOpponent(cls, user.tier, 1);
+  const teamR = withLadderLevel(generateStreakOpponent(cls, user.tier, 1), user.tier);
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(userId, `ladder_${cls.toLowerCase()}_streak`, `tier${user.tier}_depth1`, user.username, `${cls} Ladder Streak T${user.tier} D1`, result);
 
@@ -676,7 +683,10 @@ app.post("/ladder/streak/start", requireAuth, (req, res) => {
   if (!LADDER_TOKEN_COLUMN[cls]) return res.status(400).json({ error: "Ladder class must be Magic, Melee, or Ranged" });
 
   const existing = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
-  if (existing) return res.status(409).json({ error: "You have a pending streak decision -- resolve it before starting a new run", streak: describeStreak(existing, get("SELECT * FROM users WHERE id = ?", [req.userId])) });
+  // Picking a different action while a Bank/Push decision is pending just banks it (free, keeps every
+  // token already earned) instead of refusing -- in the idle-repeat model the player shouldn't have to
+  // hunt down the streak panel to change what they're doing.
+  if (existing) applyStreakDecision(req.userId, get("SELECT * FROM users WHERE id = ?", [req.userId]), existing, "bank", Date.now());
 
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   const teamL = ladderRosterTeam(req.userId, user.tier);
@@ -820,7 +830,10 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
 
   settleAccount(req.userId);
   const pendingStreak = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
-  if (pendingStreak) return res.status(409).json({ error: "You have a pending streak decision -- resolve it before starting a new battle", streak: describeStreak(pendingStreak, get("SELECT * FROM users WHERE id = ?", [req.userId])) });
+  // Picking a different action while a Bank/Push decision is pending just banks it (free, keeps every
+  // token already earned) instead of refusing -- in the idle-repeat model the player shouldn't have to
+  // hunt down the streak panel to change what they're doing.
+  if (pendingStreak) applyStreakDecision(req.userId, get("SELECT * FROM users WHERE id = ?", [req.userId]), pendingStreak, "bank", Date.now());
 
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
@@ -848,7 +861,7 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
     // it's already routed to buildTier1BossAttempt/buildEarlyTrackAttempt above).
     const basicsOnly = mode === "ladder" && user.tier === 1;
     teamL = roster.slice(0, user.tier).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
-    teamR = mode === "ladder" ? generateLadderTeam(cls, user.tier) : generateCampaignTeam(user.tier).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+    teamR = mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, user.tier), user.tier) : generateCampaignTeam(user.tier).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
   }
   const meta = {
     mode, ladderClass: cls || null,

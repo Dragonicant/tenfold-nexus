@@ -61,8 +61,15 @@ async function main() {
   check("A pending Bank/Push decision opens at depth 1", start.data.streak && start.data.streak.depth === 1, JSON.stringify(start.data.streak));
   check("Default policy's preview is auto_bank -> bank", start.data.streak.policyPreview === "bank", JSON.stringify(start.data.streak));
 
+  // Picking another action while a decision is pending banks it instead of refusing (idle-repeat model).
+  const pendingRow = dbGet("SELECT * FROM ladder_streaks WHERE user_id = ?", [user.id]);
   const startingAgain = await api(token, "/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) });
-  check("Starting a new streak while a decision is pending is rejected (409)", startingAgain.status === 409, JSON.stringify(startingAgain.data));
+  check("Starting a new streak while a decision is pending banks the old one and queues the new (200)", startingAgain.status === 200 && startingAgain.data.queued === true, JSON.stringify(startingAgain.data));
+  check("...and the old pending decision is gone", dbGet("SELECT user_id FROM ladder_streaks WHERE user_id = ?", [user.id]) === undefined || dbGet("SELECT user_id FROM ladder_streaks WHERE user_id = ?", [user.id]) === null);
+  // Restore the pending decision (and drop the repeat that click left) so the rest of this test runs as before.
+  dbRun("INSERT INTO ladder_streaks (user_id, ladder_class, tier, depth, team_state_json, active_l, decision_deadline, pending_intent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    [pendingRow.user_id, pendingRow.ladder_class, pendingRow.tier, pendingRow.depth, pendingRow.team_state_json, pendingRow.active_l, pendingRow.decision_deadline, pendingRow.pending_intent]);
+  dbRun("UPDATE users SET queued_action_json = NULL WHERE id = ?", [user.id]);
 
   // --- Push never fires early -- clicking it before the deadline just records the choice ---
   const push2Click = await api(token, "/ladder/streak/decide", { method: "POST", body: JSON.stringify({ action: "push" }) });

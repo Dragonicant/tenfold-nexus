@@ -187,6 +187,39 @@ async function main() {
     check("evaluateCondition: unknown type fails closed", evaluateCondition({ type: "nope" }, ctx) === false);
   }
 
+  // ---- Ladder opponents level with the tier: T1 = 1, T2 = 10, T3 = 20 ----
+  {
+    const store = {};
+    const api = freshBrowserGlobals(store);
+    await api("/signup", { method: "POST", body: JSON.stringify({ username: "Ladderer" }) });
+    for (const [aff, slot] of [["Fire", 0], ["Smash", 1], ["Bow", 2]]) await api("/characters", { method: "POST", body: JSON.stringify({ cls: { Fire: "Magic", Smash: "Melee", Bow: "Ranged" }[aff], aff }) });
+    const key = "pbbg_singleplayer_save_v1";
+    for (const [tier, expected] of [[1, 1], [2, 10], [3, 20]]) {
+      const sv = JSON.parse(store[key]);
+      sv.user.tier = tier; sv.user.cooldown_ends_at = null; sv.user.queued_action_json = null; sv.ladderStreak = null;
+      sv.characters.forEach((c, i) => { c.slot_position = i < tier ? i : null; });
+      store[key] = JSON.stringify(sv);
+      const r = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Magic" }) });
+      check(`Tier ${tier} ladder opponent is level ${expected}`, r.record.initial.right.active.level === expected, JSON.stringify(r.record.initial.right.active));
+    }
+  }
+
+  // ---- Picking another action while a Bank/Push decision is pending banks it (no hunting for the panel) ----
+  {
+    const api = freshBrowserGlobals();
+    await api("/signup", { method: "POST", body: JSON.stringify({ username: "Switcher" }) });
+    await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Ranged", aff: "Bow" }) });
+    let streak = null;
+    for (let i = 0; i < 8 && !streak; i++) {
+      await api("/dev/reset-cooldown", { method: "POST" });
+      streak = (await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) })).streak;
+    }
+    check("setup: reached a pending streak decision", !!streak);
+    const switched = await api("/campaign/attempt", { method: "POST" });
+    check("starting Campaign while a decision is pending succeeds instead of erroring", switched.queued === true || typeof switched.winner === "string", JSON.stringify(switched));
+    check("...and the pending streak was banked", (await api("/ladder/streak/status")).streak === null);
+  }
+
   // ---- Deeper systems: leveling/tokens, ladder streaks, tactics, manual battle ----
   {
     const api = freshBrowserGlobals();

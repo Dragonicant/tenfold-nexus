@@ -364,7 +364,8 @@
     color: var(--text); font-size: 0.82rem; padding: 9px 12px; border-radius: 6px; cursor: pointer;
     transition: border-color 0.15s, background-color 0.15s, color 0.15s;
   }
-  .nav-btn:hover { border-color: var(--amber); }
+  .nav-btn:hover:not(:disabled) { border-color: var(--amber); }
+  .nav-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .nav-btn.active { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); font-weight: 600; }
   .nav-btn + .nav-btn { margin-top: 8px; }
   .sidebar-panel-column { display: flex; flex-direction: column; }
@@ -640,6 +641,7 @@
 <script src="strings.js"></script>
 <script src="replayFormat.js"></script>
 <script src="typechart.js"></script>
+<script src="tacticsScreen.js"></script>
 <script>
 const API_BASE = ""; // same origin -- the server serves this file itself
 const TOKEN_KEY = "pbbg_token";
@@ -2178,63 +2180,20 @@ function renderDashboard(user) {
     }
   }
 
-  // ---- Tactics shop: account-wide purchases of conditions/actions/rule-slots/fallback-config
-  // (see tactics-system-spec.md and game/tactics.js). Unlike ladder policies, conditions and
-  // actions are independently purchasable in any order -- only rule slots are sequential. ----
-  const tacticsShopBox = el("div", { class: "roster-list" });
-  const tacticsPanel = el("div", { class: "panel" }, [sectionLabel("settings", STRINGS.tactics.sectionLabel), el("p", { class: "hint" }, STRINGS.tactics.shopHint), tacticsShopBox]);
+  // ---- Tactics screen (tacticsScreen.js -- shared file, identical in public/ and docs/). It is
+  // both the account-wide unlock shop (palette) and the per-character rule builder (canvas), so
+  // there's no separate shop panel or roster-card editor any more. Its rules come from
+  // game/tactics.js through the /tactics/catalog and /characters/:id/tactics routes. ----
+  const tacticsScreen = buildTacticsScreen({
+    api, el, STRINGS, fetchAbilityOptions,
+    getRoster: () => state.roster,
+    affinityColor: (aff) => AFFINITY_COLOR[aff] || "#8B8F98",
+    renderAvatar: (c) => renderBadgeIcon(c.aff, 28),
+    onBack: () => setCenterView("activity"),
+    onCoinsChanged: () => refreshAll().catch(() => {}),
+  });
+  const tacticsPanel = tacticsScreen.node;
   tacticsPanel.style.display = "none";
-
-  function tacticsUnlockRow(label, description, isUnlocked, cost, onUnlock) {
-    const row = el("div", { class: "roster-row" });
-    row.appendChild(el("div", {}, [el("div", {}, label), el("div", { class: "hint" }, description)]));
-    const errBox = el("div", { class: "error-box" });
-    if (isUnlocked) {
-      row.appendChild(el("span", { class: "badge active" }, STRINGS.tactics.unlockedTag));
-    } else {
-      const unlockBtn = el("button", { class: "secondary" }, STRINGS.tactics.unlockButton(cost));
-      unlockBtn.addEventListener("click", async () => {
-        unlockBtn.disabled = true;
-        try { await onUnlock(); await refreshTacticsShop(); await refreshAll(); }
-        catch (e) { errBox.textContent = STRINGS.tactics.unlockFailed(e.message); errBox.classList.add("show"); unlockBtn.disabled = false; }
-      });
-      row.appendChild(unlockBtn);
-    }
-    return [row, errBox];
-  }
-
-  async function refreshTacticsShop() {
-    const data = await api("/tactics/catalog");
-    tacticsShopBox.innerHTML = "";
-    tacticsShopBox.appendChild(el("div", { class: "slot-label" }, STRINGS.tactics.conditionsHeading));
-    for (const c of data.conditions) {
-      for (const node of tacticsUnlockRow(
-        STRINGS.tactics.conditionNames[c.id] || c.id, STRINGS.tactics.conditionDescriptions[c.id] || "",
-        data.unlocks.conditions.includes(c.id), c.cost,
-        () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "condition", id: c.id }) })
-      )) tacticsShopBox.appendChild(node);
-    }
-    tacticsShopBox.appendChild(el("div", { class: "slot-label" }, STRINGS.tactics.actionsHeading));
-    for (const a of data.actions) {
-      for (const node of tacticsUnlockRow(
-        STRINGS.tactics.actionNames[a.id] || a.id, "",
-        data.unlocks.actions.includes(a.id), a.cost,
-        () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "action", id: a.id }) })
-      )) tacticsShopBox.appendChild(node);
-    }
-    tacticsShopBox.appendChild(el("div", { class: "slot-label" }, STRINGS.tactics.ruleSlotsHeading));
-    const nextSlot = data.ruleSlotCosts.find((s) => s.slot === data.unlocks.ruleSlots + 1);
-    for (const node of tacticsUnlockRow(
-      STRINGS.tactics.ruleSlotLabel(data.unlocks.ruleSlots + 1), "",
-      !nextSlot, nextSlot ? nextSlot.cost : 0,
-      () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "ruleSlot" }) })
-    )) tacticsShopBox.appendChild(node);
-    for (const node of tacticsUnlockRow(
-      STRINGS.tactics.fallbackUnlockLabel, STRINGS.tactics.fallbackUnlockDescription,
-      data.unlocks.fallbackConfigurable, data.fallbackUnlockCost,
-      () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "fallback" }) })
-    )) tacticsShopBox.appendChild(node);
-  }
 
   // ---- Center view switching: Activity is home; Market/Leaderboard/Guide/Settings each swap
   // in over it rather than living as separate pages, so the layout (header/sidebars/chat) never
@@ -2257,7 +2216,7 @@ function renderDashboard(user) {
     if (view === "market") refreshMarket().catch(() => {});
     if (view === "leaderboard") refreshLeaderboard().catch(() => {});
     if (view === "policy") refreshPolicies().catch(() => {});
-    if (view === "tactics") refreshTacticsShop().catch(() => {});
+    if (view === "tactics") tacticsScreen.refresh().catch(() => {});
   }
   function toggleCenterView(view) { setCenterView(currentCenterView === view ? "activity" : view); }
   marketNavBtn.addEventListener("click", () => toggleCenterView("market"));
@@ -2265,6 +2224,15 @@ function renderDashboard(user) {
   guideNavBtn.addEventListener("click", () => toggleCenterView("guide"));
   policyNavBtn.addEventListener("click", () => toggleCenterView("policy"));
   tacticsNavBtn.addEventListener("click", () => toggleCenterView("tactics"));
+  // Tactics is locked until at least one owned fighter reaches level 11 (the same level the
+  // server requires before it will save a character's rules -- see PUT /characters/:id/tactics).
+  const TACTICS_UNLOCK_LEVEL = 11;
+  function updateTacticsNavLock() {
+    const unlocked = state.roster.some((c) => c.level >= TACTICS_UNLOCK_LEVEL);
+    tacticsNavBtn.disabled = !unlocked;
+    tacticsNavBtn.title = unlocked ? "" : STRINGS.tactics.lockedTitle;
+    if (!unlocked && currentCenterView === "tactics") setCenterView("activity");
+  }
   settingsNavBtn.addEventListener("click", () => toggleCenterView("settings"));
 
   // ---- Layout ----
@@ -2465,135 +2433,6 @@ function renderDashboard(user) {
     ]);
   }
 
-  // ---- Per-character Tactics rule builder (see tactics-system-spec.md and game/tactics.js) --
-  // only reachable once this character is level 11+; below that, computeFighterMoves gates
-  // Signature at the exact same threshold, so there's nothing meaningful to author yet anyway.
-  // Uses <select>/<input> form controls (not the button-grid slotBlock pattern used elsewhere in
-  // this editor) since a rule has several small interdependent fields -- condition type, its
-  // value, action type, its value -- that read better as a compact row than as button grids. ----
-  function conditionTypeSelect(rule, catalog, rerender) {
-    const options = catalog.conditions.filter((c) => catalog.unlocks.conditions.includes(c.id));
-    const select = el("select", {}, options.map((c) => el("option", { value: c.id }, STRINGS.tactics.conditionNames[c.id] || c.id)));
-    select.value = rule.condition.type;
-    select.addEventListener("change", () => { rule.condition = { type: select.value }; rerender(); });
-    return select;
-  }
-  function conditionValueControl(condition, catalog) {
-    const def = catalog.conditions.find((c) => c.id === condition.type);
-    if (!def || !def.needsValue) return null;
-    if (def.needsValue === "percent") {
-      if (condition.value === undefined) condition.value = 50;
-      const input = el("input", { type: "number", min: "1", max: "99", step: "1", value: String(condition.value), style: "width:60px" });
-      input.addEventListener("change", () => { condition.value = Math.min(99, Math.max(1, parseInt(input.value, 10) || 1)); });
-      return el("span", { class: "tactics-inline" }, [input, STRINGS.tactics.percentSuffix]);
-    }
-    if (def.needsValue === "statusKey" || def.needsValue === "affinity") {
-      const choices = def.needsValue === "statusKey" ? catalog.statusKeys : catalog.affinities;
-      const labelFor = (v) => (def.needsValue === "statusKey" ? (STRINGS.tactics.statusKeyLabels[v] || v) : v);
-      if (!choices.includes(condition.value)) condition.value = choices[0];
-      const select = el("select", {}, choices.map((v) => el("option", { value: v }, labelFor(v))));
-      select.value = condition.value;
-      select.addEventListener("change", () => { condition.value = select.value; });
-      return select;
-    }
-    return null;
-  }
-  function actionTypeSelect(actionRef, catalog, rerender) {
-    const options = catalog.actions.filter((a) => catalog.unlocks.actions.includes(a.id));
-    const select = el("select", {}, options.map((a) => el("option", { value: a.id }, STRINGS.tactics.actionNames[a.id] || a.id)));
-    select.value = actionRef.type;
-    select.addEventListener("change", () => {
-      Object.keys(actionRef).forEach((k) => delete actionRef[k]);
-      actionRef.type = select.value;
-      rerender();
-    });
-    return select;
-  }
-  function actionValueControl(actionRef) {
-    if (actionRef.type !== "switch") return null;
-    if (!Number.isInteger(actionRef.targetSlot)) actionRef.targetSlot = 0;
-    const select = el("select", {}, [0, 1, 2, 3, 4].map((n) => el("option", { value: String(n) }, STRINGS.tactics.switchTargetLabel(n))));
-    select.value = String(actionRef.targetSlot);
-    select.addEventListener("change", () => { actionRef.targetSlot = parseInt(select.value, 10); });
-    return select;
-  }
-
-  function renderTacticsEditor(container, c, tacticsInit, catalog) {
-    let rules = tacticsInit.rules.map((r) => ({ condition: { ...r.condition }, action: { ...r.action } }));
-    let fallback = { ...tacticsInit.fallback };
-    const hasAnyUnlock = catalog.unlocks.conditions.length > 0 && catalog.unlocks.actions.length > 0;
-    const body = el("div", {});
-    const errBox = el("div", { class: "error-box" });
-
-    function rerender() {
-      body.innerHTML = "";
-      if (!hasAnyUnlock) body.appendChild(el("div", { class: "hint" }, STRINGS.tactics.shopHint));
-      rules.forEach((rule, i) => {
-        const removeBtn = el("button", { class: "secondary" }, STRINGS.tactics.removeRuleButton);
-        removeBtn.addEventListener("click", () => { rules.splice(i, 1); rerender(); });
-        body.appendChild(el("div", { class: "roster-row tactics-rule-row" }, [
-          el("div", {}, STRINGS.tactics.ruleRowLabel(i + 1)),
-          el("span", {}, STRINGS.tactics.ifLabel), conditionTypeSelect(rule, catalog, rerender), conditionValueControl(rule.condition, catalog),
-          el("span", {}, STRINGS.tactics.thenLabel), actionTypeSelect(rule.action, catalog, rerender), actionValueControl(rule.action),
-          removeBtn,
-        ]));
-      });
-      const addBtn = el("button", { class: "secondary" }, STRINGS.tactics.addRuleButton);
-      addBtn.disabled = !hasAnyUnlock || rules.length >= catalog.unlocks.ruleSlots;
-      addBtn.addEventListener("click", () => {
-        rules.push({ condition: { type: catalog.unlocks.conditions[0] }, action: { type: catalog.unlocks.actions[0] } });
-        rerender();
-      });
-      body.appendChild(addBtn);
-
-      const fallbackRow = el("div", { class: "roster-row" }, [el("div", {}, STRINGS.tactics.fallbackSectionLabel)]);
-      if (catalog.unlocks.fallbackConfigurable) {
-        const fbOptions = [{ id: "slot1" }, ...catalog.actions.filter((a) => catalog.unlocks.actions.includes(a.id))];
-        const fbSelect = el("select", {}, fbOptions.map((a) => el("option", { value: a.id }, a.id === "slot1" ? STRINGS.tactics.fallbackHardcodedLabel : (STRINGS.tactics.actionNames[a.id] || a.id))));
-        fbSelect.value = fallback.type;
-        fbSelect.addEventListener("change", () => { fallback = { type: fbSelect.value }; rerender(); });
-        fallbackRow.appendChild(fbSelect);
-        const fbValue = actionValueControl(fallback);
-        if (fbValue) fallbackRow.appendChild(fbValue);
-      } else {
-        fallbackRow.appendChild(el("div", { class: "hint" }, STRINGS.tactics.fallbackHardcodedLabel));
-      }
-      body.appendChild(fallbackRow);
-    }
-    rerender();
-
-    const saveBtn = el("button", { class: "primary" }, STRINGS.tactics.saveRulesButton);
-    saveBtn.addEventListener("click", async () => {
-      saveBtn.disabled = true;
-      try {
-        await api(`/characters/${c.id}/tactics`, { method: "PUT", body: JSON.stringify({ rules, fallback }) });
-        errBox.classList.remove("show");
-      } catch (e) {
-        errBox.textContent = STRINGS.tactics.saveRulesFailed(e.message);
-        errBox.classList.add("show");
-      } finally {
-        saveBtn.disabled = false;
-      }
-    });
-
-    container.appendChild(el("div", { class: "hint" }, STRINGS.tactics.editorHint));
-    container.appendChild(body);
-    container.appendChild(saveBtn);
-    container.appendChild(errBox);
-  }
-
-  function buildTacticsSection(c) {
-    const container = el("div", { class: "slot-block tactics-block" }, [el("div", { class: "slot-label" }, STRINGS.tactics.sectionLabel)]);
-    if (c.level < 11) {
-      container.appendChild(el("div", { class: "hint" }, STRINGS.tactics.lockedNote));
-      return container;
-    }
-    Promise.all([api(`/characters/${c.id}/tactics`), api("/tactics/catalog")])
-      .then(([tacticsData, catalog]) => renderTacticsEditor(container, c, tacticsData.tactics, catalog))
-      .catch((e) => container.appendChild(el("div", { class: "hint" }, STRINGS.roster.editorCouldntLoad(e.message))));
-    return container;
-  }
-
   function buildCharEditor(c) {
     const container = el("div", { class: "char-editor" }, [el("div", { class: "editor-loading" }, STRINGS.roster.editorLoading)]);
 
@@ -2624,7 +2463,6 @@ function renderDashboard(user) {
       container.appendChild(slotBlock(STRINGS.roster.editorSlot3, opts.slot3choices, c.slot3, (id, btn) => saveLoadout(c, { slot3: id }, btn)));
       container.appendChild(slotBlock(STRINGS.roster.editorSlot4, opts.slot4choices, c.slot4, (id, btn) => saveLoadout(c, { slot4: id }, btn)));
       container.appendChild(slotBlock(STRINGS.roster.editorSpecial, opts.specialChoices, c.special, (id, btn) => saveLoadout(c, { special: id }, btn)));
-      container.appendChild(buildTacticsSection(c));
     }).catch((e) => {
       container.innerHTML = "";
       container.appendChild(el("div", { class: "editor-loading" }, STRINGS.roster.editorCouldntLoad(e.message)));
@@ -2678,11 +2516,16 @@ function renderDashboard(user) {
   }
 
   async function refreshAll(opts = {}) {
+    // A passive poll (the ring ending, or the boot check -- unlike a live action's own refresh, which
+    // passes no opts) means whatever a failed click complained about may no longer be true, so an old
+    // action error shouldn't linger on screen.
+    if (opts.detectAutoFired !== undefined) battleError.classList.remove("show");
     const prevUser = state.user;
     const [me, historyData, streakStatus] = await Promise.all([
       api("/me"), api("/battles").catch(() => ({ battles: [] })), api("/ladder/streak/status").catch(() => null),
     ]);
     state = { user: me.user, roster: me.roster };
+    updateTacticsNavLock();
     statCoin.textContent = String(me.user.coin);
     statMagic.textContent = String(me.user.magic_tokens);
     statMelee.textContent = String(me.user.melee_tokens);
