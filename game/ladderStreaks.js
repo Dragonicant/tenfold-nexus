@@ -8,6 +8,17 @@
 // the account was idle beforehand (see index.js's settleAccount and users.cooldown_ends_at in
 // schema.sql). "Tick" here just names that fixed time unit, not a counted/banked currency.
 
+// Bank/Push streak decisions (and the Ladder Policy automation that answers them) unlock once any
+// fighter you own reaches this level. Before that a ladder win simply pays its reward and ends --
+// exactly what the free default policy (auto_bank) would have done, minus the decision screen.
+const BANK_PUSH_UNLOCK_LEVEL = 51;
+
+// What each class ladder DROPS: the token of the class it hard-counters on the class triangle
+// (Magic beats Melee, Melee beats Ranged, Ranged beats Magic) -- NOT its own class's token. So to
+// earn Melee tokens you farm the Magic ladder, Ranged tokens from the Melee ladder, Magic tokens
+// from the Ranged ladder.
+const LADDER_DROPS = { Magic: "Melee", Melee: "Ranged", Ranged: "Magic" };
+
 const TICK_INTERVAL_MS = 3 * 60 * 1000;
 const MAX_CATCHUP_MS = 26 * 60 * 60 * 1000;
 const MAX_CATCHUP_STEPS = Math.floor(MAX_CATCHUP_MS / TICK_INTERVAL_MS); // 520 -- also the hard
@@ -54,4 +65,4 @@ function decidePolicyAction(user, currentDepth) {
   }
 }
 
-module.exports = { TICK_INTERVAL_MS, MAX_CATCHUP_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction };
+module.exports = { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction };

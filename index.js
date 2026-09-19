@@ -3,7 +3,7 @@ const { run, get, all, transaction } = require("./db.js");
 const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth.js");
 const { runBattle, runBattleFromTeams, instantiateSide } = require("./game/battleEngine.js");
 const { generateCampaignTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
-const { TICK_INTERVAL_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
+const { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
 const {
   CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
   parseUnlocks, parseTactics, validateRuleList,
@@ -594,7 +594,9 @@ function applyStreakDecision(userId, user, streakRow, action, atMs) {
 
   if (result.winner !== "L") return { action: "push", won: false };
   const tokensAwarded = streakReward(streakRow.tier, depth);
-  run(`UPDATE users SET ${LADDER_TOKEN_COLUMN[streakRow.ladder_class]} = ${LADDER_TOKEN_COLUMN[streakRow.ladder_class]} + ? WHERE id = ?`, [tokensAwarded, userId]);
+  // A ladder drops the token of the class it counters, not its own (see LADDER_DROPS).
+  const dropColumn = LADDER_TOKEN_COLUMN[LADDER_DROPS[streakRow.ladder_class]];
+  run(`UPDATE users SET ${dropColumn} = ${dropColumn} + ? WHERE id = ?`, [tokensAwarded, userId]);
   run(
     "INSERT INTO ladder_streaks (user_id, ladder_class, tier, depth, team_state_json, active_l, decision_deadline) VALUES (?, ?, ?, ?, ?, ?, ?)",
     [userId, streakRow.ladder_class, streakRow.tier, depth, JSON.stringify(result.finalTeamL), result.finalActiveL, new Date(atMs + TICK_INTERVAL_MS).toISOString()]
@@ -658,6 +660,12 @@ function settleAccount(userId) {
   }
 }
 
+// True once any fighter this account owns has reached BANK_PUSH_UNLOCK_LEVEL (game/ladderStreaks.js).
+function bankPushUnlocked(userId) {
+  const row = get("SELECT MAX(level) AS maxLevel FROM characters WHERE user_id = ?", [userId]);
+  return !!row && row.maxLevel >= BANK_PUSH_UNLOCK_LEVEL;
+}
+
 function runFreshLadderStreak(userId, user, cls, teamL, atMs) {
   const teamR = withLadderLevel(generateStreakOpponent(cls, user.tier, 1), user.tier);
   const result = runBattle(teamL, teamR);
@@ -666,15 +674,19 @@ function runFreshLadderStreak(userId, user, cls, teamL, atMs) {
   let tokensAwarded = 0, streak = null;
   if (result.winner === "L") {
     tokensAwarded = streakReward(user.tier, 1);
-    run(`UPDATE users SET ${LADDER_TOKEN_COLUMN[cls]} = ${LADDER_TOKEN_COLUMN[cls]} + ? WHERE id = ?`, [tokensAwarded, userId]);
-    run(
-      "INSERT INTO ladder_streaks (user_id, ladder_class, tier, depth, team_state_json, active_l, decision_deadline) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [userId, cls, user.tier, 1, JSON.stringify(result.finalTeamL), result.finalActiveL, new Date(atMs + TICK_INTERVAL_MS).toISOString()]
-    );
-    streak = describeStreak(get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]), get("SELECT * FROM users WHERE id = ?", [userId]));
+    const dropColumn = LADDER_TOKEN_COLUMN[LADDER_DROPS[cls]];
+    run(`UPDATE users SET ${dropColumn} = ${dropColumn} + ? WHERE id = ?`, [tokensAwarded, userId]);
+    // Locked until level 51: the win just pays out and ends -- no Bank/Push decision opens.
+    if (bankPushUnlocked(userId)) {
+      run(
+        "INSERT INTO ladder_streaks (user_id, ladder_class, tier, depth, team_state_json, active_l, decision_deadline) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [userId, cls, user.tier, 1, JSON.stringify(result.finalTeamL), result.finalActiveL, new Date(atMs + TICK_INTERVAL_MS).toISOString()]
+      );
+      streak = describeStreak(get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]), get("SELECT * FROM users WHERE id = ?", [userId]));
+    }
   }
   startCooldown(userId, atMs); // every fight starts the wait, win or lose -- no faster or slower
-  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, tokensAwarded, streak };
+  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, tokensAwarded, tokenType: tokensAwarded ? LADDER_DROPS[cls] : null, streak };
 }
 
 app.post("/ladder/streak/start", requireAuth, (req, res) => {
@@ -793,6 +805,7 @@ app.get("/ladder/policies", requireAuth, (req, res) => {
 });
 
 app.post("/ladder/policies/unlock", requireAuth, (req, res) => {
+  if (!bankPushUnlocked(req.userId)) return res.status(403).json({ error: `Ladder policies unlock when one of your fighters reaches level ${BANK_PUSH_UNLOCK_LEVEL}` });
   const user = get("SELECT unlocked_policy_tier, coin FROM users WHERE id = ?", [req.userId]);
   const next = POLICIES.find((p) => p.tier === user.unlocked_policy_tier + 1);
   if (!next) return res.status(400).json({ error: "All ladder policies are already unlocked" });
@@ -802,6 +815,7 @@ app.post("/ladder/policies/unlock", requireAuth, (req, res) => {
 });
 
 app.post("/ladder/policies/active", requireAuth, (req, res) => {
+  if (!bankPushUnlocked(req.userId)) return res.status(403).json({ error: `Ladder policies unlock when one of your fighters reaches level ${BANK_PUSH_UNLOCK_LEVEL}` });
   const { policy, depth } = req.body || {};
   const user = get("SELECT unlocked_policy_tier FROM users WHERE id = ?", [req.userId]);
   if (!isPolicyUnlocked(user.unlocked_policy_tier, policy)) return res.status(403).json({ error: `Policy '${policy}' isn't unlocked yet` });
@@ -906,11 +920,12 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
       }
     } else if (winner === "L") {
       tokensAwarded = user.tier;
-      run(`UPDATE users SET ${LADDER_TOKEN_COLUMN[session.meta.ladderClass]} = ${LADDER_TOKEN_COLUMN[session.meta.ladderClass]} + ? WHERE id = ?`, [tokensAwarded, req.userId]);
+      const dropColumn = LADDER_TOKEN_COLUMN[LADDER_DROPS[session.meta.ladderClass]];
+      run(`UPDATE users SET ${dropColumn} = ${dropColumn} + ? WHERE id = ?`, [tokensAwarded, req.userId]);
     }
 
     const updated = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens, tier, level FROM users WHERE id = ?", [req.userId]);
-    res.json({ finished: true, battleId, winner, record, coinAwarded, tokensAwarded, user: updated, opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [] });
+    res.json({ finished: true, battleId, winner, record, coinAwarded, tokensAwarded, tokenType: tokensAwarded ? LADDER_DROPS[session.meta.ladderClass] : null, user: updated, opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [] });
   } catch (e) {
     if (e instanceof manualBattle.ManualBattleError) return res.status(e.status).json({ error: e.message });
     throw e;

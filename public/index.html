@@ -258,6 +258,8 @@
     flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
     gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--panel);
   }
+  .app-header { cursor: pointer; }
+  .app-header button { cursor: pointer; }
   .app-header .identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .app-header h1 { font-size: 1.05rem; margin: 0; white-space: nowrap; }
   .header-stats { display: flex; gap: 8px; flex-shrink: 0; }
@@ -470,6 +472,18 @@
   .manual-log { border: 1px solid var(--border-soft); border-radius: 8px; background: #000; padding: 10px 12px; font-size: 0.8rem; line-height: 1.6; max-height: 140px; overflow-y: auto; margin-bottom: 14px; color: var(--text); }
   .fighter-level { color: var(--muted); font-size: 0.75em; font-weight: 400; }
   .manual-log-line { margin: 0; }
+  .ladder-intro h4 { margin: 0 0 8px; font-size: 0.9rem; color: var(--amber); }
+  .ladder-intro p { margin: 0 0 8px; color: var(--muted); font-size: 0.82rem; line-height: 1.55; }
+  .ladder-intro p:last-child { margin-bottom: 0; }
+  .ladder-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 14px; }
+  .ladder-card { border: 1px solid var(--border); border-radius: 8px; background: #000; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .ladder-card h4 { margin: 0; font-size: 0.98rem; }
+  .ladder-card p { margin: 0; font-size: 0.78rem; line-height: 1.5; color: var(--muted); }
+  .ladder-card .ladder-drop { color: var(--text); font-size: 0.85rem; }
+  .ladder-card .ladder-drop strong { font-weight: 700; }
+  .ladder-card button { margin-top: auto; }
+  .ladder-subsection { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .ladder-footnote { margin: 12px 0 0; font-size: 0.74rem; color: var(--muted2); }
   .manual-log .turn-marker { color: var(--amber); margin-top: 8px; }
   .manual-log .turn-marker:first-child { margin-top: 0; }
   /* .line is what replayFormat.js's formatLogLine() renders each entry as -- shared with
@@ -665,6 +679,7 @@ const ICONS = {
     [0, 60, 120, 180, 240, 300].map((deg) => `<rect x="10.7" y="1.3" width="2.6" height="3.2" rx="0.6" fill="currentColor" stroke="none" transform="rotate(${deg} 12 12)"/>`).join(""),
   leaderboard: '<rect x="4" y="12" width="4" height="8"/><rect x="10" y="7" width="4" height="13"/><rect x="16" y="3" width="4" height="17"/>',
   guide: '<rect x="4" y="4" width="16" height="16" rx="1"/><line x1="12" y1="4" x2="12" y2="20"/>',
+  ladder: '<line x1="8" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="16" y2="21"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="18" x2="16" y2="18"/>',
 };
 function icon(name, size = 16) {
   return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
@@ -807,6 +822,15 @@ function renderAuthScreen(mode = "login") {
 
 // ---------------- Dashboard: real roster management + battle attempts + history/replay ----------------
 const LADDER_CLASSES = ["Magic", "Melee", "Ranged"];
+// Mirrors LADDER_DROPS in game/ladderStreaks.js: each ladder drops the token of the class it hard-
+// counters (Magic beats Melee, Melee beats Ranged, Ranged beats Magic) -- not its own. Display only;
+// the server decides what's actually awarded.
+// Ladder Policy / Bank-Push unlock level (mirrors BANK_PUSH_UNLOCK_LEVEL in game/ladderStreaks.js).
+const POLICY_UNLOCK_LEVEL = 51;
+const LADDER_DROPS = { Magic: "Melee", Melee: "Ranged", Ranged: "Magic" };
+const LADDER_AFFINITY_TEXT = { Magic: "Water, Fire and Nature", Melee: "Slash, Stab and Smash", Ranged: "Bow, Light Crossbow and Heavy Crossbow" };
+// Mirrors the server's ladder enemy level: Tier 1 = 1, then (tier - 1) * 10.
+const ladderEnemyLevel = (tier) => (tier === 1 ? 1 : (tier - 1) * 10);
 // Mirrors game/ladderStreaks.js's TICK_INTERVAL_MS -- every battle-starting action (campaign,
 // ladder streak, manual battle) shares this one tick economy server-side; this client-side copy
 // is only used to render an accurate "next tick in mm:ss" countdown, never to decide whether an
@@ -1255,7 +1279,7 @@ function renderDashboard(user) {
         renderCooldown({ endsAt: data.cooldownEndsAt, queued: null, repeat: { kind: data.kind, cls: data.cls } });
         battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindCampaign)));
       } else {
-        const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : (data.coin !== undefined ? STRINGS.battle.rewardPlainCoin(data.coin) : "");
+        const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded, data.tokenType) : (data.coin !== undefined ? STRINGS.battle.rewardPlainCoin(data.coin) : "");
         // A live click plays its own replay inline too, same as an auto-fired one (the result
         // banner + replay link land at the end of it).
         await playAutoReplay(data.battleId, extra, null, STRINGS.battle.liveReplayIntro);
@@ -1803,7 +1827,11 @@ function renderDashboard(user) {
   // looking at now if they navigate away mid-playback or a second auto-replay starts first.
   const AUTO_REPLAY_STEP_MS = 2500; // deliberately slower than even the standalone replay viewer's "Slow" (1200ms) -- this is a passive "watch what happened" moment, not something to rush past
   let autoReplayGeneration = 0;
-  async function playAutoReplay(battleId, extraText, pendingStreak, intro = STRINGS.battle.autoReplayIntro) {
+  // `snap` = may this replay switch the center view to show itself? A live click always may; a
+  // replay that started on its own (the ring ending) may only when the player is already on the
+  // home (activity) view -- if they're in a submenu (Ladders, Market, Tactics, a manual battle...)
+  // it plays into the activity panel quietly and is there when they come back.
+  async function playAutoReplay(battleId, extraText, pendingStreak, intro = STRINGS.battle.autoReplayIntro, snap = true) {
     const generation = ++autoReplayGeneration;
     let record;
     try {
@@ -1822,7 +1850,10 @@ function renderDashboard(user) {
     // there, then instantly swapped out the moment it finished). Otherwise (a plain campaign/
     // ladder result with nothing pending) it plays in the activity view same as before.
     let resultContainer;
-    if (pendingStreak) {
+    if (!snap) {
+      battleResult.innerHTML = "";
+      resultContainer = battleResult;
+    } else if (pendingStreak) {
       setCenterView("streak");
       renderStreakDecision(pendingStreak);
       startStreakTimers();
@@ -1902,7 +1933,7 @@ function renderDashboard(user) {
         setCenterView("activity");
         battleError.classList.remove("show");
         battleResult.innerHTML = "";
-        const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : "";
+        const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded, data.tokenType) : "";
         battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
         battleResult.appendChild(replayLink(data.battleId));
         appendTeammateGrantedNotices(battleResult, data.teammatesGranted);
@@ -2107,7 +2138,7 @@ function renderDashboard(user) {
         battleResult.innerHTML = "";
         battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindLadder(cls))));
       } else if (data.winner === "L") {
-        await playAutoReplay(data.battleId, STRINGS.battle.rewardTokens(data.tokensAwarded), data.streak, STRINGS.battle.liveReplayIntro);
+        await playAutoReplay(data.battleId, STRINGS.battle.rewardTokens(data.tokensAwarded, data.tokenType), data.streak, STRINGS.battle.liveReplayIntro);
       } else {
         // A fresh-attempt loss just ends the attempt -- nothing pending, so this belongs in the
         // activity view's own result area, same as the old single-fight ladder's loss did.
@@ -2128,7 +2159,7 @@ function renderDashboard(user) {
   // ---- Ladder policy: purchasable bank/push automation for the streak above (see
   // game/ladderStreaks.js's POLICIES). Sequential unlock tiers, same framing as Tactics. ----
   const policyBox = el("div", { class: "roster-list" });
-  const policyPanel = el("div", { class: "panel" }, [sectionLabel("settings", STRINGS.ladderStreak.policiesSectionLabel), el("p", { class: "hint" }, STRINGS.ladderStreak.policiesHint), policyBox]);
+  const policyPanel = el("div", { class: "ladder-subsection" }, [sectionLabel("settings", STRINGS.ladderStreak.policiesSectionLabel), el("p", { class: "hint" }, STRINGS.ladderStreak.policiesHint), policyBox]);
   policyPanel.style.display = "none";
 
   async function refreshPolicies() {
@@ -2198,15 +2229,42 @@ function renderDashboard(user) {
   // ---- Center view switching: Activity is home; Market/Leaderboard/Guide/Settings each swap
   // in over it rather than living as separate pages, so the layout (header/sidebars/chat) never
   // has to rebuild. ----
+  const laddersNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("ladder", 15) }), STRINGS.ladders.navLabel]);
   const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("coins", 15) }), STRINGS.battle.navMarket]);
   const leaderboardNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("leaderboard", 15) }), STRINGS.battle.navLeaderboard]);
   const guideNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("guide", 15) }), STRINGS.battle.navGuide]);
-  const policyNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("history", 15) }), STRINGS.ladderStreak.policiesSectionLabel]);
   const tacticsNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("swords", 15) }), STRINGS.tactics.sectionLabel]);
   const settingsNavBtn = el("button", { class: "nav-btn settings-nav-btn" }, [el("span", { html: icon("settings", 15) }), STRINGS.battle.navSettings]);
 
-  const CENTER_VIEWS = { activity: activityView, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, policy: policyPanel, tactics: tacticsPanel, settings: settingsPanel, manual: manualPanel, streak: streakPanel };
-  const NAV_BUTTONS = { market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, policy: policyNavBtn, tactics: tacticsNavBtn, settings: settingsNavBtn };
+  // ---- Ladders: its own section (a center view, like Market/Guide) with an explanation of how
+  // ladders work and what each one drops, then the three start buttons living on their cards. ----
+  const laddersCards = el("div", { class: "ladder-cards" });
+  function renderLadderCards() {
+    const tier = state.user ? state.user.tier : 1;
+    laddersCards.innerHTML = "";
+    for (const cls of LADDER_CLASSES) {
+      const drop = LADDER_DROPS[cls];
+      laddersCards.appendChild(el("div", { class: "ladder-card" }, [
+        el("h4", { style: `color:${TC_CLASS_COLOR[cls]}` }, STRINGS.ladders.cardTitle(cls)),
+        el("p", {}, STRINGS.ladders.fights(cls, LADDER_AFFINITY_TEXT[cls])),
+        el("p", { class: "ladder-drop" }, [`${STRINGS.ladders.dropsLabel}: `, el("strong", { style: `color:${TC_CLASS_COLOR[drop]}` }, STRINGS.ladders.dropsToken(drop))]),
+        el("p", {}, STRINGS.ladders.yourTier(tier, ladderEnemyLevel(tier), tier, drop)),
+        ladderBtns[cls],
+      ]));
+    }
+  }
+  const laddersPanel = el("div", { class: "panel" }, [
+    sectionLabel("ladder", STRINGS.ladders.sectionLabel),
+    el("div", { class: "ladder-intro" }, [el("h4", {}, STRINGS.ladders.introTitle), ...STRINGS.ladders.intro.map((t) => el("p", {}, t))]),
+    laddersCards,
+    policyPanel,
+    el("p", { class: "ladder-footnote" }, STRINGS.ladders.manualHint),
+  ]);
+  laddersPanel.style.display = "none";
+  renderLadderCards();
+
+  const CENTER_VIEWS = { activity: activityView, ladders: laddersPanel, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, tactics: tacticsPanel, settings: settingsPanel, manual: manualPanel, streak: streakPanel };
+  const NAV_BUTTONS = { ladders: laddersNavBtn, market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, tactics: tacticsNavBtn, settings: settingsNavBtn };
   let currentCenterView = "activity";
   function setCenterView(view) {
     if (currentCenterView === "streak" && view !== "streak") stopStreakTimers(); // no point polling a screen nobody's looking at
@@ -2215,22 +2273,26 @@ function renderDashboard(user) {
     for (const [name, btn] of Object.entries(NAV_BUTTONS)) btn.classList.toggle("active", name === view);
     if (view === "market") refreshMarket().catch(() => {});
     if (view === "leaderboard") refreshLeaderboard().catch(() => {});
-    if (view === "policy") refreshPolicies().catch(() => {});
+    if (view === "ladders") refreshPolicies().catch(() => {});
     if (view === "tactics") tacticsScreen.refresh().catch(() => {});
   }
   function toggleCenterView(view) { setCenterView(currentCenterView === view ? "activity" : view); }
+  laddersNavBtn.addEventListener("click", () => toggleCenterView("ladders"));
   marketNavBtn.addEventListener("click", () => toggleCenterView("market"));
   leaderboardNavBtn.addEventListener("click", () => toggleCenterView("leaderboard"));
   guideNavBtn.addEventListener("click", () => toggleCenterView("guide"));
-  policyNavBtn.addEventListener("click", () => toggleCenterView("policy"));
   tacticsNavBtn.addEventListener("click", () => toggleCenterView("tactics"));
   // Tactics is locked until at least one owned fighter reaches level 11 (the same level the
   // server requires before it will save a character's rules -- see PUT /characters/:id/tactics).
+  // Ladder Policy (the Bank/Push automation) unlocks at level 51 -- mirrors BANK_PUSH_UNLOCK_LEVEL in
+  // game/ladderStreaks.js. Same "any owned fighter" rule as Tactics above.
   const TACTICS_UNLOCK_LEVEL = 11;
   function updateTacticsNavLock() {
     const unlocked = state.roster.some((c) => c.level >= TACTICS_UNLOCK_LEVEL);
     tacticsNavBtn.disabled = !unlocked;
     tacticsNavBtn.title = unlocked ? "" : STRINGS.tactics.lockedTitle;
+    const policyUnlocked = state.roster.some((c) => c.level >= POLICY_UNLOCK_LEVEL);
+    policyPanel.style.display = policyUnlocked ? "" : "none"; // Ladder Policy subsection appears at level 51
     if (!unlocked && currentCenterView === "tactics") setCenterView("activity");
   }
   settingsNavBtn.addEventListener("click", () => toggleCenterView("settings"));
@@ -2241,7 +2303,8 @@ function renderDashboard(user) {
       el("div", {}, [
         sectionLabel("swords", STRINGS.battle.sectionLabel),
         subtitle,
-        el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
+        el("div", { class: "btn-row" }, [campaignBtn]),
+        laddersNavBtn,
         manualToggleRow,
         manualToggleHint,
         battleError,
@@ -2249,7 +2312,6 @@ function renderDashboard(user) {
         marketNavBtn,
         leaderboardNavBtn,
         guideNavBtn,
-        policyNavBtn,
         tacticsNavBtn,
       ]),
       // Pinned to the bottom of the sidebar regardless of how much sits above it -- Settings
@@ -2296,10 +2358,10 @@ function renderDashboard(user) {
       el("div", { class: "app-center" }, [
         el("div", { class: "app-main" }, [
           activityView,
+          laddersPanel,
           marketPanel,
           leaderboardPanel,
           guidePanel,
-          policyPanel,
           tacticsPanel,
           settingsPanel,
           manualPanel,
@@ -2310,6 +2372,14 @@ function renderDashboard(user) {
       rightSidebar,
     ]),
   ]);
+  // Clicking anywhere on the top bar returns to the main (activity) view. Real buttons/links in it
+  // (the ring's Stop) keep doing their own thing, and a manual battle in progress is never
+  // abandoned by a stray click.
+  shell.querySelector(".app-header").addEventListener("click", (e) => {
+    if (e.target.closest("button, a, input")) return;
+    if (currentCenterView === "manual") return;
+    setCenterView("activity");
+  });
   root.appendChild(shell);
   if (!battleResult.childNodes.length) battleResult.appendChild(el("div", { class: "empty-note" }, STRINGS.battle.noResultYet));
 
@@ -2526,6 +2596,7 @@ function renderDashboard(user) {
     ]);
     state = { user: me.user, roster: me.roster };
     updateTacticsNavLock();
+    renderLadderCards();
     statCoin.textContent = String(me.user.coin);
     statMagic.textContent = String(me.user.magic_tokens);
     statMelee.textContent = String(me.user.melee_tokens);
@@ -2557,8 +2628,8 @@ function renderDashboard(user) {
     if (autoFired) {
       const coinDelta = me.user.coin - prevUser.coin;
       const tokenDelta = (me.user.magic_tokens - prevUser.magic_tokens) + (me.user.melee_tokens - prevUser.melee_tokens) + (me.user.ranged_tokens - prevUser.ranged_tokens);
-      const extraText = coinDelta > 0 ? STRINGS.battle.rewardCoin(coinDelta) : tokenDelta > 0 ? STRINGS.battle.rewardTokens(tokenDelta) : "";
-      playAutoReplay(topBattle.id, extraText, streakStatus ? streakStatus.streak : null);
+      const extraText = coinDelta > 0 ? STRINGS.battle.rewardCoin(coinDelta) : tokenDelta > 0 ? STRINGS.battle.rewardTokens(tokenDelta, ["Magic", "Melee", "Ranged"].find((t) => me.user[`${t.toLowerCase()}_tokens`] > prevUser[`${t.toLowerCase()}_tokens`])) : "";
+      playAutoReplay(topBattle.id, extraText, streakStatus ? streakStatus.streak : null, undefined, currentCenterView === "activity");
     }
     if (topBattle) lastSeenBattleId = topBattle.id;
 

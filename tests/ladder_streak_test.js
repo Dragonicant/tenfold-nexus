@@ -83,8 +83,8 @@ async function main() {
   dbRun("UPDATE ladder_streaks SET decision_deadline = ? WHERE user_id = ?", [isoMinutesAgo(1), user.id]);
   const afterDeadline = await api(token, "/ladder/streak/status");
   check("Depth-2 win fires automatically once the deadline passes (tier=1, depth=2 -> 2^2=4)", afterDeadline.data.streak && afterDeadline.data.streak.depth === 2, JSON.stringify(afterDeadline.data));
-  const tokensAfterPush2 = dbGet("SELECT ranged_tokens FROM users WHERE id = ?", [user.id]).ranged_tokens;
-  check("Ranged tokens reflect both wins so far (1+4=5)", tokensAfterPush2 === 5, `ranged_tokens=${tokensAfterPush2}`);
+  const tokensAfterPush2 = dbGet("SELECT magic_tokens FROM users WHERE id = ?", [user.id]).magic_tokens;
+  check("Magic tokens (what the Ranged ladder drops) reflect both wins so far (1+4=5)", tokensAfterPush2 === 5, `magic_tokens=${tokensAfterPush2}`);
   // Chained from the (backdated, 1-minute-ago) decision deadline, not from "now" -- so the new
   // cooldown lands ~2 minutes out (deadline + 3min interval), not a full 3 minutes from this check.
   check("A fresh cooldown started from the push, chained off its own deadline", Date.parse(afterDeadline.data.cooldown.endsAt) > Date.now() + 1.5 * 60 * 1000, afterDeadline.data.cooldown.endsAt);
@@ -94,8 +94,8 @@ async function main() {
   check("Bank clears the pending decision", bank.status === 200 && bank.data.streak === null, JSON.stringify(bank.data));
   const statusAfterBank = await api(token, "/ladder/streak/status");
   check("No streak is pending after banking", statusAfterBank.data.streak === null, JSON.stringify(statusAfterBank.data));
-  const tokensAfterBank = dbGet("SELECT ranged_tokens FROM users WHERE id = ?", [user.id]).ranged_tokens;
-  check("Banking doesn't change the balance -- rewards were already paid out on each win", tokensAfterBank === tokensAfterPush2, `ranged_tokens=${tokensAfterBank}`);
+  const tokensAfterBank = dbGet("SELECT magic_tokens FROM users WHERE id = ?", [user.id]).magic_tokens;
+  check("Banking doesn't change the balance -- rewards were already paid out on each win", tokensAfterBank === tokensAfterPush2, `magic_tokens=${tokensAfterBank}`);
   const cooldownAfterBank = dbGet("SELECT cooldown_ends_at FROM users WHERE id = ?", [user.id]).cooldown_ends_at;
   check("Banking does NOT reset the cooldown early -- the wait was already imposed by the win that opened the decision", cooldownAfterBank !== null, cooldownAfterBank);
 
@@ -108,7 +108,7 @@ async function main() {
   clearCooldown(user.id);
   const startForLoss = await api(token, "/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Magic" }) });
   check("Sanity: overpowered character wins the fresh attempt", startForLoss.data.winner === "L", JSON.stringify(startForLoss.data));
-  const tokensBeforeForcedLoss = dbGet("SELECT magic_tokens FROM users WHERE id = ?", [user.id]).magic_tokens;
+  const tokensBeforeForcedLoss = dbGet("SELECT melee_tokens FROM users WHERE id = ?", [user.id]).melee_tokens;
   // Craft a near-death carried-over team state directly (HP=1 on every fighter) so the next push
   // is a guaranteed loss regardless of the overpowered level -- this exercises the real HP-carry-
   // over/loss code path deterministically instead of hoping for an unlucky roll.
@@ -120,8 +120,8 @@ async function main() {
 
   const forcedLossStatus = await api(token, "/ladder/streak/status");
   check("The crafted near-death push results in a loss -- streak clears", forcedLossStatus.data.streak === null, JSON.stringify(forcedLossStatus.data));
-  const tokensAfterForcedLoss = dbGet("SELECT magic_tokens FROM users WHERE id = ?", [user.id]).magic_tokens;
-  check("The loss forfeits only the unwon depth-2 reward -- the depth-1 win already paid out stays untouched", tokensAfterForcedLoss === tokensBeforeForcedLoss, `magic_tokens=${tokensAfterForcedLoss}, before=${tokensBeforeForcedLoss}`);
+  const tokensAfterForcedLoss = dbGet("SELECT melee_tokens FROM users WHERE id = ?", [user.id]).melee_tokens;
+  check("The loss forfeits only the unwon depth-2 reward -- the depth-1 win already paid out stays untouched", tokensAfterForcedLoss === tokensBeforeForcedLoss, `melee_tokens=${tokensAfterForcedLoss}, before=${tokensBeforeForcedLoss}`);
 
   // --- Losing the very first fight of a fresh attempt just ends the attempt, no reward ---
   dbRun("UPDATE characters SET level = 1 WHERE id = ?", [created.data.character.id]);

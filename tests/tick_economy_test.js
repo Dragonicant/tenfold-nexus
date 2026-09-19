@@ -56,10 +56,10 @@ async function main() {
 
   // --- The queued ladder attempt fires on its own once the ring completes ---
   dbRun("UPDATE users SET cooldown_ends_at = ? WHERE id = ?", [isoMinutesAgo(1), user.id]);
-  const rangedBefore = dbGet("SELECT ranged_tokens FROM users WHERE id = ?", [user.id]).ranged_tokens;
+  const rangedBefore = dbGet("SELECT magic_tokens FROM users WHERE id = ?", [user.id]).magic_tokens;
   const meAfterFire = await api(token, "/me");
-  const rangedAfter = dbGet("SELECT ranged_tokens FROM users WHERE id = ?", [user.id]).ranged_tokens;
-  check("The queued Ranged ladder attempt fired automatically once the ring ended", rangedAfter > rangedBefore, `before=${rangedBefore} after=${rangedAfter}`);
+  const rangedAfter = dbGet("SELECT magic_tokens FROM users WHERE id = ?", [user.id]).magic_tokens;
+  check("The queued Ranged ladder attempt fired automatically once the ring ended (it drops Magic tokens)", rangedAfter > rangedBefore, `before=${rangedBefore} after=${rangedAfter}`);
   check("Firing it started a NEW streak decision (a win opens Bank/Push)", meAfterFire.data.user.cooldown.endsAt !== null);
   const streakStatus = await api(token, "/ladder/streak/status");
   check("The streak is what's now running the ring, at depth 1", streakStatus.data.streak && streakStatus.data.streak.depth === 1, JSON.stringify(streakStatus.data.streak));

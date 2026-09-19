@@ -27,7 +27,7 @@ const { classOfAffinity, abilityOptions } = GM["harness.js"];
 const { runBattle, runBattleFromTeams, instantiateSide } = GM["battleEngine.js"];
 const { generateCampaignTeam, generateLadderTeam, generateStreakOpponent } = GM["rosterGenerator.js"];
 const {
-  MAX_CATCHUP_MS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction,
+  LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, MAX_CATCHUP_MS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction,
 } = GM["ladderStreaks.js"];
 const {
   CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
@@ -314,7 +314,7 @@ function applyStreakDecision(save, action, atMs) {
 
   if (result.winner !== "L") return { action: "push", won: false };
   const tokensAwarded = streakReward(row.tier, depth);
-  save.user[LADDER_TOKEN_COLUMN[row.ladder_class]] += tokensAwarded;
+  save.user[LADDER_TOKEN_COLUMN[LADDER_DROPS[row.ladder_class]]] += tokensAwarded; // drops the countered class's token
   save.ladderStreak = {
     ladder_class: row.ladder_class, tier: row.tier, depth,
     team_state_json: JSON.stringify(result.finalTeamL), active_l: result.finalActiveL,
@@ -322,6 +322,11 @@ function applyStreakDecision(save, action, atMs) {
   };
   return { action: "push", won: true, depth, tokensAwarded };
 }
+// True once any owned fighter has reached BANK_PUSH_UNLOCK_LEVEL (game/ladderStreaks.js).
+function bankPushUnlocked(save) {
+  return save.characters.some((c) => c.level >= BANK_PUSH_UNLOCK_LEVEL);
+}
+
 function runFreshLadderStreak(save, cls, teamL, atMs) {
   const user = save.user;
   const teamR = withLadderLevel(generateStreakOpponent(cls, user.tier, 1), user.tier);
@@ -331,16 +336,19 @@ function runFreshLadderStreak(save, cls, teamL, atMs) {
   let tokensAwarded = 0, streak = null;
   if (result.winner === "L") {
     tokensAwarded = streakReward(user.tier, 1);
-    user[LADDER_TOKEN_COLUMN[cls]] += tokensAwarded;
-    save.ladderStreak = {
-      ladder_class: cls, tier: user.tier, depth: 1,
-      team_state_json: JSON.stringify(result.finalTeamL), active_l: result.finalActiveL,
-      decision_deadline: new Date(atMs + TICK_INTERVAL_MS).toISOString(), pending_intent: null,
-    };
-    streak = describeStreak(save);
+    user[LADDER_TOKEN_COLUMN[LADDER_DROPS[cls]]] += tokensAwarded; // drops the countered class's token
+    // Locked until level 51: the win just pays out and ends -- no Bank/Push decision opens.
+    if (bankPushUnlocked(save)) {
+      save.ladderStreak = {
+        ladder_class: cls, tier: user.tier, depth: 1,
+        team_state_json: JSON.stringify(result.finalTeamL), active_l: result.finalActiveL,
+        decision_deadline: new Date(atMs + TICK_INTERVAL_MS).toISOString(), pending_intent: null,
+      };
+      streak = describeStreak(save);
+    }
   }
   startCooldown(save, atMs);
-  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, tokensAwarded, streak };
+  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, tokensAwarded, tokenType: tokensAwarded ? LADDER_DROPS[cls] : null, streak };
 }
 function fireQueuedFreshAction(save, queued, atMs) {
   if (queued.kind === "campaign" && !campaignAttemptIllegality(save)) {
@@ -647,6 +655,7 @@ route("GET", "/ladder/policies", ({ save }) => ({
   active: { policy: save.user.ladder_policy, depth: save.user.ladder_policy_depth },
 }));
 route("POST", "/ladder/policies/unlock", ({ save }) => {
+  if (!bankPushUnlocked(save)) throw new ApiError(`Ladder policies unlock when one of your fighters reaches level ${BANK_PUSH_UNLOCK_LEVEL}`);
   const user = save.user;
   const next = POLICIES.find((p) => p.tier === user.unlocked_policy_tier + 1);
   if (!next) throw new ApiError("All ladder policies are already unlocked");
@@ -656,6 +665,7 @@ route("POST", "/ladder/policies/unlock", ({ save }) => {
   return { unlockedTier: next.tier, unlockedPolicy: next.id, coin: user.coin };
 });
 route("POST", "/ladder/policies/active", ({ save, body }) => {
+  if (!bankPushUnlocked(save)) throw new ApiError(`Ladder policies unlock when one of your fighters reaches level ${BANK_PUSH_UNLOCK_LEVEL}`);
   const { policy, depth } = body || {};
   const user = save.user;
   if (!isPolicyUnlocked(user.unlocked_policy_tier, policy)) throw new ApiError(`Policy '${policy}' isn't unlocked yet`);
@@ -735,10 +745,10 @@ route("POST", "/battle/manual/action", ({ save, body }) => {
     }
   } else if (winner === "L") {
     tokensAwarded = user.tier;
-    user[LADDER_TOKEN_COLUMN[session.meta.ladderClass]] += tokensAwarded;
+    user[LADDER_TOKEN_COLUMN[LADDER_DROPS[session.meta.ladderClass]]] += tokensAwarded;
   }
   return {
-    finished: true, battleId, winner, record, coinAwarded, tokensAwarded,
+    finished: true, battleId, winner, record, coinAwarded, tokensAwarded, tokenType: tokensAwarded ? LADDER_DROPS[session.meta.ladderClass] : null,
     user: { coin: user.coin, magic_tokens: user.magic_tokens, melee_tokens: user.melee_tokens, ranged_tokens: user.ranged_tokens, tier: user.tier, level: user.level },
     opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [],
   };

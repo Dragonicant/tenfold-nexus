@@ -206,9 +206,18 @@ async function main() {
 
   // ---- Picking another action while a Bank/Push decision is pending banks it (no hunting for the panel) ----
   {
-    const api = freshBrowserGlobals();
+    const store51 = {};
+    const key51 = "pbbg_singleplayer_save_v1";
+    const api = freshBrowserGlobals(store51);
     await api("/signup", { method: "POST", body: JSON.stringify({ username: "Switcher" }) });
     await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Ranged", aff: "Bow" }) });
+    // Bank/Push decisions only open once a fighter is level 51 -- before that a ladder win just pays out.
+    const lockedWin = await (async () => { for (let i = 0; i < 8; i++) { await api("/dev/reset-cooldown", { method: "POST" }); const r = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) }); if (r.winner === "L") return r; } return null; })();
+    check("below level 51 a ladder win pays out but opens no Bank/Push decision", lockedWin && lockedWin.tokensAwarded > 0 && lockedWin.streak === null, JSON.stringify(lockedWin && lockedWin.streak));
+    const meDrop = (await api("/me")).user;
+    check("the Ranged ladder drops MAGIC tokens (the class it counters), not its own", meDrop.magic_tokens > 0 && meDrop.ranged_tokens === 0 && lockedWin.tokenType === "Magic", JSON.stringify({ m: meDrop.magic_tokens, r: meDrop.ranged_tokens, t: lockedWin.tokenType }));
+    await api("/ladder/policies/unlock", { method: "POST" }).then(() => check("policy unlock is refused below level 51", false)).catch((e) => check("policy unlock is refused below level 51", /level 51/.test(e.message), e.message));
+    { const sv = JSON.parse(store51[key51]); sv.characters.forEach((c) => { c.level = 51; }); store51[key51] = JSON.stringify(sv); }
     let streak = null;
     for (let i = 0; i < 8 && !streak; i++) {
       await api("/dev/reset-cooldown", { method: "POST" });

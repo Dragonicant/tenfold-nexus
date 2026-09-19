@@ -107,7 +107,7 @@ const STRINGS = {
     outcomeDraw: "Draw",
     resultBannerText: (label, score, extraText) => `${label}${score ? ": " + score : ""}${extraText ? " — " + extraText : ""}`,
     rewardCoin: (amount) => `+${amount} coin`,
-    rewardTokens: (amount) => `+${amount} tokens`,
+    rewardTokens: (amount, type) => (type ? `+${amount} ${type} tokens` : `+${amount} tokens`),
     rewardPlainCoin: (coin) => `${coin} coin`,
     // Parses the raw internal kind/ref pair a battle was stored under (e.g. "campaign" /
     // "tier1_level1", "ladder_magic" / "tier1") into the human label the history row shows.
@@ -151,6 +151,23 @@ const STRINGS = {
   // farming that replaced the old single-fight ladder attempt. Ticks gate every fight; a win
   // opens a Bank/Push decision that either locks in what's been earned or carries the team's
   // real HP/mana into a harder fight for a bigger reward.
+  // The Ladders screen (see renderDashboard's laddersPanel): its own section explaining what a
+  // ladder is, what it drops and why, before the three start buttons.
+  ladders: {
+    navLabel: "Ladders",
+    sectionLabel: "Class Ladders",
+    introTitle: "How ladders work",
+    intro: [
+      "A ladder is an endless farm of one class's teams, sized and levelled to your current tier. Win fights to earn tokens -- tokens are what you spend to level fighters up.",
+    ],
+    cardTitle: (cls) => `${cls} Ladder`,
+    fights: (cls, affinities) => `You fight ${cls} teams built from ${affinities}.`,
+    dropsLabel: "Drops",
+    dropsToken: (token) => `${token} tokens`,
+    yourTier: (tier, enemyLevel, reward, token) => `At Tier ${tier}: ${tier}v${tier} teams, enemy level ${enemyLevel}. Each win pays ${reward} ${token} ${reward === 1 ? "token" : "tokens"}.`,
+    manualHint: "Tick the Manual battle box in the Battle panel first to play a ladder fight turn by turn.",
+  },
+
   ladderStreak: {
     sectionLabel: "Ladder Streak",
     starting: (cls) => `Entering the ${cls} ladder…`,
@@ -438,7 +455,7 @@ const STRINGS = {
       { title: "Tiers and the campaign", body: "Your tier doubles as your team size — Tier 1 is a 1v1, Tier 5 is a full 5v5. Each tier has 10 levels: levels 1-9, then a boss at level 10. Tier 1's first nine levels are a fixed, hand-picked run built around whichever fighter you started with (see the next section); Tier 2 and up go back to a freshly generated opponent every attempt, so a loss there just means try again, not face the exact same wall twice." },
       { title: "Your first nine fights", body: "Tier 1 doesn't throw a random opponent at you — it's a specific, curated run built entirely around the one fighter you picked at the very start. There are no boots yet at this stage either, so every one of these nine fights comes down purely to class, affinity, and your fighter's own base stats — nothing you've equipped changes the outcome. Along the way you'll pick up a small handful of free teammates (two for most starters, three if you started with Wark — one of them is deliberately redundant on a couple of tracks, just there so the shape of the run stays consistent) — when one shows up, it lands on your bench, not your active slot, so open your roster and activate it yourself before your next attempt. Most of these nine fights you can win with your starter alone, but a couple are only winnable once the right teammate is standing in for them — if a fight refuses to go your way no matter how many times you try, that's the signal to check whether someone else on your bench is the one built to take it." },
       { title: "The Tier 1 boss", body: "Win level 9 and level 10 opens up: your tier's boss, and it isn't random either — it's specifically the fighter type built to counter whichever one you started with, from a different class than yours entirely (not the same-class rival you may have already beaten during levels 1-9, the other one). Same rules as everywhere else in Tier 1: no boots, and you can field any fighter you've unlocked by now, starter or teammate, whoever actually wins it. Beat the boss and you move up a tier — your team size grows, and campaign opponents stop being a fixed script and start being freshly generated every attempt." },
-      { title: "Farming the ladders", body: "Each of the three farming ladders is locked to one class, and winning earns that class's token. Bringing the class that counters the ladder's is the efficient way to farm it — anything else still works, just less cleanly. Wark costs one token of every type to field, which is deliberate: if Wark becomes the strongest pick, demand for all three tokens rises, and the economy pulls itself back into balance." },
+      { title: "Farming the ladders", body: "Each of the three farming ladders is locked to one class, and a ladder drops the token of the class it counters -- not its own. Magic beats Melee, so the Magic ladder drops Melee tokens; Melee beats Ranged, so the Melee ladder drops Ranged tokens; Ranged beats Magic, so the Ranged ladder drops Magic tokens. Bringing the class that counters the ladder's is the efficient way to farm it — anything else still works, just less cleanly. Wark costs one token of every type to field, which is deliberate: if Wark becomes the strongest pick, demand for all three tokens rises, and the economy pulls itself back into balance." },
       { title: "The token market", body: "Can't farm what you're short on fast enough? Trade for it. The market is a real order book — place a buy order naming the price you'll pay, or a sell order naming the price you'll accept, and it matches automatically against the best available offer the moment it can. Anything that doesn't fully fill just sits in the book until it does, or until you cancel it and get back whatever's left unfilled." },
       { title: "Replays", body: "Every battle you fight is saved. Open one from Recent Battles or your match history to watch it turn by turn — including, for most turns, a finer-grained view of each side's action resolving one at a time before the next begins." },
     ],
