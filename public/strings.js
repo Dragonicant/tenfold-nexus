@@ -144,6 +144,7 @@ const STRINGS = {
     // anything) plays out here instead of just posting a static result -- see
     // ladder-streak-system-spec.md's ring/queue model and index.html's playAutoReplay.
     autoReplayIntro: "While you were away:",
+    liveReplayIntro: "Battle replay:",
   },
 
   // PvE ladder streak/tick/policy system (see ladder-streak-system-spec.md): push-your-luck
@@ -175,7 +176,10 @@ const STRINGS = {
     ringIdleTitle: "Ready — pick a battle to start the ring.",
     ringRunningTitle: (mmss) => `Ring finishes in ${mmss}`,
     ringQueuedLabel: (label) => `Queued: ${label}`,
-    queuedFreshNotice: (label) => `${label} queued — it fires the instant the ring finishes.`,
+    ringRepeatingLabel: (label) => `Repeating: ${label}`,
+    stopRepeat: "Stop",
+    stopRepeatTitle: "Stop repeating -- nothing else will start automatically",
+    queuedFreshNotice: (label) => `${label} queued — it fires the instant the ring finishes, then keeps repeating every ring until you press Stop.`,
     queuedKindCampaign: "Campaign",
     queuedKindLadder: (cls) => `${cls} Ladder`,
     queuedKindPush: "Push",
@@ -203,9 +207,8 @@ const STRINGS = {
 
   manualBattle: {
     sectionLabel: "Manual Battle",
-    youLabel: "You",
     opponentLabel: "Opponent",
-    unknownFighter: (cls) => `Unknown ${cls}`,
+    unknownFighter: (cls) => STRINGS.replay.classLabel[cls] || cls,
     hpLabel: "HP",
     manaLabel: "Mana",
     specialLabel: "Special",
@@ -238,7 +241,7 @@ const STRINGS = {
     editorSlot4: "Slot 4",
     editorSpecial: "Special",
     editorCouldntLoad: (message) => `Couldn't load ability options: ${message}`,
-    nameDisplay: (aff, cls) => `${aff} ${cls}`,
+    nameDisplay: (aff, cls) => (aff === cls ? aff : `${aff} ${cls}`),
     slotOptionLabel: (name, manaCost) => `${name} (${manaCost ?? 0} mana)`,
     levelBadge: (n) => `Lv ${n}`,
     levelSectionLabel: (level) => `Level ${level}`,
@@ -469,7 +472,9 @@ const STRINGS = {
     speedNormal: "Normal",
     speedFast: "Fast",
     loadDifferentBattle: "Load a different battle",
+    exportReplay: "Download replay (JSON)",
     fullLogHeading: "Full battle log",
+    levelLabel: (n) => `Lv ${n}`,
     classLabel: { Magic: "Mage", Melee: "Fighter", Ranged: "Ranger", Wark: "Wark" },
     startMarker: "— Start —",
     turnMarker: (n) => `— Turn ${n} —`,

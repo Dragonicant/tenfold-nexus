@@ -29,12 +29,12 @@ function snapshotSide(team, activeIdx) {
   const active = team[activeIdx];
   return {
     active: {
-      aff: active.aff, cls: active.cls,
+      aff: active.aff, cls: active.cls, level: active.level,
       hp: active.hp, maxHp: active.maxHp, mana: active.mana, maxMana: active.maxMana,
       statuses: statusTagsFor(active),
     },
     bench: team.map((f, i) => ({
-      aff: f.aff, cls: f.cls, hp: f.hp, maxHp: f.maxHp, isActive: i === activeIdx, alive: f.hp > 0,
+      aff: f.aff, cls: f.cls, level: f.level, hp: f.hp, maxHp: f.maxHp, isActive: i === activeIdx, alive: f.hp > 0,
     })),
   };
 }
@@ -91,10 +91,9 @@ function chooseAction(activeFighter, activeIdx, team, oppActiveFighter, oppTeam)
   const moves = computeFighterMoves(activeFighter);
   const special = computeFighterSpecial(activeFighter);
   const switches = computeSwitchTargets(team, activeIdx);
-  // A fighter only carries `tacticsRules` once it's a real player character that's actually
-  // unlocked Tactics (level 11+, see index.js) AND has an authored rule list -- everything else
-  // (NPC opponents, and player characters under 11) keeps using the heuristic scorer exactly as
-  // before, unchanged. See tactics-system-spec.md and game/tactics.js.
+  // Every PLAYER character carries `tacticsRules` (index.js's toPlayerFighterSetup always attaches
+  // them -- default: no rules, fallback Slot 1) and acts strictly by them, never the heuristic scorer.
+  // Only NPC opponents use the scorer below. See tactics-system-spec.md and game/tactics.js.
   if (activeFighter.tacticsRules) {
     const candidate = chooseTacticsAction(activeFighter, oppActiveFighter, special, switches, activeFighter.tacticsRules);
     return resolveAiActionId(candidate.id, activeFighter);

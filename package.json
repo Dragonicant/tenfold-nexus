@@ -20,7 +20,9 @@
     "test:streak": "node tests/ladder_streak_test.js",
     "test:ticks": "node tests/tick_economy_test.js",
     "test:tactics": "node tests/tactics_test.js",
-    "extract:presets": "node tools/extract_ai_presets.js"
+    "extract:presets": "node tools/extract_ai_presets.js",
+    "build:singleplayer": "node tools/build_singleplayer_bundle.js",
+    "test:singleplayer": "node tools/build_singleplayer_bundle.js && node tests/singleplayer_test.js"
   },
   "keywords": [],
   "author": "",

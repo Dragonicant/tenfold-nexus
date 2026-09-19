@@ -82,6 +82,10 @@ async function runStarter(starterAff) {
         await activate(candidateIds[candidateIdx]);
       }
       clearCooldown();
+      // Campaign enemies are now level N at campaign level N; the track's "winnable" design assumes
+      // the player has kept pace, so every owned character is set to the campaign level (seeded
+      // directly, same convention as clearCooldown -- not ground out through token leveling).
+      dbRun("UPDATE characters SET level = ? WHERE user_id = ?", [level, userId]);
       attempt = await api(token, "/campaign/attempt", { method: "POST" });
       totalTries++;
     } while (attempt.status === 200 && attempt.data.winner !== "L" && totalTries < 400);

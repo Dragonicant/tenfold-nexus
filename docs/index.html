@@ -1,0 +1,2719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thessslop beta</title>
+<style>
+  /* Same palette battle-prototype.jsx uses (Tailwind slate-950/900/800/700 + amber-400/300) --
+     the goal here is to bring the rest of its design language (panels, glow states, hover
+     transitions, icon accents) to match, not to re-pick colors. */
+  :root {
+    --bg: #020617;          /* slate-950 */
+    --panel: #0f172a;       /* slate-900 */
+    --panel2: #1e293b;      /* slate-800 -- nested/hover surface */
+    --border: #334155;      /* slate-700 */
+    --border-soft: #1e293b; /* slate-800 -- subtler border, e.g. around the log box */
+    --text: #e2e8f0;        /* slate-200 */
+    --muted: #94a3b8;       /* slate-400 */
+    --muted2: #64748b;      /* slate-500 */
+    --amber: #fbbf24;       /* amber-400 */
+    --amber-hover: #fcd34d; /* amber-300 */
+    --amber-dim: rgba(251,191,36,0.12);
+    --red: #ef4444;
+    --green: #34d399;       /* emerald-400 */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  /* The dashboard is a full-viewport app shell, not a centered card -- swap body out of
+     centering mode while it's active. */
+  html { height: 100%; }
+  html:has(body.app-mode) { overflow: hidden; }
+  body.app-mode { display: block; padding: 0; margin: 0; height: 100%; overflow: hidden; }
+  .icon { display: inline-block; vertical-align: -3px; }
+  .card {
+    width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 28px;
+  }
+  .dashboard-card { max-width: 640px; }
+  h1 { font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 4px; color: var(--text); display: flex; align-items: center; gap: 8px; }
+  h1 .icon { color: var(--amber); }
+  .subtitle { color: var(--muted); font-size: 0.85rem; margin: 0 0 22px; }
+  label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px; }
+  .field { margin-bottom: 14px; }
+  .input-row { position: relative; }
+  input[type="text"], input[type="password"], input[type="number"] {
+    width: 100%; background: #000; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 10px 12px; font-size: 0.9rem; outline: none;
+    transition: border-color 0.15s;
+  }
+  input:focus { border-color: var(--amber); }
+  .toggle-pw {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; color: var(--muted); font-size: 0.72rem; cursor: pointer; padding: 4px 6px;
+    transition: color 0.15s;
+  }
+  .toggle-pw:hover { color: var(--text); }
+  .hint { font-size: 0.72rem; color: var(--muted); margin-top: 4px; }
+  .error-box {
+    display: none; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.4);
+    color: #fca5a5; font-size: 0.82rem; padding: 9px 12px; border-radius: 6px; margin-bottom: 14px;
+  }
+  .error-box.show { display: block; }
+  .notice-box {
+    background: rgba(224,164,88,0.1); border: 1px solid rgba(224,164,88,0.4);
+    color: var(--amber); font-size: 0.82rem; padding: 9px 12px; border-radius: 6px; margin-top: 10px;
+  }
+  .danger-label { color: #fca5a5; }
+  button.btn-danger { border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+  button.btn-danger:hover:not(:disabled) { border-color: var(--red); background: rgba(239,68,68,0.12); color: #fca5a5; }
+  button.primary.btn-danger { background: var(--red); color: #fff; }
+  button.primary.btn-danger:hover:not(:disabled) { background: #dc2626; }
+  .danger-confirm { border: 1px solid rgba(239,68,68,0.35); border-radius: 8px; padding: 14px; margin-top: 4px; background: rgba(239,68,68,0.05); }
+  .danger-confirm p { margin: 0 0 12px; font-size: 0.82rem; color: var(--muted); line-height: 1.5; }
+  button { font-family: inherit; }
+  button.primary {
+    width: 100%; background: var(--amber); color: #020617; border: none; font-weight: 600;
+    font-size: 0.9rem; padding: 11px; border-radius: 6px; cursor: pointer; margin-top: 4px;
+    transition: background-color 0.15s;
+  }
+  button.primary:hover:not(:disabled) { background: var(--amber-hover); }
+  button.primary:disabled { opacity: 0.6; cursor: not-allowed; }
+  .switch-mode { text-align: center; margin-top: 16px; font-size: 0.82rem; color: var(--muted); }
+  .switch-mode a { color: var(--amber); text-decoration: none; cursor: pointer; }
+  .switch-mode a:hover { text-decoration: underline; }
+  .checkbox-field { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+  .checkbox-field input[type="checkbox"] { margin-top: 2px; flex-shrink: 0; width: 15px; height: 15px; accent-color: var(--amber); cursor: pointer; }
+  .checkbox-field label { margin: 0; font-size: 0.8rem; color: var(--text); line-height: 1.4; cursor: pointer; }
+  .checkbox-field a { color: var(--amber); text-decoration: none; cursor: pointer; }
+  .checkbox-field a:hover { text-decoration: underline; }
+
+  .panel { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 16px; margin-bottom: 14px; }
+  .panel:last-of-type { margin-bottom: 0; }
+
+  .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 16px 0 20px; }
+  .stat-box { background: #000; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .stat-box .label { font-size: 0.7rem; color: var(--muted); margin-bottom: 3px; }
+  .stat-box .value { font-size: 1.15rem; font-weight: 600; tabular-nums: 1; font-variant-numeric: tabular-nums; }
+  .roster-list { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #000; }
+  .roster-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
+    font-size: 0.85rem; border-bottom: 1px solid var(--border-soft); transition: background-color 0.15s;
+  }
+  .roster-row:hover { background: rgba(255,255,255,0.02); }
+  .roster-row:last-child { border-bottom: none; }
+  .roster-row.empty { color: var(--muted); font-style: italic; justify-content: center; padding: 20px; }
+  .roster-row.empty:hover { background: none; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 0.68rem; padding: 3px 9px 3px 7px;
+    border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted);
+  }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: var(--muted2); flex-shrink: 0; }
+  .badge.active { color: #6ee7b7; border-color: rgba(52,211,153,0.4); }
+  .badge.active::before { background: var(--green); }
+  button.logout {
+    width: 100%; background: none; border: 1px solid var(--border); color: var(--muted);
+    font-size: 0.82rem; padding: 9px; border-radius: 6px; cursor: pointer; margin-top: 18px;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  button.logout:hover { color: var(--text); border-color: var(--text); }
+  .loading-note { text-align: center; color: var(--muted); font-size: 0.85rem; }
+
+  .section-label {
+    display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 600; color: var(--muted);
+    margin: 0 0 10px; text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  .sidebar-panel .section-label:not(:first-child) { margin-top: 22px; }
+  select {
+    background: #000; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 8px 10px; font-size: 0.82rem; outline: none; cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  select:hover { border-color: var(--muted2); }
+  select:focus { border-color: var(--amber); }
+  .create-form { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  button.secondary {
+    background: #000; border: 1px solid var(--border); color: var(--text);
+    font-size: 0.8rem; padding: 8px 14px; border-radius: 6px; cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+  }
+  button.secondary:hover:not(:disabled) { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); }
+  button.secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+  /* Bank/Push (see renderStreakDecision): button.primary's own width:100% makes it a full-width
+     bar on its own line inside a plain .btn-row, dwarfing button.secondary next to it, which just
+     sizes to its own text -- this makes both split the row evenly instead, same size either way. */
+  .decision-btn-row button { flex: 1; width: auto; margin-top: 0; }
+  .roster-row .actions { display: flex; gap: 8px; align-items: center; }
+  .result-banner {
+    display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 11px 14px; margin-bottom: 12px;
+    font-size: 0.85rem; font-weight: 500;
+  }
+  .result-banner.win { background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.4); color: #6ee7b7; }
+  .result-banner.loss { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; }
+  .result-banner.draw { background: var(--panel2); border: 1px solid var(--border); color: var(--muted); }
+  .replay-link {
+    color: var(--amber); text-decoration: none; font-size: 0.78rem; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  }
+  .replay-link:hover { text-decoration: underline; }
+  .history-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
+    font-size: 0.8rem; border-bottom: 1px solid var(--border-soft); gap: 10px; transition: background-color 0.15s;
+  }
+  .history-row:hover { background: rgba(255,255,255,0.02); }
+  .history-row:last-child { border-bottom: none; }
+  .history-row.empty { color: var(--muted); font-style: italic; justify-content: center; padding: 20px; }
+  .history-row.empty:hover { background: none; }
+  .history-meta { color: var(--muted2); font-size: 0.72rem; margin-top: 2px; }
+
+  /* Battle history rows specifically (not the shared .history-row base, which the leaderboard,
+     market orders, and settings rows also use with a different, 2-child shape) -- a fixed
+     3-column grid, not flex. Each row is its own separate grid box, so even IDENTICAL flex rules
+     on every row don't guarantee identical column widths, only identical proportions: flex:1
+     gives every row's middle column "whatever's left," but "whatever's left" is a different
+     number on every row whose opponent-line text is a different length, which drifts VS sideways
+     row to row. Fixed pixel widths on columns 1 and 3 (the ones with fairly bounded, non-
+     scannable-critical content) make every row's middle column -- and so VS's centered position
+     within it -- land at the exact same x on every row: a scannable aligned column, not just
+     "centered" in isolation per row. The compound selector (two classes) outranks the plain
+     `.history-row` flex rule above regardless of source order. */
+  .history-row.battle-history-row {
+    display: grid; grid-template-columns: 210px minmax(0, 1fr) 100px;
+  }
+
+  /* "What was this fight actually" tag -- sits in the row's fixed middle column, between the
+     opponent line and the replay link. VS itself has to be the one fixed point, not the group-
+     as-a-whole -- a plain centered row centers the CLUSTER, so if one side's names run longer
+     than the other's, VS visibly drifts off-center toward the shorter side. A 3-column grid with
+     the two outer tracks forced equal (same trick as the type-chart picker's own dead-centering
+     fix) keeps VS pinned in the middle of ITS column regardless of how lopsided either side's
+     content is -- combined with the row-level fixed columns above, that middle column is the
+     same box on every row, so VS lands in the same place both within a row AND down the list. */
+  .teams-summary {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center; gap: 6px; min-width: 0;
+  }
+  .teams-summary-side { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  .teams-summary-side.left { grid-column: 1; justify-content: flex-end; justify-self: stretch; }
+  .teams-summary-side.right { grid-column: 3; justify-content: flex-start; justify-self: stretch; }
+  .teams-summary-pill {
+    font-size: 0.68rem; font-weight: 600; padding: 1px 6px; border-radius: 4px; border: 1px solid; white-space: nowrap;
+  }
+  .teams-summary-pill.unknown { color: var(--muted2); background: rgba(255,255,255,0.04); border-color: var(--border); }
+  .teams-summary-vs { grid-column: 2; color: var(--amber); font-weight: 700; font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em; }
+
+  .char-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 10px 14px 10px 11px;
+    font-size: 0.85rem; border-bottom: 1px solid var(--border-soft); border-left: 3px solid transparent;
+    cursor: pointer; transition: background-color 0.15s;
+  }
+  .char-row .name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .aff-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; box-shadow: 0 0 5px 0 var(--dot-glow, transparent); }
+  .level-badge {
+    font-size: 0.66rem; font-weight: 600; color: var(--amber); background: var(--amber-dim);
+    border: 1px solid rgba(251,191,36,0.35); border-radius: 999px; padding: 1px 7px;
+  }
+  .level-up-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .level-up-cap-note { color: var(--muted2); font-size: 0.76rem; line-height: 1.4; margin-top: 6px; }
+
+  /* Team composition strip: 5 slots reflecting the current tier, each swatched by its active
+     fighter's affinity -- a real read of roster diversity (the class-triangle/balanced-core
+     mechanic), not decoration. Empty slots are dashed placeholders, not just absent. */
+  .team-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .team-swatch {
+    flex: 1; min-width: 64px; min-height: 34px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    font-size: 0.62rem; font-weight: 600; letter-spacing: 0.01em; border: 1px solid transparent;
+    text-align: center; line-height: 1.2; padding: 4px 3px; white-space: normal;
+  }
+  .team-swatch.empty { border: 1px dashed var(--border); color: var(--muted2); }
+  .char-row .chevron { color: var(--muted2); font-size: 0.7rem; transition: transform 0.15s; }
+  .char-row .chevron.open { transform: rotate(90deg); }
+  .char-editor { padding: 4px 14px 16px; border-bottom: 1px solid var(--border-soft); background: rgba(0,0,0,0.15); }
+  .char-editor:last-child { border-bottom: none; }
+  .slot-block { margin-top: 12px; }
+  .slot-block:first-child { margin-top: 14px; }
+  .slot-label { font-size: 0.68rem; color: var(--muted2); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
+  .slot-options { display: flex; flex-wrap: wrap; gap: 6px; }
+  button.slot-btn {
+    background: #000; border: 1px solid var(--border); color: var(--text); text-align: left;
+    font-size: 0.76rem; padding: 6px 10px; border-radius: 6px; cursor: pointer; transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+  }
+  button.slot-btn:hover:not(:disabled) { border-color: var(--amber); }
+  button.slot-btn.selected { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); font-weight: 600; }
+  .auto-slot { font-size: 0.76rem; color: var(--muted); background: #000; border: 1px solid var(--border-soft); border-radius: 6px; padding: 6px 10px; display: inline-block; }
+  .auto-slot .tag { color: var(--muted2); font-size: 0.68rem; margin-left: 4px; }
+  .editor-loading { font-size: 0.78rem; color: var(--muted); padding: 8px 0; }
+
+  /* ---------------- App shell: header / collapsible left+right sidebars / center / chat ---------------- */
+  /* Pinned to the viewport itself (not sized by body), so nothing about body padding/centering can inset it or make the page scroll. */
+  .app-shell { position: fixed; inset: 0; display: flex; flex-direction: column; }
+
+  .app-header {
+    flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--panel);
+  }
+  .app-header .identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .app-header h1 { font-size: 1.05rem; margin: 0; white-space: nowrap; }
+  .header-stats { display: flex; gap: 8px; flex-shrink: 0; }
+  .header-stat {
+    background: #000; border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px;
+    text-align: center; min-width: 64px;
+  }
+  .header-stat .label { font-size: 0.6rem; color: var(--muted); }
+  .header-stat .value { font-size: 0.92rem; font-weight: 600; }
+  .app-header button.logout { width: auto; margin-top: 0; padding: 8px 14px; flex-shrink: 0; }
+  .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  /* Cooldown ring -- the single always-visible representation of "what's the account waiting on
+     right now" (see ladder-streak-system-spec.md). There is no resource counter anywhere in this
+     system; this ring IS the pacing mechanism, sitting between identity and the coin/token stats. */
+  .cooldown-widget { display: none; align-items: center; gap: 8px; flex-shrink: 0; }
+  .cooldown-widget.active { display: flex; }
+  .cooldown-ring { position: relative; width: 34px; height: 34px; flex-shrink: 0; }
+  .cooldown-ring svg { width: 100%; height: 100%; }
+  .cooldown-ring .ring-track { fill: none; stroke: var(--border); stroke-width: 3; }
+  .cooldown-ring .ring-progress {
+    fill: none; stroke: var(--amber); stroke-width: 3; stroke-linecap: round;
+    transform: rotate(-90deg); transform-origin: 20px 20px; transition: stroke-dashoffset 0.9s linear;
+  }
+  .cooldown-text { font-size: 0.72rem; line-height: 1.3; }
+  .cooldown-text .queued-label { color: var(--amber); font-weight: 600; }
+  .cooldown-text .time-label { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .cooldown-text .stop-repeat { display: none; width: auto; margin: 3px 0 0; padding: 2px 8px; font-size: 0.68rem; }
+  .cooldown-widget.repeating .stop-repeat { display: inline-block; }
+
+  .app-body { flex: 1; display: flex; min-height: 0; }
+
+  .sidebar { display: flex; flex-shrink: 0; }
+  .sidebar-rail {
+    width: 22px; flex-shrink: 0; background: var(--panel); cursor: pointer;
+    display: flex; align-items: center; justify-content: center; color: var(--muted2);
+    transition: color 0.15s, background-color 0.15s;
+  }
+  .sidebar-rail:hover { color: var(--amber); background: var(--panel2); }
+  .sidebar-rail .icon { transition: transform 0.2s; }
+  .sidebar-resize-handle { width: 5px; flex-shrink: 0; cursor: ew-resize; background: transparent; transition: background-color 0.15s; }
+  .sidebar-resize-handle:hover { background: var(--amber-dim); }
+  .sidebar-panel {
+    width: 280px; min-width: 0; overflow-y: auto; overflow-x: hidden; background: var(--panel); padding: 16px;
+    transition: width 0.2s ease, padding 0.2s ease, opacity 0.15s ease;
+  }
+  .sidebar.collapsed .sidebar-panel { width: 0; padding: 16px 0; opacity: 0; pointer-events: none; }
+  .sidebar.left { border-right: 1px solid var(--border); }
+  .sidebar.right { border-left: 1px solid var(--border); }
+
+  .app-center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  /* Ambient background: a triangular tessellation built from the same nested-triangle geometry
+     as the class/affinity type chart, tiled via background-repeat (one rasterized image,
+     repeated at the compositor level) rather than many individual SVG/DOM nodes -- see
+     BACKGROUND_DESIGN.md for the full design rationale and the lattice math if this tile is
+     ever resized. Tile size (78 x 135.1px) must stay in sync with the SVG's own dimensions. */
+  /* Shared by the dashboard's main content area and the type-chart picker screen, so both feel
+     like the same app rather than the picker reading as a separate, unstyled page. */
+  .app-main, .typechart-screen {
+    background-image:
+      url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3OC4wIiBoZWlnaHQ9IjEzNS4xIiB2aWV3Qm94PSIwIDAgNzguMCAxMzUuMSI+CiAgPCEtLSBUcmlhbmd1bGFyIHRlc3NlbGxhdGlvbiBiYWNrZ3JvdW5kIHRpbGUuIFRpbGVzIHNlYW1sZXNzbHkgdmlhIENTUyBiYWNrZ3JvdW5kLXJlcGVhdAogICAgICAgYXQgZXhhY3RseSB0aGlzIHdpZHRoL2hlaWdodDsgZG8gbm90IHJlc2l6ZSB3aXRob3V0IHJlY29tcHV0aW5nIHRoZSBsYXR0aWNlIChzZWUKICAgICAgIEJBQ0tHUk9VTkRfREVTSUdOLm1kIGZvciB0aGUgbWF0aCkuIEVkZ2UgbGVuZ3RoIChsYXR0aWNlIHNwYWNpbmcpID0gNzhweC4gLS0+CiAgPCEtLSBFZGdlcyAodHJpYW5nbGUgc2lkZXMpIC0tPgogIDxsaW5lIHgxPSIwLjAiIHkxPSIwLjAiIHgyPSItMzkuMCIgeTI9IjY3LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxIiBvcGFjaXR5PSIwLjEzIi8+CiAgPGxpbmUgeDE9IjAuMCIgeTE9IjAuMCIgeDI9IjM5LjAiIHkyPSI2Ny41IiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDxsaW5lIHgxPSI3OC4wIiB5MT0iMC4wIiB4Mj0iMzkuMCIgeTI9IjY3LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxIiBvcGFjaXR5PSIwLjEzIi8+CiAgPGxpbmUgeDE9Ijc4LjAiIHkxPSIwLjAiIHgyPSIxMTcuMCIgeTI9IjY3LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxIiBvcGFjaXR5PSIwLjEzIi8+CiAgPGxpbmUgeDE9Ii0zOS4wIiB5MT0iNjcuNSIgeDI9IjAuMCIgeTI9IjEzNS4xIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDxsaW5lIHgxPSIzOS4wIiB5MT0iNjcuNSIgeDI9IjAuMCIgeTI9IjEzNS4xIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDxsaW5lIHgxPSIzOS4wIiB5MT0iNjcuNSIgeDI9Ijc4LjAiIHkyPSIxMzUuMSIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEiIG9wYWNpdHk9IjAuMTMiLz4KICA8bGluZSB4MT0iMTE3LjAiIHkxPSI2Ny41IiB4Mj0iNzguMCIgeTI9IjEzNS4xIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDxsaW5lIHgxPSIwLjAiIHkxPSIwLjAiIHgyPSI3OC4wIiB5Mj0iMC4wIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDxsaW5lIHgxPSItMzkuMCIgeTE9IjY3LjUiIHgyPSIzOS4wIiB5Mj0iNjcuNSIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEiIG9wYWNpdHk9IjAuMTMiLz4KICA8bGluZSB4MT0iMzkuMCIgeTE9IjY3LjUiIHgyPSIxMTcuMCIgeTI9IjY3LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxIiBvcGFjaXR5PSIwLjEzIi8+CiAgPGxpbmUgeDE9IjAuMCIgeTE9IjEzNS4xIiB4Mj0iNzguMCIgeTI9IjEzNS4xIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iMC4xMyIvPgogIDwhLS0gQnVsYnMgYXQgZWFjaCBsYXR0aWNlIHZlcnRleDogcmluZywgY2VudGVyIGRvdCwgYW5kIDMgdGlja3MgMTIwZGVnIGFwYXJ0IC0tPgogIDxjaXJjbGUgY3g9IjAuMCIgY3k9IjAuMCIgcj0iOC41IiBmaWxsPSJub25lIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIyIi8+CiAgPGNpcmNsZSBjeD0iMC4wIiBjeT0iMC4wIiByPSIzLjIiIGZpbGw9IiM5NGEzYjgiIG9wYWNpdHk9IjAuMjUiLz4KICA8bGluZSB4MT0iMC4wIiB5MT0iMTAuNSIgeDI9IjAuMCIgeTI9IjE0LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxLjIiIG9wYWNpdHk9IjAuMiIvPgogIDxsaW5lIHgxPSItOS4xIiB5MT0iLTUuMyIgeDI9Ii0xMi42IiB5Mj0iLTcuMyIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGxpbmUgeDE9IjkuMSIgeTE9Ii01LjMiIHgyPSIxMi42IiB5Mj0iLTcuMyIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGNpcmNsZSBjeD0iNzguMCIgY3k9IjAuMCIgcj0iOC41IiBmaWxsPSJub25lIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIyIi8+CiAgPGNpcmNsZSBjeD0iNzguMCIgY3k9IjAuMCIgcj0iMy4yIiBmaWxsPSIjOTRhM2I4IiBvcGFjaXR5PSIwLjI1Ii8+CiAgPGxpbmUgeDE9Ijc4LjAiIHkxPSIxMC41IiB4Mj0iNzguMCIgeTI9IjE0LjUiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxLjIiIG9wYWNpdHk9IjAuMiIvPgogIDxsaW5lIHgxPSI2OC45IiB5MT0iLTUuMyIgeDI9IjY1LjQiIHkyPSItNy4zIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIiLz4KICA8bGluZSB4MT0iODcuMSIgeTE9Ii01LjMiIHgyPSI5MC42IiB5Mj0iLTcuMyIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGNpcmNsZSBjeD0iMzkuMCIgY3k9IjY3LjUiIHI9IjguNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yMiIvPgogIDxjaXJjbGUgY3g9IjM5LjAiIGN5PSI2Ny41IiByPSIzLjIiIGZpbGw9IiM5NGEzYjgiIG9wYWNpdHk9IjAuMjUiLz4KICA8bGluZSB4MT0iMzkuMCIgeTE9Ijc4LjAiIHgyPSIzOS4wIiB5Mj0iODIuMCIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGxpbmUgeDE9IjI5LjkiIHkxPSI2Mi4zIiB4Mj0iMjYuNCIgeTI9IjYwLjMiIHN0cm9rZT0iIzgxOENGOCIgc3Ryb2tlLXdpZHRoPSIxLjIiIG9wYWNpdHk9IjAuMiIvPgogIDxsaW5lIHgxPSI0OC4xIiB5MT0iNjIuMyIgeDI9IjUxLjYiIHkyPSI2MC4zIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIiLz4KICA8Y2lyY2xlIGN4PSIwLjAiIGN5PSIxMzUuMSIgcj0iOC41IiBmaWxsPSJub25lIiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIyIi8+CiAgPGNpcmNsZSBjeD0iMC4wIiBjeT0iMTM1LjEiIHI9IjMuMiIgZmlsbD0iIzk0YTNiOCIgb3BhY2l0eT0iMC4yNSIvPgogIDxsaW5lIHgxPSIwLjAiIHkxPSIxNDUuNiIgeDI9IjAuMCIgeTI9IjE0OS42IiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIiLz4KICA8bGluZSB4MT0iLTkuMSIgeTE9IjEyOS44IiB4Mj0iLTEyLjYiIHkyPSIxMjcuOCIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGxpbmUgeDE9IjkuMSIgeTE9IjEyOS44IiB4Mj0iMTIuNiIgeTI9IjEyNy44IiBzdHJva2U9IiM4MThDRjgiIHN0cm9rZS13aWR0aD0iMS4yIiBvcGFjaXR5PSIwLjIiLz4KICA8Y2lyY2xlIGN4PSI3OC4wIiBjeT0iMTM1LjEiIHI9IjguNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yMiIvPgogIDxjaXJjbGUgY3g9Ijc4LjAiIGN5PSIxMzUuMSIgcj0iMy4yIiBmaWxsPSIjOTRhM2I4IiBvcGFjaXR5PSIwLjI1Ii8+CiAgPGxpbmUgeDE9Ijc4LjAiIHkxPSIxNDUuNiIgeDI9Ijc4LjAiIHkyPSIxNDkuNiIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGxpbmUgeDE9IjY4LjkiIHkxPSIxMjkuOCIgeDI9IjY1LjQiIHkyPSIxMjcuOCIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+CiAgPGxpbmUgeDE9Ijg3LjEiIHkxPSIxMjkuOCIgeDI9IjkwLjYiIHkyPSIxMjcuOCIgc3Ryb2tlPSIjODE4Q0Y4IiBzdHJva2Utd2lkdGg9IjEuMiIgb3BhY2l0eT0iMC4yIi8+Cjwvc3ZnPgo="),
+      linear-gradient(180deg, #1e1b4b 0%, #020617 55%);
+    background-repeat: repeat, no-repeat;
+    background-size: 78px 135.1px, 100% 100%;
+  }
+  .app-main { flex: 1; overflow-y: auto; padding: 18px 20px; }
+  .app-main .panel:last-child { margin-bottom: 0; }
+
+  .app-chat { height: 210px; flex-shrink: 0; border-top: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; }
+  .app-chat.collapsed { height: auto !important; }
+  .app-chat.collapsed .chat-log, .app-chat.collapsed .chat-input-row { display: none; }
+
+  .chat-bar {
+    flex-shrink: 0; height: 20px; display: flex; align-items: center; padding: 0 6px;
+    background: var(--panel2); border-bottom: 1px solid var(--border-soft); cursor: ns-resize; user-select: none;
+  }
+  .app-chat.collapsed .chat-bar { cursor: default; border-bottom: none; }
+  .chat-bar .grip { flex: 1; display: flex; justify-content: center; }
+  .chat-bar .grip-line { width: 36px; height: 3px; border-radius: 2px; background: var(--border); transition: background-color 0.15s; }
+  .chat-bar:hover .grip-line { background: var(--amber); }
+  .chat-collapse-btn {
+    background: none; border: none; color: var(--muted2); cursor: pointer; padding: 2px 4px;
+    display: flex; align-items: center; transition: color 0.15s;
+  }
+  .chat-collapse-btn:hover { color: var(--amber); }
+
+  .chat-log { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .chat-msg { display: flex; align-items: baseline; gap: 8px; font-size: 0.82rem; line-height: 1.4; }
+  .chat-msg .when {
+    color: var(--muted2); font-size: 0.68rem; flex-shrink: 0; width: 62px; text-align: right;
+    font-variant-numeric: tabular-nums; cursor: default;
+  }
+  .chat-msg .who { color: var(--amber); font-weight: 600; flex-shrink: 0; }
+  .chat-msg .body { min-width: 0; overflow-wrap: break-word; }
+  .chat-msg.mine .who { color: #6ee7b7; }
+  .chat-empty, .empty-note { color: var(--muted); font-size: 0.8rem; font-style: italic; padding: 8px 0; }
+  .chat-input-row { flex-shrink: 0; display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border-soft); }
+  .chat-input-row input[type="text"] { flex: 1; margin: 0; }
+  .chat-input-row button.primary { width: auto; margin: 0; padding: 0 18px; }
+
+  /* ---------------- Token market ---------------- */
+  .nav-btn {
+    width: 100%; display: flex; align-items: center; gap: 8px; background: #000; border: 1px solid var(--border);
+    color: var(--text); font-size: 0.82rem; padding: 9px 12px; border-radius: 6px; cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+  }
+  .nav-btn:hover { border-color: var(--amber); }
+  .nav-btn.active { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); font-weight: 600; }
+  .nav-btn + .nav-btn { margin-top: 8px; }
+  .sidebar-panel-column { display: flex; flex-direction: column; }
+  .settings-nav-btn { margin-top: auto; flex-shrink: 0; }
+
+  .guide-section { margin-bottom: 18px; }
+  .guide-section:last-child { margin-bottom: 0; }
+  .guide-section h4 { margin: 0 0 6px; font-size: 0.92rem; font-weight: 600; color: var(--amber); }
+  .guide-section p { margin: 0; font-size: 0.85rem; line-height: 1.6; color: var(--text); }
+
+  .guide-toc-hint { color: var(--muted); font-size: 0.82rem; margin: 0 0 12px; }
+  .guide-topic-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 11px 14px;
+    font-size: 0.88rem; font-weight: 500; border-bottom: 1px solid var(--border-soft);
+    cursor: pointer; transition: background-color 0.15s;
+  }
+  .guide-topic-row:last-child { border-bottom: none; }
+  .guide-topic-row:hover { background: rgba(255,255,255,0.02); color: var(--amber); }
+  .guide-topic-row .chevron { color: var(--muted2); font-size: 0.7rem; }
+  .guide-back-link {
+    display: inline-flex; align-items: center; gap: 4px; color: var(--amber); text-decoration: none;
+    font-size: 0.8rem; font-weight: 500; cursor: pointer; margin-bottom: 16px;
+  }
+  .guide-back-link:hover { text-decoration: underline; }
+
+  .leaderboard-mine { background: var(--amber-dim); border-left: 3px solid var(--amber); }
+
+  .market-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .market-tabs button { flex: 1; }
+  .market-last-trade { font-size: 0.8rem; color: var(--muted); margin-bottom: 12px; }
+  .market-last-trade strong { color: var(--text); }
+
+  .market-book { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .market-book-col { flex: 1; min-width: 160px; }
+  .market-book-col h4 { margin: 0 0 6px; font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  .market-level {
+    display: flex; justify-content: space-between; padding: 5px 9px; font-size: 0.8rem;
+    border-radius: 5px; margin-bottom: 3px; font-variant-numeric: tabular-nums;
+  }
+  .market-level.buy { background: rgba(52,211,153,0.08); color: #6ee7b7; }
+  .market-level.sell { background: rgba(239,68,68,0.08); color: #fca5a5; }
+  .market-empty-book { color: var(--muted2); font-size: 0.78rem; font-style: italic; padding: 6px 0; }
+
+  .field-small { display: flex; flex-direction: column; gap: 4px; }
+  .field-small label { margin: 0; font-size: 0.72rem; color: var(--muted); }
+  .market-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 14px; }
+  .market-form input[type="number"] { width: 100px; }
+  .side-toggle { display: flex; gap: 4px; }
+  .side-toggle button { padding: 9px 16px; }
+  .side-toggle button.selected.buy { border-color: var(--green); background: rgba(52,211,153,0.12); color: #6ee7b7; }
+  .side-toggle button.selected.sell { border-color: var(--red); background: rgba(239,68,68,0.12); color: #fca5a5; }
+
+  .market-my-orders .history-row .side-tag { font-weight: 600; text-transform: uppercase; font-size: 0.68rem; margin-right: 6px; }
+  .market-my-orders .history-row .side-tag.buy { color: #6ee7b7; }
+  .market-my-orders .history-row .side-tag.sell { color: #fca5a5; }
+
+  /* ---------------- Manual battle: pick one action per turn instead of auto-resolving ---------------- */
+  .manual-toggle-row { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 14px; }
+  .manual-toggle-row input[type="checkbox"] { margin-top: 2px; flex-shrink: 0; width: 15px; height: 15px; accent-color: var(--amber); cursor: pointer; }
+  .manual-toggle-row label { margin: 0; font-size: 0.8rem; color: var(--text); cursor: pointer; }
+  .manual-toggle-hint { font-size: 0.7rem; color: var(--muted2); margin: 2px 0 0 23px; }
+
+  .manual-fighters { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+  .manual-fighter-card { flex: 1; min-width: 220px; border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #000; }
+  .manual-fighter-card.mine { border-top: 3px solid var(--amber); }
+  .manual-fighter-card.theirs { border-top: 3px solid var(--muted2); }
+  /* Mirrors the standalone viewer's right-hand panel: "Lv 6 Fire Mage ●", dot on the outer edge. */
+  .manual-fighter-card.theirs .manual-fighter-name { flex-direction: row-reverse; }
+  .manual-fighter-card.theirs .manual-fighter-side-label { text-align: right; }
+  /* A hit landing should read as an impact, not just a bar quietly draining -- a brief
+     brightness flash plus a horizontal shake on the fighter that just took damage, timed to the
+     turn/step transition that dealt it. Runs once per re-render (a fresh element every time, per
+     renderManualBattleState's innerHTML="" full-rebuild), not looped or replayed on later
+     unrelated re-renders -- only when an actual HP decrease was detected for that side. */
+  @keyframes hit-flash {
+    0% { filter: brightness(1); transform: translateX(0); }
+    12% { filter: brightness(2.4) saturate(1.6); transform: translateX(-5px); }
+    28% { transform: translateX(4px); }
+    44% { transform: translateX(-3px); }
+    60% { transform: translateX(2px); }
+    78% { transform: translateX(-1px); }
+    100% { filter: brightness(1); transform: translateX(0); }
+  }
+  .hit-flash { animation: hit-flash 0.4s ease-out; }
+  .manual-fighter-side-label { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+  .manual-fighter-name { font-size: 0.95rem; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 7px; }
+  .manual-bar-row { margin-bottom: 8px; }
+  .manual-bar-row:last-of-type { margin-bottom: 0; }
+  .manual-bar-label { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--muted); margin-bottom: 3px; font-variant-numeric: tabular-nums; }
+  .manual-bar-track { height: 9px; border-radius: 5px; background: var(--panel2); overflow: hidden; }
+  .manual-bar-fill { height: 100%; border-radius: 5px; transition: width 0.25s ease; }
+  .manual-status-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .manual-status-tag { font-size: 0.66rem; padding: 2px 7px; border-radius: 4px; background: var(--panel2); color: var(--amber); border: 1px solid var(--border); }
+  .manual-bench-strip { display: flex; gap: 5px; margin-top: 10px; }
+  .manual-bench-dot {
+    width: 16px; height: 16px; border-radius: 999px; border: 1px solid var(--border); flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 0.55rem; color: var(--muted2);
+  }
+  .manual-bench-dot.active { box-shadow: 0 0 0 2px var(--amber-dim); }
+  .manual-bench-dot.dead { opacity: 0.3; }
+
+  .manual-log { border: 1px solid var(--border-soft); border-radius: 8px; background: #000; padding: 10px 12px; font-size: 0.8rem; line-height: 1.6; max-height: 140px; overflow-y: auto; margin-bottom: 14px; color: var(--text); }
+  .fighter-level { color: var(--muted); font-size: 0.75em; font-weight: 400; }
+  .manual-log-line { margin: 0; }
+  .manual-log .turn-marker { color: var(--amber); margin-top: 8px; }
+  .manual-log .turn-marker:first-child { margin-top: 0; }
+  /* .line is what replayFormat.js's formatLogLine() renders each entry as -- shared with
+     battle-replay-viewer.html, which is also where this exact rule (and the dmg-reveal/formula-*
+     rules below it) originally lived; kept visually identical here on purpose. */
+  .manual-log .line { color: #cbd5e1; }
+  .manual-forced-switch-note { color: var(--amber); font-size: 0.85rem; margin-bottom: 10px; }
+  .manual-actions-footer { display: flex; justify-content: flex-end; margin-top: 4px; }
+
+  /* ---- Damage formula reveal (see replayFormat.js) -- identical to
+     battle-replay-viewer.html's own copy of these rules, since both render the exact same
+     dmg-reveal buttons and #formula-tooltip markup. ---- */
+  button.dmg-reveal {
+    background: none; border: none; padding: 0; margin: 0; cursor: pointer; font: inherit;
+    color: var(--amber); text-decoration: underline dotted; text-underline-offset: 2px;
+  }
+  button.dmg-reveal:hover { color: #fff; }
+  #formula-tooltip {
+    display: none; position: fixed; z-index: 100; max-width: 340px;
+    background: var(--panel2); border: 1px solid var(--amber); border-radius: 8px;
+    padding: 12px 14px; box-shadow: 0 8px 28px rgba(0,0,0,0.6);
+    font-family: ui-monospace, monospace; font-size: 0.78rem;
+  }
+  .formula-title { color: var(--amber); font-weight: 600; margin-bottom: 8px; font-family: ui-sans-serif, system-ui, sans-serif; }
+  .formula-expr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; line-height: 1.3; }
+  .formula-term { color: var(--text); white-space: nowrap; }
+  .formula-term-label { color: var(--muted); font-weight: 400; }
+  .formula-op { color: var(--muted); }
+  .formula-result { color: #4ade80; }
+  .formula-frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; }
+  .formula-num { border-bottom: 1.5px solid var(--text); padding: 0 3px 1px; }
+  .formula-den { padding: 1px 3px 0; }
+  .formula-constant { color: var(--muted); font-weight: 400; }
+  .formula-legend {
+    margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);
+    color: var(--muted); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 0.72rem; line-height: 1.5;
+  }
+  .formula-legend div + div { margin-top: 4px; }
+  .formula-legend b { color: var(--muted2); }
+
+  /* ---- Type-chart character picker (public/typechart.js renders the SVG + panel content into
+     these wrappers) -- a full-viewport screen, same as the dashboard, not a centered card. ---- */
+  /* body.app-mode sets overflow:hidden (the dashboard scrolls internally instead), so this
+     screen needs its own scroll region or everything past the fold -- the info panel and its
+     Lock in button included -- would be permanently unreachable on any viewport shorter than
+     the diagram. */
+  .typechart-screen { position: fixed; inset: 0; overflow-y: auto; padding: 32px 16px 190px; box-sizing: border-box; }
+  /* Grid, not flex: with flex, `justify-content: center` centers the SVG+panel pair as one
+     group, which pushes the diagram itself left of true center to make room for the panel.
+     A 3-column grid with two equal (1fr) outer tracks flanking a fixed-content middle track
+     keeps the diagram (middle column) genuinely centered regardless of the panel's width --
+     the panel sits in the right track and is free to be off-center, exactly like the outer
+     left track is an intentional empty mirror of it. Falls back to a single stacked column
+     on viewports too narrow to fit both side by side (see the media query below). */
+  .typechart-body {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: start; gap: 28px; max-width: 1520px; margin: 0 auto;
+  }
+  .typechart-svg-wrap { grid-column: 2; width: 100%; }
+  .typechart-info-panel { grid-column: 3; justify-self: stretch; }
+  @media (max-width: 600px) {
+    .typechart-body { grid-template-columns: 1fr; }
+    .typechart-svg-wrap, .typechart-info-panel { grid-column: 1; justify-self: stretch; }
+  }
+  /* The tessellation reads as clutter directly behind the diagram's own lines/arrows, so it's
+     masked out there specifically: a solid --bg circle over the dense cluster area, fading to
+     fully transparent by the diagram's outer edge so the page's normal background reappears
+     smoothly around it (and still shows normally everywhere else -- heading, info panel, banner). */
+  .typechart-svg-wrap svg { display: block; width: 100%; margin: 0 auto; background: radial-gradient(circle at center, var(--bg) 0%, var(--bg) 45%, transparent 75%); }
+  .typechart-heading { font-size: 1.4rem; font-weight: 600; color: var(--amber); margin: 0 0 4px; text-align: center; }
+  .typechart-subtitle { color: var(--muted); font-size: 0.9rem; margin: 0 0 24px; text-align: center; }
+  .typechart-info-panel {
+    min-width: 240px; display: flex; flex-direction: column; gap: 16px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; min-height: 420px;
+  }
+  .typechart-hint { color: var(--muted); font-size: 0.88rem; line-height: 1.6; margin: 0; }
+  .typechart-info-title { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .typechart-info-title h2 { font-size: 1.05rem; font-weight: 600; margin: 0; color: var(--text); }
+  .typechart-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .typechart-info-class { font-size: 0.75rem; color: var(--muted2); }
+  .typechart-info-text { color: #cbd5e1; font-size: 0.88rem; line-height: 1.6; margin: 0 0 10px; }
+  .typechart-info-small { font-size: 0.8rem; line-height: 1.5; margin-bottom: 0; }
+  .typechart-warn { color: #fca5a5; font-size: 0.82rem; margin: 0 0 10px; }
+  .typechart-actions { display: flex; gap: 10px; margin-top: 4px; }
+  .typechart-actions .primary, .typechart-actions .secondary { width: auto; flex: 1; margin-top: 0; }
+  .typechart-banner {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: var(--panel);
+    border-top: 2px solid var(--border); box-shadow: 0 -8px 24px rgba(0,0,0,0.5);
+  }
+  .typechart-banner-inner { max-width: 1520px; margin: 0 auto; padding: 18px 32px; height: 150px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
+  .typechart-banner-top { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; }
+  .typechart-banner-top h2 { font-size: 2rem; font-weight: 700; margin: 0; }
+  .typechart-banner-class { font-size: 1rem; color: var(--muted2); }
+  .typechart-banner-stats { font-size: 1.05rem; color: #cbd5e1; margin-left: auto; }
+  .typechart-banner-descriptor {
+    font-size: 1.2rem; line-height: 1.4; color: var(--text); margin: 0; font-weight: 500;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .typechart-banner-prompt { color: var(--muted2); font-size: 1.1rem; text-align: center; margin: 0; }
+
+  /* ---- Standardized tutorial popup (see showTutorialPopup below). A real modal, not a
+     tooltip: a fixed, full-viewport, high-z-index overlay dims and intercepts every pointer
+     event aimed at whatever's behind it -- nothing under it can be clicked, hovered, or have its
+     text selected while a tutorial message is up, deliberately, so a first-time explanation
+     can't be half-missed by a stray click landing on the game underneath it. There's no backdrop-
+     click-to-dismiss and no Escape handler for the same reason: the message closes only via its
+     own button, once actually acknowledged. ---- */
+  .tutorial-overlay {
+    position: fixed; inset: 0; z-index: 500; background: rgba(2,6,23,0.8);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  /* Anchored/placed variants position the box themselves (see showTutorialPopup), so the overlay
+     stops being the thing that centers it -- it still covers and click-blocks the full viewport,
+     but its own background is handled differently in each case (see below) rather than the flat
+     dim every corner of a plain centered popup gets. */
+  .tutorial-overlay.tutorial-overlay-anchored,
+  .tutorial-overlay.tutorial-overlay-placed { display: block; padding: 0; }
+  /* Anchored specifically: the DIM comes from .tutorial-highlight's own box-shadow below, not
+     from this element's background -- a real spotlight cutout (the target's own rectangle stays
+     fully lit, everything else dims) rather than a highlight ring drawn on TOP of an already-
+     uniformly-dark page, which would leave the "highlighted" button dimmed like everything else. */
+  .tutorial-overlay.tutorial-overlay-anchored { background: transparent; }
+  .tutorial-box {
+    background: var(--panel); border: 1px solid var(--amber); border-radius: 12px;
+    max-width: 440px; width: 100%; padding: 24px 26px; box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+  }
+  /* Placed (screen-corner, no specific element) and anchored (specific element) boxes are
+     positioned in JS via inline left/top, not flex-centered -- max-width still caps their width,
+     but they need an explicit width or they'd only ever be as wide as their content demands. */
+  .tutorial-box-placed, .tutorial-box-anchored { position: fixed; width: 380px; }
+  .tutorial-title { color: var(--amber); font-size: 1.1rem; font-weight: 600; margin: 0 0 12px; }
+  .tutorial-body { color: var(--text); font-size: 0.92rem; line-height: 1.65; margin: 0 0 20px; }
+  .tutorial-body p { margin: 0 0 10px; }
+  .tutorial-body p:last-child { margin-bottom: 0; }
+  .tutorial-actions { display: flex; justify-content: flex-end; }
+  .tutorial-actions .primary { width: auto; margin-top: 0; padding-left: 22px; padding-right: 22px; }
+
+  /* The spotlight itself: sized/positioned in JS to exactly match the anchor element's real
+     bounding box. Its own area is fully transparent (so the real page shows through, undimmed,
+     lit) -- the 9999px spread box-shadow is what actually paints the dim over literally
+     everything else on the page in one pass, standard technique for this effect. A slimmer amber
+     spread + border draws attention to the cutout's edge without needing a separate element.
+     pointer-events:none so clicks still land on .tutorial-overlay beneath it (blocked), not on
+     whatever real button happens to be highlighted -- gesturing at a button here means "look
+     here," not "you may now click this," consistent with the rest of this modal only closing via
+     its own button. */
+  .tutorial-highlight {
+    position: fixed; z-index: 500; border-radius: 8px; border: 2px solid var(--amber);
+    box-shadow: 0 0 0 9999px rgba(2,6,23,0.82), 0 0 0 5px rgba(251,191,36,0.18), 0 0 22px 3px rgba(251,191,36,0.4);
+    pointer-events: none; transition: left 0.15s ease, top 0.15s ease, width 0.15s ease, height 0.15s ease;
+  }
+  /* Speech-bubble style pointer: a small rotated square, two of its four borders hidden so only
+     an amber "V" or "^" shape shows, matching the panel's own background/border so it reads as
+     part of the box rather than a separate shape floating next to it. */
+  .tutorial-box-anchored::after {
+    content: ""; position: absolute; width: 14px; height: 14px; background: var(--panel);
+    border: 1px solid var(--amber); transform: rotate(45deg);
+  }
+  .tutorial-box-anchored[data-arrow-side="bottom"]::after { top: -8px; left: 50%; margin-left: -7px; border-right: none; border-bottom: none; }
+  .tutorial-box-anchored[data-arrow-side="top"]::after { bottom: -8px; left: 50%; margin-left: -7px; border-left: none; border-top: none; }
+  .tutorial-box-anchored[data-arrow-side="left"]::after { right: -8px; top: 50%; margin-top: -7px; border-bottom: none; border-left: none; }
+  .tutorial-box-anchored[data-arrow-side="right"]::after { left: -8px; top: 50%; margin-top: -7px; border-top: none; border-right: none; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="formula-tooltip"></div>
+
+<script src="strings.js"></script>
+<script src="replayFormat.js"></script>
+<script src="typechart.js"></script>
+<!-- Single-player (GitHub Pages) build: no server. game/bundle.js is the real game/*.js engine
+     modules, unmodified logic, concatenated for the browser (see tools/build_singleplayer_bundle.js);
+     js/localApi.js is a local reimplementation of index.js's routes against localStorage instead
+     of SQLite, and defines the global api() function the rest of this page calls exactly like the
+     real server build's fetch-based one -- see js/localApi.js's own top-of-file comment. -->
+<script src="game/bundle.js"></script>
+<script src="js/localApi.js"></script>
+<script>
+
+// Small inline icons in lucide's stroke style (round caps/joins, 2px stroke, 24x24 viewBox) --
+// no icon library dependency for a handful of glyphs, matching how battle-prototype.jsx uses
+// lucide-react icons as small accents next to headers/buttons rather than decoration-heavy art.
+const ICONS = {
+  swords: '<line x1="5" y1="19" x2="19" y2="5"/><line x1="14" y1="5" x2="19" y2="5"/><line x1="19" y1="5" x2="19" y2="10"/><line x1="5" y1="5" x2="19" y2="19"/><line x1="10" y1="5" x2="5" y2="5"/><line x1="5" y1="5" x2="5" y2="10"/>',
+  logOut: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  minus: '<line x1="5" y1="12" x2="19" y2="12"/>',
+  history: '<path d="M3 12a9 9 0 1 0 2.6-6.4"/><polyline points="3 5 3 11 9 11"/><polyline points="12 7 12 12 16 14"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  coins: '<circle cx="9" cy="10" r="6"/><circle cx="15" cy="14" r="6"/>',
+  // A real gear: a ring + solid center hub, with six blocky teeth rotated around it -- rays of
+  // thin lines (the first attempt) read as a sun, not a settings icon. Teeth are solid filled
+  // rects (not stroked outlines) so they read as chunky gear teeth even at 16px.
+  settings: '<circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/>' +
+    [0, 60, 120, 180, 240, 300].map((deg) => `<rect x="10.7" y="1.3" width="2.6" height="3.2" rx="0.6" fill="currentColor" stroke="none" transform="rotate(${deg} 12 12)"/>`).join(""),
+  leaderboard: '<rect x="4" y="12" width="4" height="8"/><rect x="10" y="7" width="4" height="13"/><rect x="16" y="3" width="4" height="17"/>',
+  guide: '<rect x="4" y="4" width="16" height="16" rx="1"/><line x1="12" y1="4" x2="12" y2="20"/>',
+};
+function icon(name, size = 16) {
+  return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+}
+
+function el(tag, props = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+    else if (k === "html") node.innerHTML = v;
+    else node.setAttribute(k, v);
+  }
+  for (const child of [].concat(children)) if (child) node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+  return node;
+}
+
+// api() itself is defined globally by js/localApi.js (loaded above) for this offline build --
+// same async-function-returning-parsed-JSON, throws-Error(message)-on-failure contract as the
+// real server build's fetch-based version, so nothing below this line needs to know the
+// difference.
+
+// ---------------- Start screen: no accounts in this build, just one local save ----------------
+// ---------------- Privacy policy: shown both pre-login (from the auth screen, since GDPR Art.
+// 13 requires disclosure at or before collection -- not just after someone's already signed up)
+// and from Settings. One shared render function so there's a single source of truth, not two
+// copies that can drift apart. Content itself lives in strings.js (STRINGS.privacy).
+function privacySections() {
+  return STRINGS.privacy.sections.map((s) => el("div", { class: "guide-section" }, [
+    el("h4", {}, s.title),
+    el("p", {}, s.body),
+  ]));
+}
+// Full-screen "where's my data" view, reachable from the start screen before a save even exists.
+function renderPrivacyScreen() {
+  const root = document.getElementById("root");
+  root.innerHTML = "";
+  const card = el("div", { class: "card" }, [
+    el("a", { class: "switch-mode", onclick: () => renderAuthScreen() }, STRINGS.auth.backLink),
+    el("h1", { style: "margin-top:14px" }, [el("span", { html: icon("guide", 18) }), STRINGS.privacy.heading]),
+    ...privacySections(),
+  ]);
+  root.appendChild(card);
+}
+
+// No accounts in this build -- just one local save (see js/localApi.js). This screen only ever
+// appears when no save exists yet (see boot() below); naming a character just creates it.
+function renderAuthScreen() {
+  document.body.classList.remove("app-mode");
+  if (window.__pbbgChatPoll) { clearInterval(window.__pbbgChatPoll); window.__pbbgChatPoll = null; }
+  if (window.__pbbgChatDragCleanup) { window.__pbbgChatDragCleanup(); window.__pbbgChatDragCleanup = null; }
+  if (window.__pbbgSidebarDragCleanups) { window.__pbbgSidebarDragCleanups.forEach((fn) => fn()); window.__pbbgSidebarDragCleanups = null; }
+  const root = document.getElementById("root");
+  root.innerHTML = "";
+
+  const errorBox = el("div", { class: "error-box" });
+  const usernameInput = el("input", { type: "text", id: "username", autocomplete: "off", placeholder: STRINGS.auth.usernamePlaceholder });
+  const submitBtn = el("button", { class: "primary" }, STRINGS.auth.submitStart);
+
+  function setError(msg) {
+    errorBox.textContent = msg;
+    errorBox.classList.toggle("show", !!msg);
+  }
+  function setLoading(loading) {
+    submitBtn.disabled = loading;
+    submitBtn.textContent = loading ? STRINGS.auth.submitStartLoading : STRINGS.auth.submitStart;
+  }
+
+  async function submit() {
+    setError("");
+    const username = usernameInput.value.trim();
+    if (username.length < 3) return setError(STRINGS.auth.errorUsernameTooShort);
+
+    setLoading(true);
+    try {
+      const data = await api("/signup", { method: "POST", body: JSON.stringify({ username }) });
+      enterGame(data.user);
+    } catch (e) {
+      setError(e.message);
+      setLoading(false);
+    }
+  }
+
+  submitBtn.addEventListener("click", submit);
+  usernameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+
+  const card = el("div", { class: "card" }, [
+    el("h1", {}, [el("span", { html: icon("swords", 18) }), STRINGS.auth.heading]),
+    el("p", { class: "subtitle" }, STRINGS.auth.subtitle),
+    errorBox,
+    el("div", { class: "field" }, [el("label", { for: "username" }, STRINGS.auth.usernameLabel), usernameInput]),
+    submitBtn,
+    el("div", { class: "switch-mode" }, [el("a", { onclick: () => renderPrivacyScreen() }, STRINGS.auth.privacyPolicyLink)]),
+  ]);
+  root.appendChild(card);
+  usernameInput.focus();
+}
+
+// ---------------- Dashboard: real roster management + battle attempts + history/replay ----------------
+const LADDER_CLASSES = ["Magic", "Melee", "Ranged"];
+// Mirrors game/ladderStreaks.js's TICK_INTERVAL_MS -- every battle-starting action (campaign,
+// ladder streak, manual battle) shares this one tick economy server-side; this client-side copy
+// is only used to render an accurate "next tick in mm:ss" countdown, never to decide whether an
+// action is actually allowed (the server is always the real gate).
+const TICK_INTERVAL_MS = 60 * 1000; // beta override (real game: 3 min) -- keep in sync with docs/js/localApi.js
+// Set up once at page scope, not inside renderDashboard -- initFormulaTooltip guards against
+// double-attaching its document-level click/keydown/resize listeners, but there's still only
+// ever one #formula-tooltip element on this page, so there's nothing to gain from calling this
+// again on every login/logout cycle.
+initFormulaTooltip(document.getElementById("formula-tooltip"));
+// Same affinity palette battle-prototype.jsx and battle-replay-viewer.html already use, so a
+// fighter's color identity is consistent everywhere it shows up.
+const AFFINITY_COLOR = {
+  Water: "#4CADE0", Fire: "#E8623A", Nature: "#6FAE4F",
+  Slash: "#D9B23C", Stab: "#C97B3D", Smash: "#C13B3B",
+  Bow: "#4F9E7A", LightCrossbow: "#6E82C9", HeavyCrossbow: "#9A6A3A",
+  Wark: "#8B8F98",
+};
+// Same affinity display names battle-replay-viewer.html already uses (a real space in the two
+// compound Ranged names) -- full names, no abbreviating.
+const AFFINITY_LABEL = {
+  Water: "Water", Fire: "Fire", Nature: "Nature",
+  Slash: "Slash", Stab: "Stab", Smash: "Smash",
+  Bow: "Bow", LightCrossbow: "Light Crossbow", HeavyCrossbow: "Heavy Crossbow", Wark: "Wark",
+};
+const BOOTS_OPTIONS = ["Fast", "Power", "Tank"];
+// "Fire Mage" / "Slash Fighter" / "Bow Ranger" / just "Wark" -- same naming the standalone
+// replay viewer uses (its own copy of this is in battle-replay-viewer.html; keep the two in sync).
+function replayFighterName(aff, cls) {
+  return aff === "Wark" ? "Wark" : `${AFFINITY_LABEL[aff] || aff} ${STRINGS.replay.classLabel[cls] || cls}`;
+}
+// Picks readable text for a colored swatch by relative luminance, rather than assuming white
+// always works -- some affinity colors (Nature green, Bow teal) are light enough that white
+// text loses contrast.
+function textColorFor(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.6 ? "#0b0f1a" : "#f5f5f5";
+}
+function tintBg(hex, alpha) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+const abilityOptionsCache = new Map();
+async function fetchAbilityOptions(cls, aff) {
+  const key = `${cls}/${aff}`;
+  if (!abilityOptionsCache.has(key)) {
+    abilityOptionsCache.set(key, api(`/ability-options/${cls}/${aff}`).then((d) => d.options).catch((e) => { abilityOptionsCache.delete(key); throw e; }));
+  }
+  return abilityOptionsCache.get(key);
+}
+
+function replayLink(battleId) {
+  return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}` }, STRINGS.battle.watchReplay);
+}
+// Flattens a stored battle record's turns into its finest-grained observable steps -- same logic
+// as battle-replay-viewer.html's own flattenToSteps (kept in sync by hand; both read the exact
+// same record shape saveBattle produces). A turn with a captured `half` (both sides took a real,
+// non-switching action) splits into "first action resolved" / "second action resolved"; anything
+// else stays one step. Used by playAutoReplay below to play a just-auto-fired battle out turn by
+// turn instead of just posting its final result.
+function flattenToSteps(record) {
+  const out = [];
+  if (record.initial) out.push({ turnNum: 0, log: [], left: record.initial.left, right: record.initial.right });
+  for (const turn of record.turns) {
+    if (turn.half) {
+      out.push({ turnNum: turn.turnNum, log: turn.half.log, left: turn.half.left, right: turn.half.right });
+      out.push({ turnNum: turn.turnNum, log: turn.log.slice(turn.half.log.length), left: turn.left, right: turn.right });
+    } else {
+      out.push({ turnNum: turn.turnNum, log: turn.log, left: turn.left, right: turn.right });
+    }
+  }
+  return out;
+}
+// A history row's "what was this actually" tag -- your own team is always fully known, but the
+// opponent's is only as revealed as what /battles' summarizeTeams computed server-side (a bench
+// slot that never went active comes back as `null`, rendered as "???" here rather than leaking
+// something the player never actually saw during the fight).
+function teamAffinityPill(aff) {
+  if (!aff) return el("span", { class: "teams-summary-pill unknown" }, STRINGS.battle.unrevealedFighter);
+  const color = AFFINITY_COLOR[aff] || "#8B8F98";
+  return el("span", { class: "teams-summary-pill", style: `background:${tintBg(color, 0.18)}; color:${color}; border-color:${tintBg(color, 0.5)};` }, AFFINITY_LABEL[aff] || aff);
+}
+function teamsSummarySide(team, side) {
+  const children = [];
+  team.forEach((aff, i) => {
+    if (i > 0) children.push(", ");
+    children.push(teamAffinityPill(aff));
+  });
+  return el("span", { class: `teams-summary-side ${side}` }, children);
+}
+function teamsSummaryTag(leftTeam, rightTeam) {
+  return el("div", { class: "teams-summary" }, [
+    teamsSummarySide(leftTeam, "left"),
+    el("span", { class: "teams-summary-vs" }, STRINGS.battle.teamsSummaryVs),
+    teamsSummarySide(rightTeam, "right"),
+  ]);
+}
+// Tier 1's early-game track auto-grants a free teammate at scripted points (see
+// game/earlyGameTrack.js) -- the character just lands on the bench, so this is the only signal
+// telling the player it happened and that they need to go activate it themselves.
+function appendTeammateGrantedNotices(container, teammatesGranted) {
+  for (const aff of teammatesGranted || []) {
+    container.appendChild(el("div", { class: "notice-box" }, STRINGS.battle.teammateGranted(AFFINITY_LABEL[aff] || aff)));
+  }
+}
+// score is "yourAlive-theirAlive" (e.g. "0-3") -- how many characters each side had left standing
+// when the battle ended, not just who won. Derived from the record's own last-turn bench state,
+// no server change needed since battleEngine.js already snapshots alive/dead per bench slot.
+function resultBanner(winner, score, extraText) {
+  const cls = winner === "L" ? "win" : winner === "R" ? "loss" : "draw";
+  const label = winner === "L" ? STRINGS.battle.resultVictory : winner === "R" ? STRINGS.battle.resultDefeat : STRINGS.battle.resultDraw;
+  const glyph = winner === "L" ? "check" : winner === "R" ? "x" : "minus";
+  return el("div", { class: `result-banner ${cls}` }, [
+    el("span", { html: icon(glyph, 15) }),
+    STRINGS.battle.resultBannerText(label, score, extraText),
+  ]);
+}
+function survivorScore(record) {
+  if (!record || !record.turns || !record.turns.length) return "";
+  const last = record.turns[record.turns.length - 1];
+  const aliveCount = (side) => side.bench.filter((b) => b.alive).length;
+  return `${aliveCount(last.left)}-${aliveCount(last.right)}`;
+}
+function sectionLabel(iconName, text) {
+  return el("label", { class: "section-label" }, [el("span", { html: icon(iconName, 13) }), text]);
+}
+
+// Builds the collapse rail AND wires up drag-to-resize on the panel's inner edge (the one
+// touching the center column) -- both share the same persisted width, since collapsing has to
+// override any custom width the user dragged to, then restore it on expand. Inline style always
+// beats a CSS class rule, so the collapse toggle can't just rely on the .collapsed CSS rule once
+// a drag has set an inline width -- it has to explicitly clear/restore that inline style itself.
+function sidebarToggle(side, sidebarEl) {
+  const panelEl = sidebarEl.querySelector(".sidebar-panel");
+  const widthKey = `pbbg_sidebar_${side}_width`;
+  const collapsedKey = `pbbg_sidebar_${side}_collapsed`;
+  const MIN_WIDTH = 200, MAX_WIDTH = 480;
+  let width = parseInt(localStorage.getItem(widthKey), 10) || 280;
+  let collapsed = localStorage.getItem(collapsedKey) === "true";
+
+  function applyWidth() { panelEl.style.width = collapsed ? "" : `${width}px`; }
+  if (collapsed) sidebarEl.classList.add("collapsed");
+  applyWidth();
+
+  const glyphFor = (c) => (side === "left") === c ? "&#9654;" : "&#9664;";
+  const glyph = el("span", { class: "icon", html: glyphFor(collapsed) });
+  const rail = el("div", { class: "sidebar-rail" }, [glyph]);
+  rail.title = collapsed ? STRINGS.sidebar.expandPanelTitle(side) : STRINGS.sidebar.collapsePanelTitle(side);
+  rail.addEventListener("click", () => {
+    collapsed = sidebarEl.classList.toggle("collapsed");
+    localStorage.setItem(collapsedKey, String(collapsed));
+    applyWidth();
+    glyph.innerHTML = glyphFor(collapsed);
+    rail.title = collapsed ? STRINGS.sidebar.expandPanelTitle(side) : STRINGS.sidebar.collapsePanelTitle(side);
+  });
+
+  const resizeHandle = el("div", { class: "sidebar-resize-handle" });
+  let dragging = false, startX = 0, startWidth = 0;
+  const onMove = (e) => {
+    if (!dragging) return;
+    const delta = side === "left" ? e.clientX - startX : startX - e.clientX;
+    width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, startWidth + delta));
+    panelEl.style.width = `${width}px`;
+  };
+  const onUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.style.cursor = "";
+    panelEl.style.transition = "";
+    localStorage.setItem(widthKey, String(width));
+  };
+  resizeHandle.addEventListener("mousedown", (e) => {
+    if (collapsed) return;
+    dragging = true;
+    startX = e.clientX;
+    startWidth = panelEl.getBoundingClientRect().width;
+    panelEl.style.transition = "none";
+    document.body.style.cursor = "ew-resize";
+    e.preventDefault();
+  });
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+  window.__pbbgSidebarDragCleanups = window.__pbbgSidebarDragCleanups || [];
+  window.__pbbgSidebarDragCleanups.push(() => {
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  });
+
+  return { rail, resizeHandle };
+}
+
+// ---------------- Standardized tutorial popup: a real modal (dims and blocks the rest of the
+// page, no backdrop-click or Escape shortcut -- see the .tutorial-overlay CSS comment for why),
+// meant to be the one shared mechanism every tutorial/onboarding moment in the app uses, rather
+// than each screen inventing its own explanation UI. `body` is a string or array of strings (one
+// paragraph each), so a longer explanation doesn't have to be crammed into one dense block.
+// opts: { title, body, buttonLabel, onClose } ----
+// opts, beyond title/body/buttonLabel/onClose:
+//   anchorTo   - an element to spotlight and point at (see .tutorial-highlight's CSS comment for
+//                how the cutout itself works). The box is placed on whichever side has room.
+//   placement  - preferred side for an anchored box: "top" | "bottom" | "left" | "right"
+//                (default "bottom"), used if it fits; falls back to whichever side actually does.
+//   screenArea - for a box with no specific element to point at, but that still shouldn't sit
+//                dead center: "top-left" | "top-right" | "bottom-left" | "bottom-right".
+// Plain centered (today's default) when neither anchorTo nor screenArea is given.
+function showTutorialPopup({ title, body, buttonLabel, onClose, anchorTo, placement, screenArea } = {}) {
+  const paragraphs = (Array.isArray(body) ? body : [body]).filter(Boolean).map((p) => el("p", {}, p));
+  const closeBtn = el("button", { class: "primary" }, buttonLabel || STRINGS.tutorial.gotIt);
+  const boxClass = anchorTo ? "tutorial-box tutorial-box-anchored" : screenArea ? "tutorial-box tutorial-box-placed" : "tutorial-box";
+  const box = el("div", { class: boxClass }, [
+    title ? el("h2", { class: "tutorial-title" }, title) : null,
+    el("div", { class: "tutorial-body" }, paragraphs),
+    el("div", { class: "tutorial-actions" }, [closeBtn]),
+  ]);
+  const overlayClass = anchorTo ? "tutorial-overlay tutorial-overlay-anchored" : screenArea ? "tutorial-overlay tutorial-overlay-placed" : "tutorial-overlay";
+  const overlay = el("div", { class: overlayClass }, [box]);
+  let highlight = null;
+
+  const MARGIN = 16, GAP = 14;
+  function positionAnchored() {
+    if (!document.body.contains(anchorTo)) return;
+    const r = anchorTo.getBoundingClientRect();
+    if (!highlight) { highlight = el("div", { class: "tutorial-highlight" }); overlay.insertBefore(highlight, box); }
+    highlight.style.left = `${r.left - 6}px`;
+    highlight.style.top = `${r.top - 6}px`;
+    highlight.style.width = `${r.width + 12}px`;
+    highlight.style.height = `${r.height + 12}px`;
+
+    const bw = box.offsetWidth, bh = box.offsetHeight;
+    // Whichever side was asked for, if it doesn't actually fit in the viewport, fall through to
+    // the next side that does, in a fixed order -- a box that would render partly off-screen
+    // defeats the entire point of pointing at something.
+    const fits = {
+      bottom: r.bottom + GAP + bh <= window.innerHeight,
+      top: r.top - GAP - bh >= 0,
+      right: r.right + GAP + bw <= window.innerWidth,
+      left: r.left - GAP - bw >= 0,
+    };
+    const order = [placement, "bottom", "top", "right", "left"].filter(Boolean);
+    const side = order.find((s) => fits[s]) || "bottom";
+
+    let left, top;
+    if (side === "bottom") { left = r.left + r.width / 2 - bw / 2; top = r.bottom + GAP; }
+    else if (side === "top") { left = r.left + r.width / 2 - bw / 2; top = r.top - bh - GAP; }
+    else if (side === "right") { left = r.right + GAP; top = r.top + r.height / 2 - bh / 2; }
+    else { left = r.left - bw - GAP; top = r.top + r.height / 2 - bh / 2; }
+    left = Math.max(MARGIN, Math.min(left, window.innerWidth - bw - MARGIN));
+    top = Math.max(MARGIN, Math.min(top, window.innerHeight - bh - MARGIN));
+    box.style.left = `${left}px`;
+    box.style.top = `${top}px`;
+    box.setAttribute("data-arrow-side", side);
+  }
+  function positionInCorner() {
+    const bw = box.offsetWidth, bh = box.offsetHeight;
+    const top = screenArea.startsWith("top");
+    const leftSide = screenArea.endsWith("left");
+    box.style.left = leftSide ? `${MARGIN}px` : `${window.innerWidth - bw - MARGIN}px`;
+    box.style.top = top ? `${MARGIN}px` : `${window.innerHeight - bh - MARGIN}px`;
+  }
+  const reposition = anchorTo ? positionAnchored : screenArea ? positionInCorner : null;
+
+  closeBtn.addEventListener("click", () => {
+    if (reposition) window.removeEventListener("resize", reposition);
+    overlay.remove();
+    if (onClose) onClose();
+  });
+  document.body.appendChild(overlay);
+  if (reposition) { reposition(); window.addEventListener("resize", reposition); }
+  closeBtn.focus();
+  return overlay;
+}
+
+// ---------------- Type-chart character picker: wraps public/typechart.js's diagram with this
+// app's API call + navigation, since typechart.js itself knows nothing about POST /characters or
+// this app's screen-swap convention. Used both for the mandatory first-fighter gate below (no
+// cancel -- a fresh account has no roster to fall back to) and for "Create Character" from the
+// dashboard's roster panel (cancelable, back to the dashboard as it was). ----
+function showCharacterPicker({ user, heading, cancelable, onCancel }) {
+  document.body.classList.add("app-mode");
+  const root = document.getElementById("root");
+  root.innerHTML = "";
+  renderTypeChartScreen(root, {
+    heading,
+    tokens: user,
+    cancelable,
+    isFirstPick: !cancelable,
+    onCancel,
+    onLock: async (cls, aff) => {
+      await api("/characters", { method: "POST", body: JSON.stringify({ cls, aff }) });
+      const fresh = await api("/me");
+      renderDashboard(fresh.user);
+      // Only on the mandatory first-fighter gate (not "Create Character" from the dashboard
+      // later) -- a brand-new player has just picked their starter and is about to see the
+      // dashboard for the very first time, the one moment the early-game track's whole shape
+      // (fixed fights, teammates on the bench, the boss) actually needs explaining.
+      if (!cancelable) {
+        showTutorialPopup({ title: STRINGS.tutorial.firstCampaignTitle, body: STRINGS.tutorial.firstCampaignBody });
+      }
+    },
+  });
+}
+
+// Every login/signup/page-reload passes through here: a roster-less account (a brand new
+// signup, or an earlier session that never got past this same gate) is confronted with the
+// type-chart picker before it ever sees the dashboard. `knownRoster` lets boot() skip a second
+// /me round-trip when it already fetched one; signup/login have no roster to hand in, so this
+// fetches it itself.
+async function enterGame(user, knownRoster) {
+  let roster = knownRoster;
+  if (!roster) {
+    try { ({ roster } = await api("/me")); } catch { roster = []; }
+  }
+  if (!roster.length) {
+    showCharacterPicker({ user, heading: STRINGS.typeChart.headingFirstPick, cancelable: false });
+  } else {
+    renderDashboard(user);
+  }
+}
+
+function renderDashboard(user) {
+  document.body.classList.add("app-mode");
+  const root = document.getElementById("root");
+  root.innerHTML = "";
+  let state = { user, roster: [] };
+  let cooldownEndsAtMs = null; // set by renderCooldown; drives the ring's per-second tick and the "ask the server what happened" poll below
+  let lastSeenBattleId = null; // set by refreshAll; lets the passive polls notice a battle that resolved on its own (see playAutoReplay)
+  let expandedCharId = null;
+
+  const statCoin = el("div", { class: "value" }, String(user.coin));
+  const statMagic = el("div", { class: "value" }, String(user.magic_tokens));
+  const statMelee = el("div", { class: "value" }, String(user.melee_tokens));
+  const statRanged = el("div", { class: "value" }, String(user.ranged_tokens));
+  const subtitle = el("p", { class: "subtitle" }, STRINGS.battle.tierLevel(user.tier, user.level));
+
+  // ---- Cooldown ring: the single visual for "what's the account waiting on right now" (see
+  // ladder-streak-system-spec.md) -- no resource counter anywhere, just this ring, sitting between
+  // identity and the coin/token stats. Filled in by refreshCooldown below.
+  // SVG elements need the SVG namespace -- el()'s plain document.createElement can't produce a
+  // real <circle>/<svg>, so this is built as an HTML string via el()'s `html` prop instead, then
+  // the live circle node is grabbed by reference for the per-tick stroke-dashoffset updates. ----
+  const RING_R = 16, RING_C = 2 * Math.PI * RING_R;
+  const cooldownWidget = el("div", { class: "cooldown-widget" }, [
+    el("div", {
+      class: "cooldown-ring",
+      html: `<svg viewBox="0 0 40 40"><circle class="ring-track" cx="20" cy="20" r="${RING_R}"/><circle class="ring-progress" cx="20" cy="20" r="${RING_R}" stroke-dasharray="${RING_C}" stroke-dashoffset="${RING_C}"/></svg>`,
+    }),
+    el("div", { class: "cooldown-text" }, [
+      el("div", { class: "queued-label" }, ""),
+      el("div", { class: "time-label" }, ""),
+      el("button", { class: "secondary stop-repeat", title: STRINGS.ladderStreak.stopRepeatTitle }, STRINGS.ladderStreak.stopRepeat),
+    ]),
+  ]);
+  const ringProgressCircle = cooldownWidget.querySelector(".ring-progress");
+  const cooldownQueuedLabel = cooldownWidget.querySelector(".queued-label");
+  const cooldownTimeLabel = cooldownWidget.querySelector(".time-label");
+  // Idle-game repeat: picking Campaign/a ladder keeps re-attempting it every time the ring ends
+  // until this is pressed (see the server's repeat handling in settleAccount).
+  cooldownWidget.querySelector(".stop-repeat").addEventListener("click", async () => {
+    try { await api("/repeat/stop", { method: "POST" }); } catch { /* nothing to stop */ }
+    refreshAll().catch(() => {});
+  });
+
+  function formatCountdown(ms) {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const m = Math.floor(totalSec / 60), s = totalSec % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+  function queuedActionLabel(queued) {
+    if (!queued) return "";
+    if (queued.kind === "push") return STRINGS.ladderStreak.queuedKindPush;
+    if (queued.kind === "campaign") return STRINGS.ladderStreak.queuedKindCampaign;
+    if (queued.kind === "ladder") return STRINGS.ladderStreak.queuedKindLadder(queued.cls);
+    return "";
+  }
+  // Redraws the ring for a fresh `cooldown` object from the server ({endsAt, queued} -- see
+  // index.js's describeCooldown); tickCooldownVisual (below) handles the smooth per-second
+  // countdown in between server round-trips.
+  function renderCooldown(cooldown) {
+    cooldownEndsAtMs = cooldown && cooldown.endsAt ? Date.parse(cooldown.endsAt) : null;
+    if (cooldownEndsAtMs === null || cooldownEndsAtMs <= Date.now()) {
+      cooldownWidget.classList.remove("active");
+      cooldownEndsAtMs = null;
+      return;
+    }
+    cooldownWidget.classList.add("active");
+    cooldownWidget.classList.toggle("repeating", !!cooldown.repeat);
+    cooldownQueuedLabel.textContent = cooldown.repeat ? STRINGS.ladderStreak.ringRepeatingLabel(queuedActionLabel(cooldown.repeat))
+      : cooldown.queued ? STRINGS.ladderStreak.ringQueuedLabel(queuedActionLabel(cooldown.queued)) : "";
+    cooldownWidget.title = STRINGS.ladderStreak.ringRunningTitle(formatCountdown(cooldownEndsAtMs - Date.now()));
+    tickCooldownVisual();
+  }
+  // Runs every second regardless of view -- purely visual (ring fill + mm:ss text) between the
+  // real server round-trips refreshAll() makes. Never decides anything on its own.
+  function tickCooldownVisual() {
+    if (cooldownEndsAtMs === null) return;
+    const remaining = cooldownEndsAtMs - Date.now();
+    if (remaining <= 0) return; // the 1s poll in refreshAll's caller will ask the server what happened
+    const frac = Math.max(0, Math.min(1, 1 - remaining / TICK_INTERVAL_MS));
+    ringProgressCircle.setAttribute("stroke-dashoffset", String(RING_C * (1 - frac)));
+    cooldownTimeLabel.textContent = formatCountdown(remaining);
+    cooldownWidget.title = STRINGS.ladderStreak.ringRunningTitle(formatCountdown(remaining));
+  }
+
+  const teamStrip = el("div", { class: "team-strip" });
+  const rosterBox = el("div", { class: "roster-list" }, [el("div", { class: "roster-row empty" }, STRINGS.roster.loading)]);
+  const createError = el("div", { class: "error-box" });
+
+  // Character creation always goes through the type-chart picker (see showCharacterPicker) --
+  // this button just opens it, cancelable back to the dashboard as it stood.
+  const createBtn = el("button", { class: "secondary" }, STRINGS.roster.createCharacter);
+  createBtn.addEventListener("click", () => {
+    showCharacterPicker({
+      user: state.user,
+      heading: STRINGS.typeChart.headingCreate,
+      cancelable: true,
+      onCancel: () => renderDashboard(state.user),
+    });
+  });
+
+  const battleError = el("div", { class: "error-box" });
+  const battleResult = el("div", {});
+  const campaignBtn = el("button", { class: "secondary" }, STRINGS.battle.fightCampaign);
+  const ladderBtns = Object.fromEntries(LADDER_CLASSES.map((cls) => [cls, el("button", { class: "secondary" }, STRINGS.battle.farmLadder(cls))]));
+
+  // ---- Manual battle toggle: same Fight/Farm buttons, but routes to a turn-by-turn session
+  // (game/manualBattle.js) instead of auto-resolving the whole thing in one request. The engine
+  // underneath is identical either way -- battle-prototype.jsx already proved this exact
+  // interactive flow works, this just connects it to a real server session and roster. ----
+  const manualModeCheckbox = el("input", { type: "checkbox", id: "manual-mode" });
+  const manualToggleRow = el("div", { class: "manual-toggle-row" }, [manualModeCheckbox, el("label", { for: "manual-mode" }, STRINGS.battle.manualToggleLabel)]);
+  const manualToggleHint = el("p", { class: "manual-toggle-hint" }, STRINGS.battle.manualToggleHint);
+
+  async function runAttempt(path, btn) {
+    setCenterView("activity");
+    battleError.classList.remove("show");
+    battleResult.innerHTML = "";
+    const allBtns = [campaignBtn, ...Object.values(ladderBtns)];
+    allBtns.forEach((b) => (b.disabled = true));
+    try {
+      const data = await api(path, { method: "POST" });
+      if (data.queued) {
+        // The ring's already running from something else -- this became the queued action
+        // instead of fighting immediately (see ladder-streak-system-spec.md).
+        renderCooldown({ endsAt: data.cooldownEndsAt, queued: null, repeat: { kind: data.kind, cls: data.cls } });
+        battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindCampaign)));
+      } else {
+        const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : (data.coin !== undefined ? STRINGS.battle.rewardPlainCoin(data.coin) : "");
+        // A live click plays its own replay inline too, same as an auto-fired one (the result
+        // banner + replay link land at the end of it).
+        await playAutoReplay(data.battleId, extra, null, STRINGS.battle.liveReplayIntro);
+        appendTeammateGrantedNotices(battleResult, data.teammatesGranted);
+      }
+      await refreshAll();
+    } catch (e) {
+      battleError.textContent = e.message;
+      battleError.classList.add("show");
+    } finally {
+      allBtns.forEach((b) => (b.disabled = false));
+    }
+  }
+  campaignBtn.addEventListener("click", () => {
+    if (manualModeCheckbox.checked) startManualBattle("campaign");
+    else runAttempt("/campaign/attempt", campaignBtn);
+  });
+  for (const cls of LADDER_CLASSES) ladderBtns[cls].addEventListener("click", () => {
+    // Auto-resolve ladder farming now goes through the streak/tick system (see
+    // ladder-streak-system-spec.md) instead of the old single-fight endpoint -- manual (turn-by-
+    // turn) mode is untouched for now, that integration is a separate, not-yet-built piece.
+    if (manualModeCheckbox.checked) startManualBattle("ladder", cls);
+    else startStreakLadder(cls);
+  });
+
+  const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, STRINGS.battle.loadingHistory)]);
+
+  // ---- Chat: one global room, polled every few seconds. Lives in the center column, between
+  // the two sidebars, per the layout brief -- not a modal, not full-width. ----
+  //
+  // Formatting is intentionally a small whitelist, not raw HTML: escape the real message first,
+  // THEN substitute markdown-style markers for exactly three safe tags. Every viewer in the room
+  // renders whatever anyone types, so skipping the escape step would be a stored-XSS hole --
+  // someone typing a <script> or <img onerror=...> tag would run it in every other viewer's
+  // browser. Emoji need no special handling; they're just Unicode text and pass through the
+  // escape step untouched. escapeHtml itself now comes from replayFormat.js (shared with the
+  // battle-log formatting below), not redeclared here.
+  function formatChatBody(raw) {
+    return escapeHtml(raw).replace(
+      /\*\*([^\n]+?)\*\*|~~([^\n]+?)~~|\*([^\n]+?)\*|_([^\n]+?)_/g,
+      (match, bold, strike, italicStar, italicUnderscore) => {
+        if (bold !== undefined) return `<strong>${bold}</strong>`;
+        if (strike !== undefined) return `<s>${strike}</s>`;
+        if (italicStar !== undefined) return `<em>${italicStar}</em>`;
+        if (italicUnderscore !== undefined) return `<em>${italicUnderscore}</em>`;
+        return match;
+      }
+    );
+  }
+
+  const chatLog = el("div", { class: "chat-log" }, [el("div", { class: "chat-empty" }, STRINGS.chat.emptyState)]);
+  const chatInput = el("input", {
+    type: "text", placeholder: STRINGS.chat.inputPlaceholder, maxlength: "500",
+    title: STRINGS.chat.inputTooltip,
+  });
+  const chatSendBtn = el("button", { class: "primary" }, STRINGS.chat.sendButton);
+  let lastMessageId = 0;
+  let chatLoaded = false;
+
+  // SQLite's datetime('now') returns UTC as "YYYY-MM-DD HH:MM:SS" -- treat it as such
+  // explicitly (append Z) so it parses reliably and displays in the viewer's own local time,
+  // not literal server time.
+  function chatTimestamp(sqliteUtc) {
+    const d = new Date(sqliteUtc.replace(" ", "T") + "Z");
+    let h = d.getHours();
+    const ampm = h >= 12 ? "PM" : "AM";
+    h = h % 12 || 12;
+    const short = `${String(h).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} ${ampm}`;
+    return { short, full: d.toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" }) };
+  }
+
+  function appendChatMessages(messages) {
+    if (!messages.length) return;
+    if (!chatLoaded) { chatLog.innerHTML = ""; chatLoaded = true; }
+    const atBottom = chatLog.scrollTop + chatLog.clientHeight >= chatLog.scrollHeight - 12;
+    for (const m of messages) {
+      const ts = chatTimestamp(m.created_at);
+      chatLog.appendChild(el("div", { class: `chat-msg ${m.user_id === state.user.id ? "mine" : ""}` }, [
+        el("span", { class: "when", title: ts.full }, ts.short),
+        el("span", { class: "who" }, m.username),
+        el("span", { class: "body", html: formatChatBody(m.body) }),
+      ]));
+      lastMessageId = Math.max(lastMessageId, m.id);
+    }
+    if (atBottom) chatLog.scrollTop = chatLog.scrollHeight;
+  }
+  async function pollChat() {
+    try {
+      const data = await api(`/chat/messages${lastMessageId ? `?sinceId=${lastMessageId}` : ""}`);
+      appendChatMessages(data.messages);
+    } catch (e) { /* transient poll failure -- try again next tick, don't spam an error box */ }
+  }
+  async function sendChatMessage() {
+    const body = chatInput.value.trim();
+    if (!body) return;
+    chatInput.value = "";
+    chatSendBtn.disabled = true;
+    try {
+      const data = await api("/chat/messages", { method: "POST", body: JSON.stringify({ body }) });
+      appendChatMessages([data.message]);
+    } catch (e) {
+      chatInput.value = body;
+    } finally {
+      chatSendBtn.disabled = false;
+      chatInput.focus();
+    }
+  }
+  chatSendBtn.addEventListener("click", sendChatMessage);
+  chatInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChatMessage(); });
+  pollChat();
+  if (window.__pbbgChatPoll) clearInterval(window.__pbbgChatPoll);
+  window.__pbbgChatPoll = setInterval(pollChat, 3000);
+
+  // ---- Chat panel: drag the top bar to resize, click its collapse button to dock it flush at
+  // the bottom (same edge-docking idea as the side panels, just on the horizontal axis). Height
+  // and collapsed state both persist across reloads.
+  const CHAT_MIN_HEIGHT = 90;
+  const CHAT_DEFAULT_HEIGHT = 210;
+  let chatHeight = parseInt(localStorage.getItem("pbbg_chat_height"), 10) || CHAT_DEFAULT_HEIGHT;
+  let chatCollapsed = localStorage.getItem("pbbg_chat_collapsed") === "true";
+
+  const chatPanel = el("div", { class: "app-chat" }, [
+    chatLog,
+    el("div", { class: "chat-input-row" }, [chatInput, chatSendBtn]),
+  ]);
+  const collapseGlyph = el("span", { class: "icon" });
+  const chatCollapseBtn = el("button", { class: "chat-collapse-btn", title: STRINGS.chat.collapseButtonTitle }, [collapseGlyph]);
+  const chatBar = el("div", { class: "chat-bar" }, [
+    el("span", {}), // left spacer so the grip visually centers
+    el("div", { class: "grip" }, [el("div", { class: "grip-line" })]),
+    chatCollapseBtn,
+  ]);
+  chatPanel.insertBefore(chatBar, chatPanel.firstChild);
+
+  function applyChatState() {
+    chatPanel.classList.toggle("collapsed", chatCollapsed);
+    chatPanel.style.height = chatCollapsed ? "" : `${chatHeight}px`;
+    collapseGlyph.innerHTML = chatCollapsed ? "&#9650;" : "&#9660;";
+    chatCollapseBtn.title = chatCollapsed ? STRINGS.chat.expandButtonTitle : STRINGS.chat.collapseButtonTitle;
+  }
+  chatCollapseBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    chatCollapsed = !chatCollapsed;
+    localStorage.setItem("pbbg_chat_collapsed", String(chatCollapsed));
+    applyChatState();
+  });
+
+  let dragging = false, dragStartY = 0, dragStartHeight = 0;
+  const onChatDragMove = (e) => {
+    if (!dragging) return;
+    const maxHeight = Math.round(window.innerHeight * 0.7);
+    chatHeight = Math.max(CHAT_MIN_HEIGHT, Math.min(maxHeight, dragStartHeight + (dragStartY - e.clientY)));
+    chatPanel.style.height = `${chatHeight}px`;
+  };
+  const onChatDragEnd = () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.style.cursor = "";
+    localStorage.setItem("pbbg_chat_height", String(chatHeight));
+  };
+  chatBar.addEventListener("mousedown", (e) => {
+    if (chatCollapsed || e.target === chatCollapseBtn || chatCollapseBtn.contains(e.target)) return;
+    dragging = true;
+    dragStartY = e.clientY;
+    dragStartHeight = chatPanel.getBoundingClientRect().height;
+    document.body.style.cursor = "ns-resize";
+    e.preventDefault();
+  });
+  if (window.__pbbgChatDragCleanup) window.__pbbgChatDragCleanup();
+  window.addEventListener("mousemove", onChatDragMove);
+  window.addEventListener("mouseup", onChatDragEnd);
+  window.__pbbgChatDragCleanup = () => {
+    window.removeEventListener("mousemove", onChatDragMove);
+    window.removeEventListener("mouseup", onChatDragEnd);
+  };
+  applyChatState();
+
+  // ---- Token market: a real order book for the 3 class tokens, priced in coin. Reached via the
+  // left sidebar's Market button, which swaps the center panel's content -- it's a whole
+  // sub-view (browse the book, place an order, manage your own), not a single fire-and-forget
+  // action like the battle buttons, so it doesn't belong as just another sidebar button. ----
+  const MARKET_TOKEN_TYPES = ["Magic", "Melee", "Ranged"];
+  let marketTokenType = "Magic";
+  let marketSide = "buy";
+
+  const marketTabButtons = Object.fromEntries(MARKET_TOKEN_TYPES.map((t) => [t, el("button", { class: `slot-btn ${t === marketTokenType ? "selected" : ""}` }, t)]));
+  const marketLastTrade = el("div", { class: "market-last-trade" }, STRINGS.market.loadingMarket);
+  const marketBuyCol = el("div", { class: "market-book-col" });
+  const marketSellCol = el("div", { class: "market-book-col" });
+  const marketError = el("div", { class: "error-box" });
+  const marketMyOrdersBox = el("div", { class: "roster-list market-my-orders" }, [el("div", { class: "history-row empty" }, STRINGS.market.loadingMyOrders)]);
+
+  const sideBuyBtn = el("button", { class: "slot-btn buy selected" }, STRINGS.market.buyToggle);
+  const sideSellBtn = el("button", { class: "slot-btn sell" }, STRINGS.market.sellToggle);
+  sideBuyBtn.addEventListener("click", () => { marketSide = "buy"; sideBuyBtn.classList.add("selected"); sideSellBtn.classList.remove("selected"); });
+  sideSellBtn.addEventListener("click", () => { marketSide = "sell"; sideSellBtn.classList.add("selected"); sideBuyBtn.classList.remove("selected"); });
+
+  const qtyInput = el("input", { type: "number", min: "1", step: "1", value: "1" });
+  const priceInput = el("input", { type: "number", min: "1", step: "1", value: "1" });
+  const placeOrderBtn = el("button", { class: "primary" }, STRINGS.market.placeOrder);
+  placeOrderBtn.style.width = "auto";
+  placeOrderBtn.style.marginTop = "0";
+  placeOrderBtn.addEventListener("click", async () => {
+    marketError.classList.remove("show");
+    const quantity = parseInt(qtyInput.value, 10);
+    const price = parseInt(priceInput.value, 10);
+    placeOrderBtn.disabled = true;
+    try {
+      await api("/market/orders", { method: "POST", body: JSON.stringify({ side: marketSide, tokenType: marketTokenType, quantity, price }) });
+      await Promise.all([refreshMarket(), refreshAll()]);
+    } catch (e) {
+      marketError.textContent = e.message;
+      marketError.classList.add("show");
+    } finally {
+      placeOrderBtn.disabled = false;
+    }
+  });
+
+  function renderBookColumn(col, levels, side) {
+    col.innerHTML = "";
+    col.appendChild(el("h4", {}, side === "buy" ? STRINGS.market.buyOrdersHeading : STRINGS.market.sellOrdersHeading));
+    if (!levels.length) { col.appendChild(el("div", { class: "market-empty-book" }, STRINGS.market.noOpenOrders(side))); return; }
+    for (const level of levels) {
+      col.appendChild(el("div", { class: `market-level ${side}` }, [
+        el("span", {}, STRINGS.market.bookLevelPrice(level.price)),
+        el("span", {}, STRINGS.market.bookLevelQuantity(level.quantity)),
+      ]));
+    }
+  }
+
+  async function refreshMarket() {
+    const [book, mine] = await Promise.all([api(`/market/book/${marketTokenType}`), api("/market/orders/mine")]);
+    renderBookColumn(marketBuyCol, book.buys, "buy");
+    renderBookColumn(marketSellCol, book.sells, "sell");
+    marketLastTrade.innerHTML = book.lastTrade
+      ? STRINGS.market.lastTrade(book.lastTrade.price, book.lastTrade.quantity)
+      : STRINGS.market.noTradesYet;
+
+    marketMyOrdersBox.innerHTML = "";
+    if (!mine.orders.length) {
+      marketMyOrdersBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.market.noOpenOrdersOfMine));
+      return;
+    }
+    for (const o of mine.orders) {
+      const cancelBtn = el("button", { class: "secondary" }, STRINGS.market.cancelOrder);
+      cancelBtn.addEventListener("click", async () => {
+        cancelBtn.disabled = true;
+        try {
+          await api(`/market/orders/${o.id}/cancel`, { method: "POST" });
+          await Promise.all([refreshMarket(), refreshAll()]);
+        } catch (e) {
+          marketError.textContent = e.message;
+          marketError.classList.add("show");
+          cancelBtn.disabled = false;
+        }
+      });
+      marketMyOrdersBox.appendChild(el("div", { class: "history-row" }, [
+        el("span", {}, [el("span", { class: `side-tag ${o.side}` }, o.side), STRINGS.market.myOrderLine(o.token_type, o.remaining, o.quantity, o.price)]),
+        cancelBtn,
+      ]));
+    }
+  }
+  for (const t of MARKET_TOKEN_TYPES) {
+    marketTabButtons[t].addEventListener("click", () => {
+      marketTokenType = t;
+      for (const tt of MARKET_TOKEN_TYPES) marketTabButtons[tt].classList.toggle("selected", tt === t);
+      refreshMarket().catch(() => {});
+    });
+  }
+
+  const marketPanel = el("div", { class: "panel" }, [
+    sectionLabel("coins", STRINGS.market.sectionLabel),
+    el("p", { class: "hint" }, STRINGS.singleplayer.marketOfflineHint),
+    el("div", { class: "market-tabs" }, MARKET_TOKEN_TYPES.map((t) => marketTabButtons[t])),
+    marketLastTrade,
+    el("div", { class: "market-book" }, [marketBuyCol, marketSellCol]),
+    el("div", { class: "market-form" }, [
+      el("div", { class: "side-toggle" }, [sideBuyBtn, sideSellBtn]),
+      el("div", { class: "field-small" }, [el("label", {}, STRINGS.market.quantityLabel), qtyInput]),
+      el("div", { class: "field-small" }, [el("label", {}, STRINGS.market.priceLabel), priceInput]),
+      placeOrderBtn,
+    ]),
+    marketError,
+    sectionLabel("history", STRINGS.market.myOpenOrdersSectionLabel),
+    marketMyOrdersBox,
+  ]);
+  marketPanel.style.display = "none";
+
+  const activityView = el("div", {}, [
+    el("div", { class: "panel" }, [sectionLabel("swords", STRINGS.battle.whatsGoingOn), battleResult]),
+    el("div", { class: "panel" }, [sectionLabel("history", STRINGS.battle.recentBattles), historyBox]),
+  ]);
+
+  // ---- Leaderboard: ranked by progression (tier, then level), coin as the tiebreaker --
+  // matches exactly what the server itself ranks by. ----
+  const leaderboardBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, STRINGS.leaderboard.loading)]);
+  async function refreshLeaderboard() {
+    const data = await api("/leaderboard");
+    leaderboardBox.innerHTML = "";
+    if (!data.entries.length) { leaderboardBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.leaderboard.empty)); return; }
+    for (const e of data.entries) {
+      const mine = e.username === user.username;
+      leaderboardBox.appendChild(el("div", { class: `history-row ${mine ? "leaderboard-mine" : ""}` }, [
+        el("span", {}, STRINGS.leaderboard.rankLine(e.rank, e.username)),
+        el("span", {}, STRINGS.leaderboard.progressLine(e.tier, e.level, e.coin)),
+      ]));
+    }
+  }
+  const leaderboardPanel = el("div", { class: "panel" }, [sectionLabel("leaderboard", STRINGS.leaderboard.sectionLabel), el("p", { class: "hint" }, STRINGS.singleplayer.leaderboardSoloHint), leaderboardBox]);
+  leaderboardPanel.style.display = "none";
+
+  // ---- Game guide: a table of contents drilling down into one topic at a time, rather than
+  // one long scrolling wall of every section -- each topic gets its own detail view, since the
+  // guide grew to 11 topics once BATTLE_SYSTEM_REFERENCE.md's numbers were folded in. Content
+  // lives in strings.js (STRINGS.guide.sections). ----
+  const guideTocHint = el("p", { class: "guide-toc-hint" }, STRINGS.guide.tocHint);
+  const guideTocBox = el("div", { class: "roster-list" });
+  const guideDetailBox = el("div", {});
+  guideDetailBox.style.display = "none";
+  const guideBackLink = el("a", { class: "guide-back-link" }, [el("span", { html: icon("guide", 12) }), STRINGS.guide.backToTopics]);
+
+  function showGuideTopic(index) {
+    const s = STRINGS.guide.sections[index];
+    guideDetailBox.innerHTML = "";
+    guideDetailBox.appendChild(guideBackLink);
+    guideDetailBox.appendChild(el("div", { class: "guide-section" }, [el("h4", {}, s.title), el("p", {}, s.body)]));
+    guideTocHint.style.display = "none";
+    guideTocBox.style.display = "none";
+    guideDetailBox.style.display = "block";
+  }
+  function showGuideToc() {
+    guideDetailBox.style.display = "none";
+    guideTocHint.style.display = "";
+    guideTocBox.style.display = "";
+  }
+  guideBackLink.addEventListener("click", showGuideToc);
+
+  STRINGS.guide.sections.forEach((s, i) => {
+    const row = el("div", { class: "guide-topic-row" }, [
+      el("span", {}, s.title),
+      el("span", { class: "chevron", html: "&#9656;" }),
+    ]);
+    row.addEventListener("click", () => showGuideTopic(i));
+    guideTocBox.appendChild(row);
+  });
+
+  const guidePanel = el("div", { class: "panel" }, [
+    sectionLabel("guide", STRINGS.guide.sectionLabel),
+    guideTocHint,
+    guideTocBox,
+    guideDetailBox,
+  ]);
+  guidePanel.style.display = "none";
+
+  // ---- Settings: just the local save's name + danger zone in this build -- there's no password,
+  // since there's no account to authenticate against (see js/localApi.js's own comment on why). ----
+  // ---- Danger zone: permanent local-save erasure (a real right-to-erasure control, not just a
+  // hide/reset-progress toggle -- see /account/delete in docs/js/localApi.js). Two-step: reveal a
+  // confirm form before the destructive action itself is reachable. No password gate here --
+  // unlike the real server build, there's no separate credential to re-check; anyone who can open
+  // Settings already has full access to this browser's local storage anyway. ----
+  const deleteError = el("div", { class: "error-box" });
+  const deleteConfirmBtn = el("button", { class: "primary btn-danger" }, STRINGS.settings.deleteConfirmButton);
+  deleteConfirmBtn.style.width = "auto";
+  const deleteCancelBtn = el("button", { class: "secondary" }, STRINGS.settings.deleteCancelButton);
+  const deleteConfirmForm = el("div", { class: "danger-confirm" }, [
+    el("p", {}, STRINGS.settings.deleteConfirmWarning),
+    deleteError,
+    el("div", { class: "btn-row" }, [deleteConfirmBtn, deleteCancelBtn]),
+  ]);
+  deleteConfirmForm.style.display = "none";
+  const deleteStartBtn = el("button", { class: "secondary btn-danger" }, STRINGS.settings.deleteAccountButton);
+  deleteStartBtn.addEventListener("click", () => { deleteStartBtn.style.display = "none"; deleteConfirmForm.style.display = "block"; });
+  deleteCancelBtn.addEventListener("click", () => {
+    deleteConfirmForm.style.display = "none";
+    deleteStartBtn.style.display = "";
+    deleteError.classList.remove("show");
+  });
+  deleteConfirmBtn.addEventListener("click", async () => {
+    deleteError.classList.remove("show");
+    deleteConfirmBtn.disabled = true;
+    try {
+      await api("/account/delete", { method: "POST" });
+      renderAuthScreen();
+    } catch (e) {
+      deleteError.textContent = e.message;
+      deleteError.classList.add("show");
+      deleteConfirmBtn.disabled = false;
+    }
+  });
+
+  // ---- Dev tools: a local convenience for testing the cooldown ring without waiting out the
+  // real 3 minutes or hand-editing the save (see /dev/reset-cooldown in docs/js/localApi.js,
+  // always on in this offline playtest build -- there's no production deployment of it to gate
+  // against). A toggle checkbox reveals the actual reset button -- persisted per-browser via
+  // localStorage, purely so it doesn't have to be re-shown every reload while testing. ----
+  const DEV_TOOLS_TOGGLE_KEY = "pbbg_dev_tools_shown";
+  const devResetBtn = el("button", { class: "secondary" }, STRINGS.settings.devResetCooldownButton);
+  const devResetResult = el("div", { class: "hint" }, "");
+  const devToolsBody = el("div", {}, [el("p", { class: "hint" }, STRINGS.settings.devToolsHint), devResetBtn, devResetResult]);
+  devToolsBody.style.display = localStorage.getItem(DEV_TOOLS_TOGGLE_KEY) === "1" ? "" : "none";
+  const devToolsCheckbox = el("input", { type: "checkbox", id: "dev-tools-toggle" });
+  devToolsCheckbox.checked = devToolsBody.style.display !== "none";
+  devToolsCheckbox.addEventListener("change", () => {
+    devToolsBody.style.display = devToolsCheckbox.checked ? "" : "none";
+    localStorage.setItem(DEV_TOOLS_TOGGLE_KEY, devToolsCheckbox.checked ? "1" : "0");
+  });
+  devResetBtn.addEventListener("click", async () => {
+    devResetBtn.disabled = true;
+    devResetResult.textContent = "";
+    try {
+      await api("/dev/reset-cooldown", { method: "POST" });
+      devResetResult.textContent = STRINGS.settings.devResetCooldownDone;
+      await refreshAll();
+    } catch (e) {
+      devResetResult.textContent = e.message;
+    } finally {
+      devResetBtn.disabled = false;
+    }
+  });
+
+  const settingsPanel = el("div", { class: "panel" }, [
+    sectionLabel("settings", STRINGS.settings.sectionLabel),
+    el("div", { class: "roster-list" }, [el("div", { class: "history-row" }, [el("span", {}, STRINGS.settings.usernameFieldLabel), el("span", {}, user.username)])]),
+    sectionLabel("guide", STRINGS.settings.privacyPolicySectionLabel),
+    ...privacySections(),
+    el("label", { class: "section-label", style: "margin-top:26px" }, STRINGS.settings.devToolsSectionLabel),
+    el("div", { class: "manual-toggle-row" }, [devToolsCheckbox, el("label", { for: "dev-tools-toggle" }, STRINGS.settings.devToolsToggleLabel)]),
+    devToolsBody,
+    el("label", { class: "section-label danger-label", style: "margin-top:26px" }, STRINGS.settings.dangerZoneSectionLabel),
+    deleteStartBtn,
+    deleteConfirmForm,
+  ]);
+  settingsPanel.style.display = "none";
+
+  // ---- Manual battle: same server-authoritative engine as the auto-resolve buttons, one action
+  // at a time via /battle/manual/*. Session state lives server-side (game/manualBattle.js); this
+  // panel just renders whatever state the server hands back and submits the player's next
+  // choice, the same way the rest of this app never trusts the client with a battle result. ----
+  function hpBarColor(frac) {
+    if (frac > 0.5) return "#3ED17A";
+    if (frac > 0.2) return "#facc15";
+    return "#ef4444";
+  }
+  function manualBar(label, value, max, color) {
+    const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+    return el("div", { class: "manual-bar-row" }, [
+      el("div", { class: "manual-bar-label" }, [el("span", {}, label), el("span", {}, `${value}/${max}`)]),
+      el("div", { class: "manual-bar-track" }, [el("div", { class: "manual-bar-fill", style: `width:${pct}%; background:${color};` })]),
+    ]);
+  }
+  function manualFighterCard(sideLabel, snapshot, isMine, hit) {
+    const f = snapshot.active;
+    const affColor = AFFINITY_COLOR[f.aff] || "#8B8F98";
+    const hpFrac = f.maxHp > 0 ? f.hp / f.maxHp : 0;
+    const bench = snapshot.bench.map((b) => {
+      const known = isMine || !b.hidden;
+      const dotColor = known ? (AFFINITY_COLOR[b.aff] || "#8B8F98") : "transparent";
+      const dot = el("div", {
+        class: `manual-bench-dot ${b.isActive ? "active" : ""} ${!b.alive ? "dead" : ""}`,
+        // An unrevealed opponent is known by class only, so its "?" wears the class color
+        // (typechart.js's TC_CLASS_COLOR) -- the one thing the player legitimately knows about it.
+        style: known ? `background:${dotColor}; border-color:${dotColor};` : `color:${TC_CLASS_COLOR[b.cls] || "#8B8F98"}; border-color:${TC_CLASS_COLOR[b.cls] || "#8B8F98"}; font-weight:700;`,
+        title: known ? replayFighterName(b.aff, b.cls) : STRINGS.manualBattle.unknownFighter(b.cls),
+      }, known ? "" : "?");
+      return dot;
+    });
+    return el("div", { class: `manual-fighter-card ${isMine ? "mine" : "theirs"} ${hit ? "hit-flash" : ""}` }, [
+      el("div", { class: "manual-fighter-side-label" }, sideLabel),
+      el("div", { class: "manual-fighter-name" }, [
+        el("span", { class: "aff-dot", style: `background:${affColor}` }),
+        replayFighterName(f.aff, f.cls),
+        f.level ? el("span", { class: "fighter-level" }, STRINGS.replay.levelLabel(f.level)) : null,
+      ]),
+      manualBar(STRINGS.manualBattle.hpLabel, f.hp, f.maxHp, hpBarColor(hpFrac)),
+      manualBar(STRINGS.manualBattle.manaLabel, f.mana, f.maxMana, "#5a9bc9"),
+      f.statuses.length ? el("div", { class: "manual-status-tags" }, f.statuses.map((s) => el("span", { class: "manual-status-tag" }, s))) : null,
+      bench.length > 1 ? el("div", { class: "manual-bench-strip" }, bench) : null,
+    ]);
+  }
+
+  const manualBattleBox = el("div", {});
+  const manualPanel = el("div", { class: "panel" }, [sectionLabel("swords", STRINGS.manualBattle.sectionLabel), manualBattleBox]);
+  manualPanel.style.display = "none";
+
+  // Tracks the previous render's snapshot purely to detect "this side's HP just dropped" for the
+  // hit-flash animation -- reset to null at both entry points below (a fresh battle start, or
+  // resuming one already in progress) so the very first render of a session never falsely
+  // flashes by comparing against a DIFFERENT battle's leftover state.
+  let prevManualSnapshot = null;
+  function manualSideTookDamage(prev, snap) {
+    if (!prev) return false;
+    const f = snap.active, p = prev.active;
+    return f.aff === p.aff && f.cls === p.cls && f.hp < p.hp;
+  }
+
+  // A queued action that fires on its own (see ladder-streak-system-spec.md's cooldown ring/queue)
+  // happened without anyone watching it -- rather than just posting the final win/loss like a live
+  // click does, this plays the whole battle back turn by turn right here, at a deliberately slow,
+  // legible pace, with the combat log unfolding one step at a time instead of dumping it all at
+  // once. `generation` guards against a stale setTimeout chain overwriting whatever the player's
+  // looking at now if they navigate away mid-playback or a second auto-replay starts first.
+  const AUTO_REPLAY_STEP_MS = 2500; // deliberately slower than even the standalone replay viewer's "Slow" (1200ms) -- this is a passive "watch what happened" moment, not something to rush past
+  let autoReplayGeneration = 0;
+  async function playAutoReplay(battleId, extraText, pendingStreak, intro = STRINGS.battle.autoReplayIntro) {
+    const generation = ++autoReplayGeneration;
+    let record;
+    try {
+      const data = await api(`/battles/${battleId}`);
+      record = data.battle.record;
+    } catch { return; } // best-effort -- a failed fetch just means no inline replay, not a hard error
+    if (generation !== autoReplayGeneration) return; // superseded while fetching
+
+    const steps = withHiddenOpponentBench(flattenToSteps(record));
+    const lastTurnNum = steps[steps.length - 1].turnNum;
+
+    // If this win opened a streak decision, show it immediately -- Bank/Push shouldn't be stuck
+    // waiting behind a slow replay the player might not even be watching -- with the replay
+    // playing out right underneath it in the SAME panel, not a separate screen that then gets
+    // replaced by the decision (which is what made the replay seem to never show at all: it was
+    // there, then instantly swapped out the moment it finished). Otherwise (a plain campaign/
+    // ladder result with nothing pending) it plays in the activity view same as before.
+    let resultContainer;
+    if (pendingStreak) {
+      setCenterView("streak");
+      renderStreakDecision(pendingStreak);
+      startStreakTimers();
+      streakBattleResult.innerHTML = "";
+      resultContainer = streakBattleResult;
+    } else {
+      setCenterView("activity");
+      battleResult.innerHTML = "";
+      resultContainer = battleResult;
+    }
+
+    resultContainer.appendChild(el("p", { class: "hint" }, intro));
+    const turnCounterEl = el("p", { class: "hint" }, "");
+    const fightersBox = el("div", { class: "manual-fighters" });
+    const logBox = el("div", { class: "manual-log" });
+    resultContainer.appendChild(turnCounterEl);
+    resultContainer.appendChild(fightersBox);
+    resultContainer.appendChild(logBox);
+
+    let i = 0, prevStep = null;
+    function step() {
+      if (generation !== autoReplayGeneration) return; // interrupted by navigation or a newer replay
+      const s = steps[i];
+      turnCounterEl.textContent = s.turnNum === 0 ? STRINGS.replay.beforeTurn1 : STRINGS.replay.turnCounter(s.turnNum, lastTurnNum);
+      fightersBox.innerHTML = "";
+      fightersBox.appendChild(manualFighterCard(user.username, s.left, true, manualSideTookDamage(prevStep && prevStep.left, s.left)));
+      fightersBox.appendChild(manualFighterCard(STRINGS.manualBattle.opponentLabel, s.right, false, manualSideTookDamage(prevStep && prevStep.right, s.right)));
+      // formatLogLine (replayFormat.js, shared with battle-replay-viewer.html) collapses a
+      // damage line to "Side: Move: N dmg" with the full formula one click away, instead of
+      // showing the whole raw expression inline -- same treatment the standalone viewer gets.
+      // Same "— Turn N —" / "— Start —" markers the standalone viewer prints (the engine's own
+      // "—" lines are skipped below in favor of these), added once each time the turn changes.
+      if (prevStep === null || s.turnNum !== prevStep.turnNum) {
+        logBox.appendChild(el("div", { class: "turn-marker" }, s.turnNum === 0 ? STRINGS.replay.startMarker : STRINGS.replay.turnMarker(s.turnNum)));
+      }
+      for (const line of s.log) { if (!line.startsWith("—")) logBox.appendChild(el("div", { html: formatLogLine(line) })); }
+      logBox.scrollTop = logBox.scrollHeight;
+      prevStep = s;
+      i++;
+      if (i < steps.length) { setTimeout(step, AUTO_REPLAY_STEP_MS); return; }
+      resultContainer.appendChild(resultBanner(record.winner, survivorScore(record), extraText));
+      resultContainer.appendChild(replayLink(battleId));
+    }
+    step();
+  }
+
+  async function startManualBattle(mode, cls) {
+    setCenterView("manual");
+    manualBattleBox.innerHTML = "";
+    prevManualSnapshot = null;
+    const opponentLabel = mode === "ladder" ? STRINGS.battle.farmLadder(cls) : STRINGS.battle.fightCampaign;
+    manualBattleBox.appendChild(el("p", { class: "empty-note" }, STRINGS.manualBattle.starting(opponentLabel)));
+    try {
+      const data = await api("/battle/manual/start", { method: "POST", body: JSON.stringify({ mode, cls }) });
+      renderManualBattleState(data.state);
+    } catch (e) {
+      setCenterView("activity");
+      battleError.textContent = e.message;
+      battleError.classList.add("show");
+    }
+  }
+
+  async function resumeManualBattleIfAny() {
+    try {
+      const data = await api("/battle/manual/state");
+      setCenterView("manual");
+      prevManualSnapshot = null;
+      renderManualBattleState(data.state);
+    } catch (e) { /* no manual battle in progress -- nothing to resume */ }
+  }
+
+  async function submitManualAction(actionId, allBtns) {
+    if (allBtns) allBtns.forEach((b) => (b.disabled = true));
+    try {
+      const data = await api("/battle/manual/action", { method: "POST", body: JSON.stringify({ actionId }) });
+      if (data.finished) {
+        setCenterView("activity");
+        battleError.classList.remove("show");
+        battleResult.innerHTML = "";
+        const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : "";
+        battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
+        battleResult.appendChild(replayLink(data.battleId));
+        appendTeammateGrantedNotices(battleResult, data.teammatesGranted);
+        await refreshAll();
+      } else {
+        renderManualBattleState(data.state);
+      }
+    } catch (e) {
+      const errBox = el("div", { class: "error-box show" }, e.message);
+      manualBattleBox.insertBefore(errBox, manualBattleBox.firstChild);
+      if (allBtns) allBtns.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  const manualForfeitBtn = el("button", { class: "secondary btn-danger" }, STRINGS.manualBattle.forfeitButton);
+  manualForfeitBtn.addEventListener("click", async () => {
+    if (!confirm(STRINGS.manualBattle.forfeitConfirm)) return;
+    manualForfeitBtn.disabled = true;
+    try {
+      await api("/battle/manual/forfeit", { method: "POST" });
+      setCenterView("activity");
+    } finally {
+      manualForfeitBtn.disabled = false;
+    }
+  });
+
+  function renderManualBattleState(state) {
+    const hitLeft = manualSideTookDamage(prevManualSnapshot && prevManualSnapshot.left, state.left);
+    const hitRight = manualSideTookDamage(prevManualSnapshot && prevManualSnapshot.right, state.right);
+    prevManualSnapshot = state;
+    manualBattleBox.innerHTML = "";
+    manualBattleBox.appendChild(el("div", { class: "manual-fighters" }, [
+      manualFighterCard(user.username, state.left, true, hitLeft),
+      manualFighterCard(STRINGS.manualBattle.opponentLabel, state.right, false, hitRight),
+    ]));
+
+    if (state.lastTurn && state.lastTurn.log.length) {
+      manualBattleBox.appendChild(el("div", { class: "manual-log" }, state.lastTurn.log.map((line) => el("p", { class: "manual-log-line" }, line))));
+    }
+
+    const legal = state.legalActions;
+    const allBtns = [];
+    if (state.awaitingForcedSwitch) {
+      manualBattleBox.appendChild(el("p", { class: "manual-forced-switch-note" }, STRINGS.manualBattle.chooseReplacementPrompt));
+      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [
+        el("div", { class: "slot-options" }, legal.switches.map((s) => {
+          const btn = el("button", { class: "slot-btn" }, STRINGS.manualBattle.switchToLabel(s.aff, s.cls));
+          btn.addEventListener("click", () => submitManualAction(s.id, allBtns));
+          allBtns.push(btn);
+          return btn;
+        })),
+      ]));
+      return;
+    }
+
+    if (legal.moves.length) {
+      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [
+        el("div", { class: "slot-options" }, legal.moves.map((m) => {
+          const btn = el("button", { class: "slot-btn", title: m.note || "" }, `${m.name} (${m.manaCost} mana)`);
+          btn.disabled = !m.affordable;
+          btn.addEventListener("click", () => submitManualAction(m.id, allBtns));
+          allBtns.push(btn);
+          return btn;
+        })),
+      ]));
+    }
+    if (legal.special) {
+      const btn = el("button", { class: "slot-btn", title: legal.special.note || "" }, `${STRINGS.manualBattle.specialLabel}: ${legal.special.name} (${legal.special.manaCost} mana)`);
+      btn.disabled = !legal.special.affordable;
+      btn.addEventListener("click", () => submitManualAction(legal.special.id, allBtns));
+      allBtns.push(btn);
+      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [el("div", { class: "slot-options" }, [btn])]));
+    }
+    if (legal.switches.length) {
+      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [
+        el("div", { class: "slot-label" }, STRINGS.manualBattle.switchSectionLabel),
+        el("div", { class: "slot-options" }, legal.switches.map((s) => {
+          const btn = el("button", { class: "slot-btn" }, STRINGS.manualBattle.switchToLabel(s.aff, s.cls));
+          btn.addEventListener("click", () => submitManualAction(s.id, allBtns));
+          allBtns.push(btn);
+          return btn;
+        })),
+      ]));
+    }
+    if (!legal.moves.length && !legal.special && !legal.switches.length) {
+      manualBattleBox.appendChild(el("p", { class: "empty-note" }, STRINGS.manualBattle.noLegalActions));
+    }
+    manualBattleBox.appendChild(el("div", { class: "manual-actions-footer" }, [manualForfeitBtn]));
+  }
+
+  // ---- Ladder streak: push-your-luck PvE ladder farming (see ladder-streak-system-spec.md).
+  // The decision screen is persistent server-side state (a ladder_streaks row), not client-only --
+  // same treatment as the manual battle session above, and for the same reason: a reload,
+  // reconnect, or the 3-minute window elapsing while the tab is closed all have to resume/resolve
+  // correctly, not just whatever happened to be sitting in memory in this tab. ----
+  const streakBattleResult = el("div", {});
+  const streakDecisionBox = el("div", {});
+  // Decision controls come first (always immediately actionable, never buried below a slow
+  // replay), the battle result/notice area sits right under it -- same panel, not a screen that
+  // gets replaced once the decision appears (see playAutoReplay).
+  const streakBox = el("div", {}, [streakDecisionBox, streakBattleResult]);
+  const streakPanel = el("div", { class: "panel" }, [sectionLabel("swords", STRINGS.ladderStreak.sectionLabel), streakBox]);
+  streakPanel.style.display = "none";
+
+  // Uses the SAME clock the header ring runs on (cooldownEndsAtMs/tickCooldownVisual, set by
+  // renderCooldown) rather than a second, separate countdown -- a pending streak decision IS what
+  // the ring is currently timing, so there's no reason for two timers to exist for one deadline.
+  let streakCountdownEl = null;
+  let streakPollInterval = null;
+  function stopStreakTimers() {
+    if (streakPollInterval) { clearInterval(streakPollInterval); streakPollInterval = null; }
+  }
+  function streakCountdownText() {
+    if (cooldownEndsAtMs === null) return STRINGS.ladderStreak.decisionOverdue;
+    const remaining = cooldownEndsAtMs - Date.now();
+    return remaining > 0 ? STRINGS.ladderStreak.decideWithin(formatCountdown(remaining)) : STRINGS.ladderStreak.decisionOverdue;
+  }
+
+  function renderStreakDecision(streak) {
+    streakDecisionBox.innerHTML = "";
+    if (!streak) return;
+
+    streakDecisionBox.appendChild(el("div", { class: "btn-row" }, [
+      el("span", { class: "teams-summary-pill" }, STRINGS.ladderStreak.ladderBadge(streak.ladderClass)),
+      el("span", { class: "teams-summary-pill" }, STRINGS.ladderStreak.depthBadge(streak.depth)),
+    ]));
+    streakCountdownEl = el("p", { class: "hint" }, streakCountdownText());
+    streakDecisionBox.appendChild(streakCountdownEl);
+    streakDecisionBox.appendChild(el("p", { class: "hint" }, STRINGS.ladderStreak.policyPreviewLine(streak.policyPreview === "push" ? STRINGS.ladderStreak.policyPush : STRINGS.ladderStreak.policyBank)));
+
+    if (streak.pendingIntent === "push") {
+      streakDecisionBox.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.pushQueuedNotice));
+    }
+
+    const bankBtn = el("button", { class: "secondary" }, STRINGS.ladderStreak.bankButton);
+    const pushBtn = el("button", { class: "primary" }, STRINGS.ladderStreak.pushButton);
+    bankBtn.title = STRINGS.ladderStreak.bankHint;
+    pushBtn.title = STRINGS.ladderStreak.pushHint;
+    pushBtn.disabled = streak.pendingIntent === "push"; // already locked in -- nothing left to click
+    bankBtn.addEventListener("click", () => submitStreakDecision("bank", [bankBtn, pushBtn]));
+    pushBtn.addEventListener("click", () => submitStreakDecision("push", [bankBtn, pushBtn]));
+    streakDecisionBox.appendChild(el("div", { class: "btn-row decision-btn-row" }, [bankBtn, pushBtn]));
+  }
+
+  // Push never fires immediately now -- there's no resource to spend early with, so clicking it
+  // just locks in the choice for when the ring (the decision window) finishes on its own.
+  async function submitStreakDecision(action, allBtns) {
+    if (allBtns) allBtns.forEach((b) => (b.disabled = true));
+    try {
+      const data = await api("/ladder/streak/decide", { method: "POST", body: JSON.stringify({ action }) });
+      if (data.action === "bank") {
+        stopStreakTimers();
+        setCenterView("activity");
+        battleResult.innerHTML = "";
+        battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.bankedNotice()));
+      } else {
+        streakBattleResult.innerHTML = "";
+        streakBattleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.pushQueuedNotice));
+        renderStreakDecision(data.streak);
+      }
+      await refreshAll();
+    } catch (e) {
+      const errBox = el("div", { class: "error-box show" }, e.message);
+      streakDecisionBox.insertBefore(errBox, streakDecisionBox.firstChild);
+    } finally {
+      if (allBtns) allBtns.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  // A background 5s poll catches anything that changed server-side without a live click here --
+  // the window elapsing and the active policy (or a locked-in Push) firing. Stops the moment the
+  // panel isn't the one showing (leaving it running would just be wasted requests for a screen
+  // nobody's looking at). The per-second countdown text itself piggybacks on the header ring's own
+  // global tick (see the bottom of renderDashboard), not a separate interval here.
+  function startStreakTimers() {
+    stopStreakTimers();
+    streakPollInterval = setInterval(async () => {
+      try {
+        // Routed through refreshAll (not a separate /ladder/streak/status-only call) so an
+        // auto-fired push updates the header's coin/token stats and battle history immediately,
+        // not just the ring/decision box -- those balances change every time a leg resolves.
+        const { streak } = await refreshAll();
+        if (!streak) { stopStreakTimers(); setCenterView("activity"); return; }
+        renderStreakDecision(streak);
+      } catch { /* transient network hiccup -- next poll retries */ }
+    }, 5000);
+  }
+
+  async function startStreakLadder(cls) {
+    setCenterView("streak");
+    streakBattleResult.innerHTML = "";
+    streakDecisionBox.innerHTML = "";
+    streakDecisionBox.appendChild(el("p", { class: "empty-note" }, STRINGS.ladderStreak.starting(cls)));
+    try {
+      const data = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls }) });
+      streakDecisionBox.innerHTML = "";
+      if (data.queued) {
+        // The ring's already running from something else -- this just became the one queued
+        // action, tracked by the header ring; there's no dedicated screen to show yet.
+        setCenterView("activity");
+        renderCooldown({ endsAt: data.cooldownEndsAt, queued: null, repeat: { kind: "ladder", cls } });
+        battleResult.innerHTML = "";
+        battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindLadder(cls))));
+      } else if (data.winner === "L") {
+        await playAutoReplay(data.battleId, STRINGS.battle.rewardTokens(data.tokensAwarded), data.streak, STRINGS.battle.liveReplayIntro);
+      } else {
+        // A fresh-attempt loss just ends the attempt -- nothing pending, so this belongs in the
+        // activity view's own result area, same as the old single-fight ladder's loss did.
+        setCenterView("activity");
+        battleResult.innerHTML = "";
+        battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.freshLossNotice));
+        battleResult.appendChild(replayLink(data.battleId));
+      }
+      await refreshAll();
+    } catch (e) {
+      setCenterView("activity");
+      battleError.textContent = e.message;
+      battleError.classList.add("show");
+    }
+  }
+
+
+  // ---- Ladder policy: purchasable bank/push automation for the streak above (see
+  // game/ladderStreaks.js's POLICIES). Sequential unlock tiers, same framing as Tactics. ----
+  const policyBox = el("div", { class: "roster-list" });
+  const policyPanel = el("div", { class: "panel" }, [sectionLabel("settings", STRINGS.ladderStreak.policiesSectionLabel), el("p", { class: "hint" }, STRINGS.ladderStreak.policiesHint), policyBox]);
+  policyPanel.style.display = "none";
+
+  async function refreshPolicies() {
+    const data = await api("/ladder/policies");
+    policyBox.innerHTML = "";
+    for (const p of data.policies) {
+      const unlocked = data.unlockedTier >= p.tier;
+      const isActive = data.active.policy === p.id;
+      const row = el("div", { class: "roster-row" });
+      row.appendChild(el("div", {}, [
+        el("div", {}, STRINGS.ladderStreak.policyNames[p.id]),
+        el("div", { class: "hint" }, STRINGS.ladderStreak.policyDescriptions[p.id]),
+      ]));
+      const controls = el("div", { class: "btn-row" });
+      const errBox = el("div", { class: "error-box" });
+      if (!unlocked) {
+        const canUnlockNow = data.unlockedTier === p.tier - 1;
+        const unlockBtn = el("button", { class: "secondary" }, canUnlockNow ? STRINGS.ladderStreak.unlockButton(p.unlockCost) : STRINGS.ladderStreak.lockedTag);
+        unlockBtn.disabled = !canUnlockNow;
+        unlockBtn.addEventListener("click", async () => {
+          unlockBtn.disabled = true;
+          try { await api("/ladder/policies/unlock", { method: "POST" }); await refreshPolicies(); await refreshAll(); }
+          catch (e) { errBox.textContent = e.message; errBox.classList.add("show"); unlockBtn.disabled = false; }
+        });
+        controls.appendChild(unlockBtn);
+      } else {
+        // push_to_fixed_depth carries a target-depth number alongside "which policy is active" --
+        // shown/editable inline whenever this policy is unlocked, not just while it's the active
+        // one, so switching to it and setting its depth can happen in either order.
+        const depthField = p.id === "push_to_fixed_depth"
+          ? el("input", { type: "number", min: "1", step: "1", value: String((isActive && data.active.depth) || 3), style: "width:60px" })
+          : null;
+        const activateBtn = el("button", { class: isActive ? "secondary" : "primary" }, isActive ? STRINGS.ladderStreak.activeTag : STRINGS.ladderStreak.useButton);
+        activateBtn.disabled = isActive && p.id !== "push_to_fixed_depth"; // fixed-depth stays clickable so a changed depth can be re-saved
+        activateBtn.addEventListener("click", async () => {
+          const depth = depthField ? parseInt(depthField.value, 10) : undefined;
+          if (depthField && (!Number.isInteger(depth) || depth < 1)) { errBox.textContent = STRINGS.ladderStreak.depthInputLabel; errBox.classList.add("show"); return; }
+          activateBtn.disabled = true;
+          try { await api("/ladder/policies/active", { method: "POST", body: JSON.stringify({ policy: p.id, depth }) }); await refreshPolicies(); }
+          catch (e) { errBox.textContent = e.message; errBox.classList.add("show"); }
+          finally { activateBtn.disabled = isActive && p.id !== "push_to_fixed_depth"; }
+        });
+        if (depthField) controls.appendChild(el("div", { class: "field-small" }, [el("label", {}, STRINGS.ladderStreak.depthInputLabel), depthField]));
+        controls.appendChild(activateBtn);
+      }
+      row.appendChild(controls);
+      policyBox.appendChild(row);
+      policyBox.appendChild(errBox);
+    }
+  }
+
+  // ---- Tactics shop: account-wide purchases of conditions/actions/rule-slots/fallback-config
+  // (see tactics-system-spec.md and game/tactics.js). Unlike ladder policies, conditions and
+  // actions are independently purchasable in any order -- only rule slots are sequential. ----
+  const tacticsShopBox = el("div", { class: "roster-list" });
+  const tacticsPanel = el("div", { class: "panel" }, [sectionLabel("settings", STRINGS.tactics.sectionLabel), el("p", { class: "hint" }, STRINGS.tactics.shopHint), tacticsShopBox]);
+  tacticsPanel.style.display = "none";
+
+  function tacticsUnlockRow(label, description, isUnlocked, cost, onUnlock) {
+    const row = el("div", { class: "roster-row" });
+    row.appendChild(el("div", {}, [el("div", {}, label), el("div", { class: "hint" }, description)]));
+    const errBox = el("div", { class: "error-box" });
+    if (isUnlocked) {
+      row.appendChild(el("span", { class: "badge active" }, STRINGS.tactics.unlockedTag));
+    } else {
+      const unlockBtn = el("button", { class: "secondary" }, STRINGS.tactics.unlockButton(cost));
+      unlockBtn.addEventListener("click", async () => {
+        unlockBtn.disabled = true;
+        try { await onUnlock(); await refreshTacticsShop(); await refreshAll(); }
+        catch (e) { errBox.textContent = STRINGS.tactics.unlockFailed(e.message); errBox.classList.add("show"); unlockBtn.disabled = false; }
+      });
+      row.appendChild(unlockBtn);
+    }
+    return [row, errBox];
+  }
+
+  async function refreshTacticsShop() {
+    const data = await api("/tactics/catalog");
+    tacticsShopBox.innerHTML = "";
+    tacticsShopBox.appendChild(el("div", { class: "slot-label" }, STRINGS.tactics.conditionsHeading));
+    for (const c of data.conditions) {
+      for (const node of tacticsUnlockRow(
+        STRINGS.tactics.conditionNames[c.id] || c.id, STRINGS.tactics.conditionDescriptions[c.id] || "",
+        data.unlocks.conditions.includes(c.id), c.cost,
+        () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "condition", id: c.id }) })
+      )) tacticsShopBox.appendChild(node);
+    }
+    tacticsShopBox.appendChild(el("div", { class: "slot-label" }, STRINGS.tactics.actionsHeading));
+    for (const a of data.actions) {
+      for (const node of tacticsUnlockRow(
+        STRINGS.tactics.actionNames[a.id] || a.id, "",
+        data.unlocks.actions.includes(a.id), a.cost,
+        () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "action", id: a.id }) })
+      )) tacticsShopBox.appendChild(node);
+    }
+    tacticsShopBox.appendChild(el("div", { class: "slot-label" }, STRINGS.tactics.ruleSlotsHeading));
+    const nextSlot = data.ruleSlotCosts.find((s) => s.slot === data.unlocks.ruleSlots + 1);
+    for (const node of tacticsUnlockRow(
+      STRINGS.tactics.ruleSlotLabel(data.unlocks.ruleSlots + 1), "",
+      !nextSlot, nextSlot ? nextSlot.cost : 0,
+      () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "ruleSlot" }) })
+    )) tacticsShopBox.appendChild(node);
+    for (const node of tacticsUnlockRow(
+      STRINGS.tactics.fallbackUnlockLabel, STRINGS.tactics.fallbackUnlockDescription,
+      data.unlocks.fallbackConfigurable, data.fallbackUnlockCost,
+      () => api("/tactics/unlock", { method: "POST", body: JSON.stringify({ type: "fallback" }) })
+    )) tacticsShopBox.appendChild(node);
+  }
+
+  // ---- Center view switching: Activity is home; Market/Leaderboard/Guide/Settings each swap
+  // in over it rather than living as separate pages, so the layout (header/sidebars/chat) never
+  // has to rebuild. ----
+  const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("coins", 15) }), STRINGS.battle.navMarket]);
+  const leaderboardNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("leaderboard", 15) }), STRINGS.battle.navLeaderboard]);
+  const guideNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("guide", 15) }), STRINGS.battle.navGuide]);
+  const policyNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("history", 15) }), STRINGS.ladderStreak.policiesSectionLabel]);
+  const tacticsNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("swords", 15) }), STRINGS.tactics.sectionLabel]);
+  const settingsNavBtn = el("button", { class: "nav-btn settings-nav-btn" }, [el("span", { html: icon("settings", 15) }), STRINGS.battle.navSettings]);
+
+  const CENTER_VIEWS = { activity: activityView, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, policy: policyPanel, tactics: tacticsPanel, settings: settingsPanel, manual: manualPanel, streak: streakPanel };
+  const NAV_BUTTONS = { market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, policy: policyNavBtn, tactics: tacticsNavBtn, settings: settingsNavBtn };
+  let currentCenterView = "activity";
+  function setCenterView(view) {
+    if (currentCenterView === "streak" && view !== "streak") stopStreakTimers(); // no point polling a screen nobody's looking at
+    currentCenterView = view;
+    for (const [name, el2] of Object.entries(CENTER_VIEWS)) el2.style.display = name === view ? "" : "none";
+    for (const [name, btn] of Object.entries(NAV_BUTTONS)) btn.classList.toggle("active", name === view);
+    if (view === "market") refreshMarket().catch(() => {});
+    if (view === "leaderboard") refreshLeaderboard().catch(() => {});
+    if (view === "policy") refreshPolicies().catch(() => {});
+    if (view === "tactics") refreshTacticsShop().catch(() => {});
+  }
+  function toggleCenterView(view) { setCenterView(currentCenterView === view ? "activity" : view); }
+  marketNavBtn.addEventListener("click", () => toggleCenterView("market"));
+  leaderboardNavBtn.addEventListener("click", () => toggleCenterView("leaderboard"));
+  guideNavBtn.addEventListener("click", () => toggleCenterView("guide"));
+  policyNavBtn.addEventListener("click", () => toggleCenterView("policy"));
+  tacticsNavBtn.addEventListener("click", () => toggleCenterView("tactics"));
+  settingsNavBtn.addEventListener("click", () => toggleCenterView("settings"));
+
+  // ---- Layout ----
+  const leftSidebar = el("div", { class: "sidebar left" }, [
+    el("div", { class: "sidebar-panel sidebar-panel-column" }, [
+      el("div", {}, [
+        sectionLabel("swords", STRINGS.battle.sectionLabel),
+        subtitle,
+        el("div", { class: "btn-row" }, [campaignBtn, ...Object.values(ladderBtns)]),
+        manualToggleRow,
+        manualToggleHint,
+        battleError,
+        sectionLabel("coins", STRINGS.battle.browseSectionLabel),
+        marketNavBtn,
+        leaderboardNavBtn,
+        guideNavBtn,
+        policyNavBtn,
+        tacticsNavBtn,
+      ]),
+      // Pinned to the bottom of the sidebar regardless of how much sits above it -- Settings
+      // belongs at the end of the left nav, not floated in the header where it reads as a
+      // light/dark mode toggle instead.
+      settingsNavBtn,
+    ]),
+  ]);
+  const leftControls = sidebarToggle("left", leftSidebar);
+  leftSidebar.insertBefore(leftControls.rail, leftSidebar.firstChild);
+  leftSidebar.appendChild(leftControls.resizeHandle);
+
+  const rightSidebar = el("div", { class: "sidebar right" }, [
+    el("div", { class: "sidebar-panel" }, [
+      sectionLabel("users", STRINGS.roster.sectionLabel),
+      teamStrip,
+      rosterBox,
+      el("div", { class: "create-form" }, [createBtn]),
+      createError,
+    ]),
+  ]);
+  const rightControls = sidebarToggle("right", rightSidebar);
+  rightSidebar.insertBefore(rightControls.resizeHandle, rightSidebar.firstChild);
+  rightSidebar.appendChild(rightControls.rail);
+
+  const shell = el("div", { class: "app-shell" }, [
+    el("div", { class: "app-header" }, [
+      el("div", { class: "identity" }, [
+        el("h1", {}, [el("span", { html: icon("swords", 18) }), STRINGS.dashboard.header.welcome(user.username)]),
+      ]),
+      cooldownWidget,
+      el("div", { class: "header-stats" }, [
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.coin), statCoin]),
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.magic), statMagic]),
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.melee), statMelee]),
+        el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.ranged), statRanged]),
+      ]),
+    ]),
+    el("div", { class: "app-body" }, [
+      leftSidebar,
+      el("div", { class: "app-center" }, [
+        el("div", { class: "app-main" }, [
+          activityView,
+          marketPanel,
+          leaderboardPanel,
+          guidePanel,
+          policyPanel,
+          tacticsPanel,
+          settingsPanel,
+          manualPanel,
+          streakPanel,
+        ]),
+        chatPanel,
+      ]),
+      rightSidebar,
+    ]),
+  ]);
+  root.appendChild(shell);
+  if (!battleResult.childNodes.length) battleResult.appendChild(el("div", { class: "empty-note" }, STRINGS.battle.noResultYet));
+
+  // The active team's affinity composition at a glance -- one swatch per tier slot. This reads
+  // a real mechanical fact (does this team have any coverage diversity, or is it one affinity
+  // deep and exposed to a single hard counter) rather than just decorating the roster.
+  function renderTeamStrip(roster, tier) {
+    teamStrip.innerHTML = "";
+    const bySlot = new Map(roster.filter((c) => c.slot_position !== null).map((c) => [c.slot_position, c]));
+    for (let i = 0; i < tier; i++) {
+      const c = bySlot.get(i);
+      if (!c) {
+        teamStrip.appendChild(el("div", { class: "team-swatch empty" }, `${i + 1}`));
+        continue;
+      }
+      const color = AFFINITY_COLOR[c.aff] || "#8B8F98";
+      teamStrip.appendChild(el("div", {
+        class: "team-swatch", title: STRINGS.roster.nameDisplay(c.aff, c.cls),
+        style: `background:${color}; color:${textColorFor(color)};`,
+      }, AFFINITY_LABEL[c.aff] || c.aff));
+    }
+  }
+
+  function renderRoster(roster, tier) {
+    rosterBox.innerHTML = "";
+    if (!roster.length) {
+      rosterBox.appendChild(el("div", { class: "roster-row empty" }, STRINGS.roster.empty));
+      return;
+    }
+    const takenSlots = new Set(roster.filter((c) => c.slot_position !== null).map((c) => c.slot_position));
+    let nextFreeSlot = null;
+    for (let i = 0; i < tier; i++) if (!takenSlots.has(i)) { nextFreeSlot = i; break; }
+
+    for (const c of roster) {
+      const isActive = c.slot_position !== null;
+      const isOpen = expandedCharId === c.id;
+
+      const toggleBtn = el("button", { class: "secondary" }, isActive ? STRINGS.roster.benchButton : STRINGS.roster.activateButton);
+      toggleBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        toggleBtn.disabled = true;
+        try {
+          if (isActive) {
+            await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: null }) });
+          } else if (nextFreeSlot !== null) {
+            await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: nextFreeSlot }) });
+          } else {
+            // No free slot -- swap in for whoever's occupying slot 0 (the only slot at Tier 1,
+            // and the predictable choice at any tier): free that slot first, then take it. This
+            // is the only way to bring in a benched character (e.g. an early-game-track
+            // teammate, see game/earlyGameTrack.js) once the roster is already full for the
+            // tier -- previously this button was just disabled here instead.
+            const occupant = roster.find((r) => r.slot_position === 0);
+            if (occupant) await api(`/characters/${occupant.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: null }) });
+            await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: 0 }) });
+          }
+          await refreshAll();
+        } catch (err) {
+          createError.textContent = err.message;
+          createError.classList.add("show");
+          toggleBtn.disabled = false;
+        }
+      });
+
+      const affColor = AFFINITY_COLOR[c.aff] || "#8B8F98";
+      const restTint = tintBg(affColor, isOpen ? 0.1 : 0.05);
+      const row = el("div", {
+        class: "char-row",
+        style: `border-left-color:${affColor}; background:${restTint}; --dot-glow:${affColor};`,
+        onclick: () => { expandedCharId = isOpen ? null : c.id; renderRoster(roster, tier); },
+        onmouseenter: (e) => { e.currentTarget.style.background = tintBg(affColor, isOpen ? 0.16 : 0.11); },
+        onmouseleave: (e) => { e.currentTarget.style.background = restTint; },
+      }, [
+        el("span", { class: "name" }, [
+          renderBadgeIcon(c.aff, 16),
+          STRINGS.roster.nameDisplay(c.aff, c.cls),
+          el("span", { class: "level-badge" }, STRINGS.roster.levelBadge(c.level)),
+        ]),
+        el("div", { class: "actions" }, [
+          el("span", { class: `badge ${isActive ? "active" : ""}` }, isActive ? STRINGS.roster.activeSlot(c.slot_position) : STRINGS.roster.benched),
+          toggleBtn,
+          el("span", { class: `chevron ${isOpen ? "open" : ""}`, html: "&#9656;" }),
+        ]),
+      ]);
+      rosterBox.appendChild(row);
+      if (isOpen) rosterBox.appendChild(buildCharEditor(c));
+    }
+  }
+
+  // The team editor for one character: boots + Slot 3/4/Special, all editable any time, each
+  // saved the instant it's clicked (no separate save step) via POST /characters/:id/loadout.
+  // Slot 1/2 are shown for context but aren't choices -- they're automatic (own basic, fixed
+  // signature), same as the real battle engine treats them.
+  // Character level: a meta-progression stat (see /characters/:id/levelup in index.js), not a
+  // battle-setup choice like boots/loadout below -- shown as its own block for that reason. Cap
+  // is account-wide (state.user.campaign_levels_beaten + 1), not per-character, so leveling one
+  // fighter up doesn't cost any other fighter's headroom, but the ceiling itself only rises by
+  // beating more campaign levels.
+  function buildLevelUpRow(c) {
+    const cap = (state.user.campaign_levels_beaten || 0) + 1;
+    const atCap = c.level >= cap;
+    const cost = c.level;
+    const levelUpBtn = el("button", { class: "secondary" }, c.cls === "Wark" ? STRINGS.roster.levelUpCostWark(cost) : STRINGS.roster.levelUpCost(cost, c.cls));
+    levelUpBtn.disabled = atCap;
+    levelUpBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      levelUpBtn.disabled = true;
+      try {
+        await api(`/characters/${c.id}/levelup`, { method: "POST" });
+        await refreshAll();
+      } catch (err) {
+        createError.textContent = STRINGS.roster.levelUpFailed(err.message);
+        createError.classList.add("show");
+        levelUpBtn.disabled = false;
+      }
+    });
+    return el("div", { class: "slot-block" }, [
+      el("div", { class: "slot-label" }, STRINGS.roster.levelSectionLabel(c.level)),
+      el("div", { class: "level-up-row" }, [levelUpBtn]),
+      atCap ? el("div", { class: "level-up-cap-note" }, STRINGS.roster.levelCapNote(cap)) : null,
+    ]);
+  }
+
+  // ---- Per-character Tactics rule builder (see tactics-system-spec.md and game/tactics.js) --
+  // only reachable once this character is level 11+; below that, computeFighterMoves gates
+  // Signature at the exact same threshold, so there's nothing meaningful to author yet anyway.
+  // Uses <select>/<input> form controls (not the button-grid slotBlock pattern used elsewhere in
+  // this editor) since a rule has several small interdependent fields -- condition type, its
+  // value, action type, its value -- that read better as a compact row than as button grids. ----
+  function conditionTypeSelect(rule, catalog, rerender) {
+    const options = catalog.conditions.filter((c) => catalog.unlocks.conditions.includes(c.id));
+    const select = el("select", {}, options.map((c) => el("option", { value: c.id }, STRINGS.tactics.conditionNames[c.id] || c.id)));
+    select.value = rule.condition.type;
+    select.addEventListener("change", () => { rule.condition = { type: select.value }; rerender(); });
+    return select;
+  }
+  function conditionValueControl(condition, catalog) {
+    const def = catalog.conditions.find((c) => c.id === condition.type);
+    if (!def || !def.needsValue) return null;
+    if (def.needsValue === "percent") {
+      if (condition.value === undefined) condition.value = 50;
+      const input = el("input", { type: "number", min: "1", max: "99", step: "1", value: String(condition.value), style: "width:60px" });
+      input.addEventListener("change", () => { condition.value = Math.min(99, Math.max(1, parseInt(input.value, 10) || 1)); });
+      return el("span", { class: "tactics-inline" }, [input, STRINGS.tactics.percentSuffix]);
+    }
+    if (def.needsValue === "statusKey" || def.needsValue === "affinity") {
+      const choices = def.needsValue === "statusKey" ? catalog.statusKeys : catalog.affinities;
+      const labelFor = (v) => (def.needsValue === "statusKey" ? (STRINGS.tactics.statusKeyLabels[v] || v) : v);
+      if (!choices.includes(condition.value)) condition.value = choices[0];
+      const select = el("select", {}, choices.map((v) => el("option", { value: v }, labelFor(v))));
+      select.value = condition.value;
+      select.addEventListener("change", () => { condition.value = select.value; });
+      return select;
+    }
+    return null;
+  }
+  function actionTypeSelect(actionRef, catalog, rerender) {
+    const options = catalog.actions.filter((a) => catalog.unlocks.actions.includes(a.id));
+    const select = el("select", {}, options.map((a) => el("option", { value: a.id }, STRINGS.tactics.actionNames[a.id] || a.id)));
+    select.value = actionRef.type;
+    select.addEventListener("change", () => {
+      Object.keys(actionRef).forEach((k) => delete actionRef[k]);
+      actionRef.type = select.value;
+      rerender();
+    });
+    return select;
+  }
+  function actionValueControl(actionRef) {
+    if (actionRef.type !== "switch") return null;
+    if (!Number.isInteger(actionRef.targetSlot)) actionRef.targetSlot = 0;
+    const select = el("select", {}, [0, 1, 2, 3, 4].map((n) => el("option", { value: String(n) }, STRINGS.tactics.switchTargetLabel(n))));
+    select.value = String(actionRef.targetSlot);
+    select.addEventListener("change", () => { actionRef.targetSlot = parseInt(select.value, 10); });
+    return select;
+  }
+
+  function renderTacticsEditor(container, c, tacticsInit, catalog) {
+    let rules = tacticsInit.rules.map((r) => ({ condition: { ...r.condition }, action: { ...r.action } }));
+    let fallback = { ...tacticsInit.fallback };
+    const hasAnyUnlock = catalog.unlocks.conditions.length > 0 && catalog.unlocks.actions.length > 0;
+    const body = el("div", {});
+    const errBox = el("div", { class: "error-box" });
+
+    function rerender() {
+      body.innerHTML = "";
+      if (!hasAnyUnlock) body.appendChild(el("div", { class: "hint" }, STRINGS.tactics.shopHint));
+      rules.forEach((rule, i) => {
+        const removeBtn = el("button", { class: "secondary" }, STRINGS.tactics.removeRuleButton);
+        removeBtn.addEventListener("click", () => { rules.splice(i, 1); rerender(); });
+        body.appendChild(el("div", { class: "roster-row tactics-rule-row" }, [
+          el("div", {}, STRINGS.tactics.ruleRowLabel(i + 1)),
+          el("span", {}, STRINGS.tactics.ifLabel), conditionTypeSelect(rule, catalog, rerender), conditionValueControl(rule.condition, catalog),
+          el("span", {}, STRINGS.tactics.thenLabel), actionTypeSelect(rule.action, catalog, rerender), actionValueControl(rule.action),
+          removeBtn,
+        ]));
+      });
+      const addBtn = el("button", { class: "secondary" }, STRINGS.tactics.addRuleButton);
+      addBtn.disabled = !hasAnyUnlock || rules.length >= catalog.unlocks.ruleSlots;
+      addBtn.addEventListener("click", () => {
+        rules.push({ condition: { type: catalog.unlocks.conditions[0] }, action: { type: catalog.unlocks.actions[0] } });
+        rerender();
+      });
+      body.appendChild(addBtn);
+
+      const fallbackRow = el("div", { class: "roster-row" }, [el("div", {}, STRINGS.tactics.fallbackSectionLabel)]);
+      if (catalog.unlocks.fallbackConfigurable) {
+        const fbOptions = [{ id: "slot1" }, ...catalog.actions.filter((a) => catalog.unlocks.actions.includes(a.id))];
+        const fbSelect = el("select", {}, fbOptions.map((a) => el("option", { value: a.id }, a.id === "slot1" ? STRINGS.tactics.fallbackHardcodedLabel : (STRINGS.tactics.actionNames[a.id] || a.id))));
+        fbSelect.value = fallback.type;
+        fbSelect.addEventListener("change", () => { fallback = { type: fbSelect.value }; rerender(); });
+        fallbackRow.appendChild(fbSelect);
+        const fbValue = actionValueControl(fallback);
+        if (fbValue) fallbackRow.appendChild(fbValue);
+      } else {
+        fallbackRow.appendChild(el("div", { class: "hint" }, STRINGS.tactics.fallbackHardcodedLabel));
+      }
+      body.appendChild(fallbackRow);
+    }
+    rerender();
+
+    const saveBtn = el("button", { class: "primary" }, STRINGS.tactics.saveRulesButton);
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      try {
+        await api(`/characters/${c.id}/tactics`, { method: "PUT", body: JSON.stringify({ rules, fallback }) });
+        errBox.classList.remove("show");
+      } catch (e) {
+        errBox.textContent = STRINGS.tactics.saveRulesFailed(e.message);
+        errBox.classList.add("show");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    container.appendChild(el("div", { class: "hint" }, STRINGS.tactics.editorHint));
+    container.appendChild(body);
+    container.appendChild(saveBtn);
+    container.appendChild(errBox);
+  }
+
+  function buildTacticsSection(c) {
+    const container = el("div", { class: "slot-block tactics-block" }, [el("div", { class: "slot-label" }, STRINGS.tactics.sectionLabel)]);
+    if (c.level < 11) {
+      container.appendChild(el("div", { class: "hint" }, STRINGS.tactics.lockedNote));
+      return container;
+    }
+    Promise.all([api(`/characters/${c.id}/tactics`), api("/tactics/catalog")])
+      .then(([tacticsData, catalog]) => renderTacticsEditor(container, c, tacticsData.tactics, catalog))
+      .catch((e) => container.appendChild(el("div", { class: "hint" }, STRINGS.roster.editorCouldntLoad(e.message))));
+    return container;
+  }
+
+  function buildCharEditor(c) {
+    const container = el("div", { class: "char-editor" }, [el("div", { class: "editor-loading" }, STRINGS.roster.editorLoading)]);
+
+    const bootsRow = el("div", { class: "slot-block" }, [
+      el("div", { class: "slot-label" }, STRINGS.roster.editorBoots),
+      el("div", { class: "slot-options" }, BOOTS_OPTIONS.map((b) => {
+        const btn = el("button", { class: `slot-btn ${c.boots === b ? "selected" : ""}` }, b);
+        btn.addEventListener("click", () => saveLoadout(c, { boots: b }, btn));
+        return btn;
+      })),
+    ]);
+
+    const levelRow = buildLevelUpRow(c);
+
+    fetchAbilityOptions(c.cls, c.aff).then((opts) => {
+      container.innerHTML = "";
+      container.appendChild(levelRow);
+      container.appendChild(bootsRow);
+
+      container.appendChild(el("div", { class: "slot-block" }, [
+        el("div", { class: "slot-label" }, STRINGS.roster.editorAutoSlots),
+        el("div", { class: "slot-options" }, [
+          el("span", { class: "auto-slot" }, [opts.slot1.name, el("span", { class: "tag" }, STRINGS.roster.editorOwnBasicTag)]),
+          opts.slot2 ? el("span", { class: "auto-slot" }, [opts.slot2.name, el("span", { class: "tag" }, STRINGS.roster.editorSignatureTag)]) : null,
+        ]),
+      ]));
+
+      container.appendChild(slotBlock(STRINGS.roster.editorSlot3, opts.slot3choices, c.slot3, (id, btn) => saveLoadout(c, { slot3: id }, btn)));
+      container.appendChild(slotBlock(STRINGS.roster.editorSlot4, opts.slot4choices, c.slot4, (id, btn) => saveLoadout(c, { slot4: id }, btn)));
+      container.appendChild(slotBlock(STRINGS.roster.editorSpecial, opts.specialChoices, c.special, (id, btn) => saveLoadout(c, { special: id }, btn)));
+      container.appendChild(buildTacticsSection(c));
+    }).catch((e) => {
+      container.innerHTML = "";
+      container.appendChild(el("div", { class: "editor-loading" }, STRINGS.roster.editorCouldntLoad(e.message)));
+    });
+
+    return container;
+  }
+
+  function slotBlock(label, choices, selectedId, onPick) {
+    return el("div", { class: "slot-block" }, [
+      el("div", { class: "slot-label" }, label),
+      el("div", { class: "slot-options" }, choices.map((a) => {
+        const btn = el("button", { class: `slot-btn ${selectedId === a.id ? "selected" : ""}`, title: a.note || "" }, STRINGS.roster.slotOptionLabel(a.name, a.manaCost));
+        btn.addEventListener("click", () => onPick(a.id, btn));
+        return btn;
+      })),
+    ]);
+  }
+
+  async function saveLoadout(character, patch, btn) {
+    const allBtns = btn.parentElement.querySelectorAll("button");
+    allBtns.forEach((b) => (b.disabled = true));
+    try {
+      await api(`/characters/${character.id}/loadout`, { method: "POST", body: JSON.stringify(patch) });
+      await refreshAll();
+    } catch (e) {
+      createError.textContent = e.message;
+      createError.classList.add("show");
+    } finally {
+      allBtns.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  function renderHistory(battles) {
+    historyBox.innerHTML = "";
+    if (!battles.length) {
+      historyBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.battle.noBattlesYet));
+      return;
+    }
+    for (const b of battles) {
+      historyBox.appendChild(el("div", { class: "history-row battle-history-row" }, [
+        el("span", {}, [
+          STRINGS.battle.historyOpponentLine(b.opponent_kind, b.opponent_ref),
+          el("span", { class: `badge ${b.winner === "L" ? "active" : ""}` }, b.winner === "L" ? STRINGS.battle.outcomeWon : b.winner === "R" ? STRINGS.battle.outcomeLost : STRINGS.battle.outcomeDraw),
+          el("div", { class: "history-meta" }, b.created_at),
+        ]),
+        teamsSummaryTag(b.leftTeam || [], b.rightTeam || []),
+        replayLink(b.id),
+      ]));
+    }
+  }
+
+  async function refreshAll(opts = {}) {
+    const prevUser = state.user;
+    const [me, historyData, streakStatus] = await Promise.all([
+      api("/me"), api("/battles").catch(() => ({ battles: [] })), api("/ladder/streak/status").catch(() => null),
+    ]);
+    state = { user: me.user, roster: me.roster };
+    statCoin.textContent = String(me.user.coin);
+    statMagic.textContent = String(me.user.magic_tokens);
+    statMelee.textContent = String(me.user.melee_tokens);
+    statRanged.textContent = String(me.user.ranged_tokens);
+    subtitle.textContent = STRINGS.battle.tierLevel(me.user.tier, me.user.level);
+
+    // Level 10 is only a real, fightable boss for Tier 1 right now (see game/earlyGameTrack.js);
+    // Tier 2+ bosses are still the honest "not implemented" stub, so the button stays disabled
+    // there -- but disabling it unconditionally at level 10 (the original rule, from before Tier
+    // 1's boss existed) would permanently wall a Tier 1 player out of their own boss fight. Every
+    // OTHER battle-starting button stays enabled always now: with no resource to run out of,
+    // clicking either fights right away or queues for when the ring finishes (see
+    // ladder-streak-system-spec.md) -- there's no "can't act" state left to disable for.
+    const bossNotImplemented = me.user.level === 10 && me.user.tier !== 1;
+    campaignBtn.disabled = bossNotImplemented;
+    campaignBtn.title = bossNotImplemented ? STRINGS.battle.tierBossNotImplemented : "";
+
+    renderCooldown(streakStatus ? streakStatus.cooldown : me.user.cooldown);
+    renderTeamStrip(me.roster, me.user.tier);
+    renderRoster(me.roster, me.user.tier);
+    renderHistory(historyData.battles);
+
+    // Detects a battle that resolved without a live click -- a queued action (or a streak's own
+    // auto-pushed leg) firing on its own once the cooldown ring finished. Only checked from the
+    // passive polls (opts.detectAutoFired), never after a live action's own call to refreshAll --
+    // that one already showed its own immediate result, an inline replay of it would be redundant.
+    const topBattle = historyData.battles && historyData.battles[0];
+    const autoFired = !!(opts.detectAutoFired && topBattle && lastSeenBattleId !== null && topBattle.id !== lastSeenBattleId);
+    if (autoFired) {
+      const coinDelta = me.user.coin - prevUser.coin;
+      const tokenDelta = (me.user.magic_tokens - prevUser.magic_tokens) + (me.user.melee_tokens - prevUser.melee_tokens) + (me.user.ranged_tokens - prevUser.ranged_tokens);
+      const extraText = coinDelta > 0 ? STRINGS.battle.rewardCoin(coinDelta) : tokenDelta > 0 ? STRINGS.battle.rewardTokens(tokenDelta) : "";
+      playAutoReplay(topBattle.id, extraText, streakStatus ? streakStatus.streak : null);
+    }
+    if (topBattle) lastSeenBattleId = topBattle.id;
+
+    // autoFired tells a caller (see the boot sequence below) whether a fresh replay is already
+    // under way and will hand off to the streak panel itself once it finishes -- if so, the
+    // caller should NOT also jump there immediately and race it.
+    return { streak: streakStatus ? streakStatus.streak : null, autoFired };
+  }
+
+  // A page load/reload has to be able to discover a battle that auto-fired WHILE the tab was
+  // closed (a queued action, or a streak leg, whose ring simply finished with nobody watching --
+  // a very normal thing to come back to, not a rare edge case) and still offer the inline replay
+  // for it, not just silently show the after-the-fact state. The trick: /battles never touches
+  // settleAccount (no side effects), so it's safe to read as a pre-boot baseline BEFORE the first
+  // real refreshAll() call, which DOES settle the account (via /me and /ladder/streak/status) and
+  // may cause exactly that auto-fire as a side effect. Without this pre-baseline, the very first
+  // check of the session would have nothing to compare against and could only ever show the
+  // already-resolved end state, never the replay.
+  (async () => {
+    try {
+      const preHistory = await api("/battles");
+      lastSeenBattleId = preHistory.battles[0] ? preHistory.battles[0].id : null;
+    } catch { /* fine -- falls back to no baseline, same as before this existed */ }
+
+    let boot;
+    try {
+      boot = await refreshAll({ detectAutoFired: true });
+    } catch {
+      rosterBox.innerHTML = "";
+      rosterBox.appendChild(el("div", { class: "roster-row empty" }, STRINGS.dashboard.couldntLoadRoster));
+      historyBox.innerHTML = "";
+      historyBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.dashboard.couldntLoadHistory));
+      return;
+    }
+    // A decision that was ALREADY pending before this page load (nothing new just fired) still
+    // needs to be shown directly -- if something DID just auto-fire, playAutoReplay already
+    // queued its own hand-off to this same panel once the replay finishes, so jumping there here
+    // too would race it.
+    if (boot.streak && !boot.autoFired) {
+      setCenterView("streak");
+      streakBattleResult.innerHTML = "";
+      renderStreakDecision(boot.streak);
+      startStreakTimers();
+    }
+    // A page reload mid-manual-battle shouldn't strand the player -- it lives server-side, so
+    // just ask if one's still open and drop them back into it instead of losing progress.
+    resumeManualBattleIfAny();
+  })();
+
+  // The one always-running clock for the whole dashboard: ticks the ring down every second, and
+  // -- once it reaches zero -- asks the server what just happened (an auto-fired queued action,
+  // an auto-resolved streak decision, or simply nothing) via the normal refreshAll(), rather than
+  // guessing client-side. This is the general replacement for the old per-mode "is a tick ready"
+  // polling: there's one ring, so there's one clock driving it, at the dashboard level.
+  setInterval(() => {
+    if (cooldownEndsAtMs === null) return;
+    if (Date.now() >= cooldownEndsAtMs) {
+      // Only offers the inline auto-replay when the player isn't already ON the streak panel --
+      // that panel handles its own leg-by-leg updates in place (see startStreakTimers), and
+      // yanking them over to Activity mid-decision for a slow-motion replay would just be jarring.
+      refreshAll({ detectAutoFired: currentCenterView !== "streak" }).catch(() => {});
+    } else {
+      tickCooldownVisual();
+    }
+  }, 1000);
+}
+
+// ---------------- Boot: resume the local save if one already exists, else show the start screen ----------------
+async function boot() {
+  if (!window.__localApiHasSave()) return renderAuthScreen();
+  document.getElementById("root").appendChild(el("p", { class: "loading-note" }, STRINGS.dashboard.restoringSession));
+  try {
+    const data = await api("/me");
+    enterGame(data.user, data.roster);
+  } catch (e) {
+    renderAuthScreen();
+  }
+}
+
+window.__pbbgApp = { renderAuthScreen, renderDashboard, boot }; // exposed for automated testing
+boot();
+</script>
+</body>
+</html>

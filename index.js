@@ -17,6 +17,10 @@ const app = express();
 app.use(express.json());
 app.use(express.static(require("path").join(__dirname, "public")));
 
+// Enemy level runs continuously across tiers, 10 levels per tier: Tier 1 Level 1 = 1, Tier 1 boss
+// (Level 10) = 10, Tier 2 Level 1 = 11 ... Tier 10 Level 10 = 100. Never resets to 1 on a tier-up.
+function campaignEnemyLevel(tier, level) { return (tier - 1) * 10 + level; }
+
 const VALID_CLASSES = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
 const VALID_BOOTS = ["Fast", "Power", "Tank"];
 
@@ -71,7 +75,11 @@ function summarizeTeams(record) {
 // as every existing call site already did by hand; this just centralizes that instead of repeating
 // the same five-field object shape at every call site.
 function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
-  const tacticsRules = c.level >= 11 && c.tactics_json ? parseTactics(c.tactics_json) : null;
+  // A player character ALWAYS acts by its Tactics -- never the NPC heuristic scorer, which is what
+  // used to make unconfigured characters switch out and pick moves on their own. Below level 11
+  // (Tactics not unlocked) or with nothing authored, that's just the default: no rules, fallback
+  // "always Slot 1", so the only switch that ever happens is the forced one after a faint.
+  const tacticsRules = c.level >= 11 ? parseTactics(c.tactics_json) : { rules: [], fallback: { type: "slot1" } };
   return {
     cls: c.cls, aff: c.aff,
     boots: basicsOnly ? null : c.boots,
@@ -81,7 +89,7 @@ function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
     level: c.level,
     basicsOnly,
     isPlayerCharacter: true,
-    tacticsRules: tacticsRules && tacticsRules.rules.length ? tacticsRules : null,
+    tacticsRules,
   };
 }
 
@@ -376,7 +384,7 @@ function buildEarlyTrackAttempt(userId, level) {
   if (!active) return null;
   const entry = earlyTrackEntryFor(starterAff, level);
   const teamL = [toPlayerFighterSetup(active, { basicsOnly: true })];
-  const teamR = [{ cls: classOfAffinity(entry.opponent), aff: entry.opponent, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true }];
+  const teamR = [{ cls: classOfAffinity(entry.opponent), aff: entry.opponent, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true, level }];
   return { teamL, teamR, opponentAff: entry.opponent, teammatesGranted };
 }
 
@@ -391,7 +399,7 @@ function buildTier1BossAttempt(userId) {
   if (!active) return null;
   const bossAff = earlyTrackBossOpponentFor(starterAff);
   const teamL = [toPlayerFighterSetup(active, { basicsOnly: true })];
-  const teamR = [{ cls: classOfAffinity(bossAff), aff: bossAff, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true }];
+  const teamR = [{ cls: classOfAffinity(bossAff), aff: bossAff, boots: null, slot3: null, slot4: null, special: null, basicsOnly: true, level: 10 }];
   return { teamL, teamR, opponentAff: bossAff };
 }
 
@@ -424,7 +432,7 @@ function runCampaignBattle(userId, user, atMs) {
     ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(userId, user.level));
   } else {
     teamL = roster.slice(0, user.tier).map((c) => toPlayerFighterSetup(c));
-    teamR = generateCampaignTeam(user.tier);
+    teamR = generateCampaignTeam(user.tier).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) })); // enemy level: see campaignEnemyLevel
   }
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(userId, "campaign", `tier${user.tier}_level${user.level}`, user.username, `Campaign T${user.tier} L${user.level}`, result);
@@ -492,8 +500,15 @@ function isReady(user) {
 // Every battle-starting action calls this, win or lose, live or auto-fired -- it's what makes the
 // wait uniform and unconditional. Also clears any queued action: whatever was queued just fired
 // (one-shot, not a repeating policy) or is being superseded by a live action bypassing it.
+//
+// A REPEAT action (queued_action_json carrying `repeat: true` -- set whenever the player picks
+// Campaign or a ladder, the idle-game "keep doing this until I say stop" model) survives this:
+// it stays queued so the very next ring end fires it again, until /repeat/stop clears it (or it
+// becomes illegal to fire, see fireQueuedFreshAction).
 function startCooldown(userId, atMs) {
-  run("UPDATE users SET cooldown_ends_at = ?, queued_action_json = NULL WHERE id = ?", [new Date(atMs + TICK_INTERVAL_MS).toISOString(), userId]);
+  const row = get("SELECT queued_action_json FROM users WHERE id = ?", [userId]);
+  const queued = row && row.queued_action_json ? JSON.parse(row.queued_action_json) : null;
+  run("UPDATE users SET cooldown_ends_at = ?, queued_action_json = ? WHERE id = ?", [new Date(atMs + TICK_INTERVAL_MS).toISOString(), queued && queued.repeat ? row.queued_action_json : null, userId]);
 }
 // Thrown by live-only actions (manual battles, the legacy vs-ai spar) that can't be queued --
 // nobody's there to play out an unattended manual battle, so the ring just refuses instead of
@@ -509,8 +524,10 @@ class CooldownActiveError extends Error {
 // account is ready, the caller should just fight now; otherwise this records the request as the
 // one queued action and the caller should tell the player it's queued, not fight anything yet.
 function readyOrQueue(userId, user, kind, cls) {
+  // Either way this click becomes the account's repeat action (replacing any previous one) --
+  // if the ring is idle the caller fights right now and startCooldown keeps it queued after.
+  run("UPDATE users SET queued_action_json = ? WHERE id = ?", [JSON.stringify({ kind, cls: cls || null, repeat: true }), userId]);
   if (isReady(user)) return { ready: true };
-  run("UPDATE users SET queued_action_json = ? WHERE id = ?", [JSON.stringify({ kind, cls: cls || null }), userId]);
   return { ready: false, cooldownEndsAt: user.cooldown_ends_at };
 }
 // The one thing shown near the header ring (see index.html) regardless of WHICH kind of cooldown
@@ -519,8 +536,10 @@ function readyOrQueue(userId, user, kind, cls) {
 // decision is pending, see the endpoints below).
 function describeCooldown(userId, user) {
   const streakRow = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]);
-  if (streakRow) return { endsAt: streakRow.decision_deadline, queued: streakRow.pending_intent === "push" ? { kind: "push" } : null };
-  return { endsAt: user.cooldown_ends_at, queued: user.queued_action_json ? JSON.parse(user.queued_action_json) : null };
+  const queuedRow = user.queued_action_json ? JSON.parse(user.queued_action_json) : null;
+  const repeat = queuedRow && queuedRow.repeat ? queuedRow : null;
+  if (streakRow) return { endsAt: streakRow.decision_deadline, queued: streakRow.pending_intent === "push" ? { kind: "push" } : null, repeat };
+  return { endsAt: user.cooldown_ends_at, queued: repeat ? null : queuedRow, repeat };
 }
 
 function ladderRosterTeam(userId, tier) {
@@ -669,6 +688,13 @@ app.post("/ladder/streak/start", requireAuth, (req, res) => {
   res.json(runFreshLadderStreak(req.userId, user, cls, teamL, Date.now()));
 });
 
+// Stops the idle-game repeat (see startCooldown) -- whatever's already running finishes, but
+// nothing new starts on its own afterward.
+app.post("/repeat/stop", requireAuth, (req, res) => {
+  run("UPDATE users SET queued_action_json = NULL WHERE id = ?", [req.userId]);
+  res.json({ ok: true });
+});
+
 app.get("/ladder/streak/status", requireAuth, (req, res) => {
   settleAccount(req.userId);
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
@@ -809,6 +835,8 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
   // nobody's there to play out an unattended manual battle if it fired while the player's away.
   if (!isReady(user)) return res.status(409).json({ error: "Still on cooldown -- manual battles can't be queued, wait for the ring to finish", cooldownEndsAt: user.cooldown_ends_at });
   startCooldown(req.userId, Date.now());
+  // Starting a hands-on battle ends any idle-game repeat -- it shouldn't fire underneath one.
+  run("UPDATE users SET queued_action_json = NULL WHERE id = ?", [req.userId]);
 
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
   if (mode === "campaign" && user.tier === 1 && user.level === 10) {
@@ -820,7 +848,7 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
     // it's already routed to buildTier1BossAttempt/buildEarlyTrackAttempt above).
     const basicsOnly = mode === "ladder" && user.tier === 1;
     teamL = roster.slice(0, user.tier).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
-    teamR = mode === "ladder" ? generateLadderTeam(cls, user.tier) : generateCampaignTeam(user.tier);
+    teamR = mode === "ladder" ? generateLadderTeam(cls, user.tier) : generateCampaignTeam(user.tier).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
   }
   const meta = {
     mode, ladderClass: cls || null,

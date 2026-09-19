@@ -146,20 +146,22 @@ function validateActionRef(actionRef, unlocks) {
   return null;
 }
 
-// TODO(human): implement the actual condition checks.
-//
-// `condition` is one rule's { type, value? } (see CONDITIONS above for the 6 legal types and what
-// `value` holds for each). `ctx` is:
-//   { self: <the acting fighter object>, enemy: <the opponent's active fighter object>,
-//     pairedActionManaCost: <mana cost of THIS rule's own action, for self_mana_available> }
-// `self`/`enemy` are the real in-battle fighter objects from harness.js's makeFighter -- hp/maxHp/
-// mana/maxMana are plain numbers, aff is the affinity string, and each STATUS_KEYS entry (e.g.
-// "chilled", "frozen") is a plain boolean property directly on the fighter object.
-//
-// Return true if `condition` currently holds, false otherwise. An unrecognized condition.type
-// should return false (fail closed -- never fire a rule the engine doesn't understand).
+// Does one rule's { type, value? } condition currently hold? `ctx` is { self, enemy,
+// pairedActionManaCost } -- self/enemy are the real in-battle fighter objects from harness.js's
+// makeFighter (hp/maxHp/mana/maxMana numbers, aff string, each STATUS_KEYS entry a plain boolean
+// on the fighter). HP conditions are strictly "below" the percent. An unrecognized type fails
+// closed (false) -- never fire a rule the engine doesn't understand.
 function evaluateCondition(condition, ctx) {
-  throw new Error("evaluateCondition not implemented");
+  const { self, enemy, pairedActionManaCost } = ctx;
+  switch (condition.type) {
+    case "self_hp_below": return (self.hp / self.maxHp) * 100 < condition.value;
+    case "enemy_hp_below": return (enemy.hp / enemy.maxHp) * 100 < condition.value;
+    case "self_mana_available": return self.mana >= pairedActionManaCost;
+    case "enemy_status_present": return !!enemy[condition.value];
+    case "self_status_present": return !!self[condition.value];
+    case "enemy_affinity_is": return enemy.aff === condition.value;
+    default: return false;
+  }
 }
 
 // Turns one rule's { type, targetSlot? } action reference into the real candidate the engine can

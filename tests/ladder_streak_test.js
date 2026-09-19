@@ -154,6 +154,7 @@ async function main() {
   clearCooldown(user.id);
   const offlineStart = await api(token, "/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) });
   check("Sanity: offline-chain streak starts with a win", offlineStart.data.winner === "L", JSON.stringify(offlineStart.data));
+  await api(token, "/repeat/stop", { method: "POST" }); // picking a ladder now repeats it forever (idle-game model) -- this section tests ONE chain ending in a loss
   dbRun("UPDATE characters SET level = 1 WHERE id = ?", [created.data.character.id]); // remove the guaranteed-win advantage so the chain can't just win forever
   dbRun("UPDATE ladder_streaks SET decision_deadline = ? WHERE user_id = ?", [isoMinutesAgo(120), user.id]);
 

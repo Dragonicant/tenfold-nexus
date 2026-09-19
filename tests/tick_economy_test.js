@@ -69,6 +69,7 @@ async function main() {
   clearCooldown(user.id);
   const c2 = await api(token, "/campaign/attempt", { method: "POST" });
   check("Sanity: campaign attempt fires and starts a fresh ring", c2.status === 200 && c2.data.winner === "L", JSON.stringify(c2.data));
+  await api(token, "/repeat/stop", { method: "POST" }); // a click now leaves a repeat behind (idle-game model); Stop it so this section really has nothing queued
   dbRun("UPDATE users SET cooldown_ends_at = ? WHERE id = ?", [isoMinutesAgo(1), user.id]); // let it expire with nothing queued
   const tierLevelBefore = JSON.stringify(dbGet("SELECT tier, level, coin FROM users WHERE id = ?", [user.id]));
   const meAfterIdleExpiry = await api(token, "/me");

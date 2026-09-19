@@ -31,7 +31,9 @@
   }
   /* The dashboard is a full-viewport app shell, not a centered card -- swap body out of
      centering mode while it's active. */
-  body.app-mode { display: block; padding: 0; height: 100vh; overflow: hidden; }
+  html { height: 100%; }
+  html:has(body.app-mode) { overflow: hidden; }
+  body.app-mode { display: block; padding: 0; margin: 0; height: 100%; overflow: hidden; }
   .icon { display: inline-block; vertical-align: -3px; }
   .card {
     width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--border);
@@ -249,7 +251,8 @@
   .editor-loading { font-size: 0.78rem; color: var(--muted); padding: 8px 0; }
 
   /* ---------------- App shell: header / collapsible left+right sidebars / center / chat ---------------- */
-  .app-shell { height: 100vh; display: flex; flex-direction: column; }
+  /* Pinned to the viewport itself (not sized by body), so nothing about body padding/centering can inset it or make the page scroll. */
+  .app-shell { position: fixed; inset: 0; display: flex; flex-direction: column; }
 
   .app-header {
     flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
@@ -282,6 +285,8 @@
   .cooldown-text { font-size: 0.72rem; line-height: 1.3; }
   .cooldown-text .queued-label { color: var(--amber); font-weight: 600; }
   .cooldown-text .time-label { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .cooldown-text .stop-repeat { display: none; width: auto; margin: 3px 0 0; padding: 2px 8px; font-size: 0.68rem; }
+  .cooldown-widget.repeating .stop-repeat { display: inline-block; }
 
   .app-body { flex: 1; display: flex; min-height: 0; }
 
@@ -426,6 +431,9 @@
   .manual-fighter-card { flex: 1; min-width: 220px; border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #000; }
   .manual-fighter-card.mine { border-top: 3px solid var(--amber); }
   .manual-fighter-card.theirs { border-top: 3px solid var(--muted2); }
+  /* Mirrors the standalone viewer's right-hand panel: "Lv 6 Fire Mage ●", dot on the outer edge. */
+  .manual-fighter-card.theirs .manual-fighter-name { flex-direction: row-reverse; }
+  .manual-fighter-card.theirs .manual-fighter-side-label { text-align: right; }
   /* A hit landing should read as an impact, not just a bar quietly draining -- a brief
      brightness flash plus a horizontal shake on the fighter that just took damage, timed to the
      turn/step transition that dealt it. Runs once per re-render (a fresh element every time, per
@@ -459,7 +467,10 @@
   .manual-bench-dot.dead { opacity: 0.3; }
 
   .manual-log { border: 1px solid var(--border-soft); border-radius: 8px; background: #000; padding: 10px 12px; font-size: 0.8rem; line-height: 1.6; max-height: 140px; overflow-y: auto; margin-bottom: 14px; color: var(--text); }
+  .fighter-level { color: var(--muted); font-size: 0.75em; font-weight: 400; }
   .manual-log-line { margin: 0; }
+  .manual-log .turn-marker { color: var(--amber); margin-top: 8px; }
+  .manual-log .turn-marker:first-child { margin-top: 0; }
   /* .line is what replayFormat.js's formatLogLine() renders each entry as -- shared with
      battle-replay-viewer.html, which is also where this exact rule (and the dmg-reveal/formula-*
      rules below it) originally lived; kept visually identical here on purpose. */
@@ -504,7 +515,7 @@
      screen needs its own scroll region or everything past the fold -- the info panel and its
      Lock in button included -- would be permanently unreachable on any viewport shorter than
      the diagram. */
-  .typechart-screen { height: 100vh; overflow-y: auto; padding: 32px 16px 190px; box-sizing: border-box; }
+  .typechart-screen { position: fixed; inset: 0; overflow-y: auto; padding: 32px 16px 190px; box-sizing: border-box; }
   /* Grid, not flex: with flex, `justify-content: center` centers the SVG+panel pair as one
      group, which pushes the diagram itself left of true center to make room for the panel.
      A 3-column grid with two equal (1fr) outer tracks flanking a fixed-content middle track
@@ -820,6 +831,11 @@ const AFFINITY_LABEL = {
   Bow: "Bow", LightCrossbow: "Light Crossbow", HeavyCrossbow: "Heavy Crossbow", Wark: "Wark",
 };
 const BOOTS_OPTIONS = ["Fast", "Power", "Tank"];
+// "Fire Mage" / "Slash Fighter" / "Bow Ranger" / just "Wark" -- same naming the standalone
+// replay viewer uses (its own copy of this is in battle-replay-viewer.html; keep the two in sync).
+function replayFighterName(aff, cls) {
+  return aff === "Wark" ? "Wark" : `${AFFINITY_LABEL[aff] || aff} ${STRINGS.replay.classLabel[cls] || cls}`;
+}
 // Picks readable text for a colored swatch by relative luminance, rather than assuming white
 // always works -- some affinity colors (Nature green, Bow teal) are light enough that white
 // text loses contrast.
@@ -843,7 +859,7 @@ async function fetchAbilityOptions(cls, aff) {
 }
 
 function replayLink(battleId) {
-  return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}`, target: "_blank" }, STRINGS.battle.watchReplay);
+  return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}` }, STRINGS.battle.watchReplay);
 }
 // Flattens a stored battle record's turns into its finest-grained observable steps -- same logic
 // as battle-replay-viewer.html's own flattenToSteps (kept in sync by hand; both read the exact
@@ -1140,11 +1156,18 @@ function renderDashboard(user) {
     el("div", { class: "cooldown-text" }, [
       el("div", { class: "queued-label" }, ""),
       el("div", { class: "time-label" }, ""),
+      el("button", { class: "secondary stop-repeat", title: STRINGS.ladderStreak.stopRepeatTitle }, STRINGS.ladderStreak.stopRepeat),
     ]),
   ]);
   const ringProgressCircle = cooldownWidget.querySelector(".ring-progress");
   const cooldownQueuedLabel = cooldownWidget.querySelector(".queued-label");
   const cooldownTimeLabel = cooldownWidget.querySelector(".time-label");
+  // Idle-game repeat: picking Campaign/a ladder keeps re-attempting it every time the ring ends
+  // until this is pressed (see the server's repeat handling in settleAccount).
+  cooldownWidget.querySelector(".stop-repeat").addEventListener("click", async () => {
+    try { await api("/repeat/stop", { method: "POST" }); } catch { /* nothing to stop */ }
+    refreshAll().catch(() => {});
+  });
 
   function formatCountdown(ms) {
     const totalSec = Math.max(0, Math.ceil(ms / 1000));
@@ -1169,7 +1192,9 @@ function renderDashboard(user) {
       return;
     }
     cooldownWidget.classList.add("active");
-    cooldownQueuedLabel.textContent = cooldown.queued ? STRINGS.ladderStreak.ringQueuedLabel(queuedActionLabel(cooldown.queued)) : "";
+    cooldownWidget.classList.toggle("repeating", !!cooldown.repeat);
+    cooldownQueuedLabel.textContent = cooldown.repeat ? STRINGS.ladderStreak.ringRepeatingLabel(queuedActionLabel(cooldown.repeat))
+      : cooldown.queued ? STRINGS.ladderStreak.ringQueuedLabel(queuedActionLabel(cooldown.queued)) : "";
     cooldownWidget.title = STRINGS.ladderStreak.ringRunningTitle(formatCountdown(cooldownEndsAtMs - Date.now()));
     tickCooldownVisual();
   }
@@ -1225,12 +1250,13 @@ function renderDashboard(user) {
       if (data.queued) {
         // The ring's already running from something else -- this became the queued action
         // instead of fighting immediately (see ladder-streak-system-spec.md).
-        renderCooldown({ endsAt: data.cooldownEndsAt, queued: { kind: data.kind, cls: data.cls } });
+        renderCooldown({ endsAt: data.cooldownEndsAt, queued: null, repeat: { kind: data.kind, cls: data.cls } });
         battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindCampaign)));
       } else {
         const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded) : (data.coin !== undefined ? STRINGS.battle.rewardPlainCoin(data.coin) : "");
-        battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
-        battleResult.appendChild(replayLink(data.battleId));
+        // A live click plays its own replay inline too, same as an auto-fired one (the result
+        // banner + replay link land at the end of it).
+        await playAutoReplay(data.battleId, extra, null, STRINGS.battle.liveReplayIntro);
         appendTeammateGrantedNotices(battleResult, data.teammatesGranted);
       }
       await refreshAll();
@@ -1731,8 +1757,10 @@ function renderDashboard(user) {
       const dotColor = known ? (AFFINITY_COLOR[b.aff] || "#8B8F98") : "transparent";
       const dot = el("div", {
         class: `manual-bench-dot ${b.isActive ? "active" : ""} ${!b.alive ? "dead" : ""}`,
-        style: known ? `background:${dotColor}; border-color:${dotColor};` : "",
-        title: known ? STRINGS.roster.nameDisplay(b.aff, b.cls) : STRINGS.manualBattle.unknownFighter(b.cls),
+        // An unrevealed opponent is known by class only, so its "?" wears the class color
+        // (typechart.js's TC_CLASS_COLOR) -- the one thing the player legitimately knows about it.
+        style: known ? `background:${dotColor}; border-color:${dotColor};` : `color:${TC_CLASS_COLOR[b.cls] || "#8B8F98"}; border-color:${TC_CLASS_COLOR[b.cls] || "#8B8F98"}; font-weight:700;`,
+        title: known ? replayFighterName(b.aff, b.cls) : STRINGS.manualBattle.unknownFighter(b.cls),
       }, known ? "" : "?");
       return dot;
     });
@@ -1740,7 +1768,8 @@ function renderDashboard(user) {
       el("div", { class: "manual-fighter-side-label" }, sideLabel),
       el("div", { class: "manual-fighter-name" }, [
         el("span", { class: "aff-dot", style: `background:${affColor}` }),
-        STRINGS.roster.nameDisplay(f.aff, f.cls),
+        replayFighterName(f.aff, f.cls),
+        f.level ? el("span", { class: "fighter-level" }, STRINGS.replay.levelLabel(f.level)) : null,
       ]),
       manualBar(STRINGS.manualBattle.hpLabel, f.hp, f.maxHp, hpBarColor(hpFrac)),
       manualBar(STRINGS.manualBattle.manaLabel, f.mana, f.maxMana, "#5a9bc9"),
@@ -1772,7 +1801,7 @@ function renderDashboard(user) {
   // looking at now if they navigate away mid-playback or a second auto-replay starts first.
   const AUTO_REPLAY_STEP_MS = 2500; // deliberately slower than even the standalone replay viewer's "Slow" (1200ms) -- this is a passive "watch what happened" moment, not something to rush past
   let autoReplayGeneration = 0;
-  async function playAutoReplay(battleId, extraText, pendingStreak) {
+  async function playAutoReplay(battleId, extraText, pendingStreak, intro = STRINGS.battle.autoReplayIntro) {
     const generation = ++autoReplayGeneration;
     let record;
     try {
@@ -1781,7 +1810,7 @@ function renderDashboard(user) {
     } catch { return; } // best-effort -- a failed fetch just means no inline replay, not a hard error
     if (generation !== autoReplayGeneration) return; // superseded while fetching
 
-    const steps = flattenToSteps(record);
+    const steps = withHiddenOpponentBench(flattenToSteps(record));
     const lastTurnNum = steps[steps.length - 1].turnNum;
 
     // If this win opened a streak decision, show it immediately -- Bank/Push shouldn't be stuck
@@ -1803,7 +1832,7 @@ function renderDashboard(user) {
       resultContainer = battleResult;
     }
 
-    resultContainer.appendChild(el("p", { class: "hint" }, STRINGS.battle.autoReplayIntro));
+    resultContainer.appendChild(el("p", { class: "hint" }, intro));
     const turnCounterEl = el("p", { class: "hint" }, "");
     const fightersBox = el("div", { class: "manual-fighters" });
     const logBox = el("div", { class: "manual-log" });
@@ -1817,11 +1846,16 @@ function renderDashboard(user) {
       const s = steps[i];
       turnCounterEl.textContent = s.turnNum === 0 ? STRINGS.replay.beforeTurn1 : STRINGS.replay.turnCounter(s.turnNum, lastTurnNum);
       fightersBox.innerHTML = "";
-      fightersBox.appendChild(manualFighterCard(STRINGS.manualBattle.youLabel, s.left, true, manualSideTookDamage(prevStep && prevStep.left, s.left)));
+      fightersBox.appendChild(manualFighterCard(user.username, s.left, true, manualSideTookDamage(prevStep && prevStep.left, s.left)));
       fightersBox.appendChild(manualFighterCard(STRINGS.manualBattle.opponentLabel, s.right, false, manualSideTookDamage(prevStep && prevStep.right, s.right)));
       // formatLogLine (replayFormat.js, shared with battle-replay-viewer.html) collapses a
       // damage line to "Side: Move: N dmg" with the full formula one click away, instead of
       // showing the whole raw expression inline -- same treatment the standalone viewer gets.
+      // Same "— Turn N —" / "— Start —" markers the standalone viewer prints (the engine's own
+      // "—" lines are skipped below in favor of these), added once each time the turn changes.
+      if (prevStep === null || s.turnNum !== prevStep.turnNum) {
+        logBox.appendChild(el("div", { class: "turn-marker" }, s.turnNum === 0 ? STRINGS.replay.startMarker : STRINGS.replay.turnMarker(s.turnNum)));
+      }
       for (const line of s.log) { if (!line.startsWith("—")) logBox.appendChild(el("div", { html: formatLogLine(line) })); }
       logBox.scrollTop = logBox.scrollHeight;
       prevStep = s;
@@ -1899,7 +1933,7 @@ function renderDashboard(user) {
     prevManualSnapshot = state;
     manualBattleBox.innerHTML = "";
     manualBattleBox.appendChild(el("div", { class: "manual-fighters" }, [
-      manualFighterCard(STRINGS.manualBattle.youLabel, state.left, true, hitLeft),
+      manualFighterCard(user.username, state.left, true, hitLeft),
       manualFighterCard(STRINGS.manualBattle.opponentLabel, state.right, false, hitRight),
     ]));
 
@@ -2067,14 +2101,11 @@ function renderDashboard(user) {
         // The ring's already running from something else -- this just became the one queued
         // action, tracked by the header ring; there's no dedicated screen to show yet.
         setCenterView("activity");
-        renderCooldown({ endsAt: data.cooldownEndsAt, queued: { kind: "ladder", cls } });
+        renderCooldown({ endsAt: data.cooldownEndsAt, queued: null, repeat: { kind: "ladder", cls } });
         battleResult.innerHTML = "";
         battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindLadder(cls))));
       } else if (data.winner === "L") {
-        streakBattleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.wonLegNotice(1, data.tokensAwarded)));
-        streakBattleResult.appendChild(replayLink(data.battleId));
-        renderStreakDecision(data.streak);
-        startStreakTimers();
+        await playAutoReplay(data.battleId, STRINGS.battle.rewardTokens(data.tokensAwarded), data.streak, STRINGS.battle.liveReplayIntro);
       } else {
         // A fresh-attempt loss just ends the attempt -- nothing pending, so this belongs in the
         // activity view's own result area, same as the old single-fight ladder's loss did.

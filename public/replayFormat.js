@@ -12,6 +12,20 @@
 // initFormulaTooltip() once.
 // ---------------------------------------------------------------------------------------------
 
+// Hidden-information rule for replays, same as live manual battles: an opponent bench fighter that
+// hasn't been sent out yet (as of that step) is known by CLASS only -- not its affinity, so no
+// name, no affinity color. Marks such entries `hidden: true`; once a fighter has been active at
+// any earlier-or-current step it stays revealed for every later step ("once shown, always
+// shown"). Both replay views run their flattened steps through this, and render hidden entries
+// with STRINGS.manualBattle.unknownFighter(cls).
+function withHiddenOpponentBench(steps) {
+  const revealed = [];
+  return steps.map((s) => {
+    s.right.bench.forEach((b, i) => { if (b.isActive) revealed[i] = true; });
+    return { ...s, right: { ...s.right, bench: s.right.bench.map((b, i) => (revealed[i] ? b : { ...b, hidden: true })) } };
+  });
+}
+
 function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
@@ -28,32 +42,39 @@ function parseDamageLine(line) {
   return { side, actionName, power, defVal, mults, dmg };
 }
 
+// Each entry is keyed to the formula term it explains (data-key in buildFormulaHtml below), so
+// hovering either the term or its explanation highlights both -- see initFormulaTooltip.
 const MULT_EXPLAIN = {
   SAAB: "SAAB (Same Affinity Attack Bonus): +25% for using your own affinity's attack.",
   Class: "Class: the class triangle's 1.25x advantage (Magic beats Melee, Melee beats Ranged, Ranged beats Magic).",
   Affinity: "Affinity: 2x (super effective) or 0.5x (resisted) multiplier.",
   Mystic: "Mystic: the Special's own 1.5x damage bonus.",
+  Level: "Level: the attacker is a higher level than the target -- +1% damage for each level of difference.",
 };
 // Always shown, not just for whichever multipliers happened to apply -- the "100" sitting right
 // next to "Power" looks like it could be related to it at a glance, when it's actually a flat
 // constant baked into every single hit in the game, completely unrelated to which move is used.
 const ALWAYS_EXPLAIN = [
-  "The 100 above the line is a constant.",
-  "Def: the target's effective Defense.",
+  { key: "power", text: "Move Power: the attack's Power for this hit." },
+  { key: "const", text: "The numerator, 100, is a constant." },
+  { key: "def", text: "Def: the target's effective Defense (includes +1% for each level the target has over the attacker)." },
 ];
 
 function buildFormulaHtml(parsed) {
   const { actionName, power, defVal, mults, dmg } = parsed;
   const terms = [
     `<span class="formula-term-label">Move Power</span> <b>${power}</b>`,
-    `<span class="formula-frac"><span class="formula-num formula-constant">100</span><span class="formula-den">Def <b>${defVal}</b></span></span>`,
+    `<span class="formula-frac"><span class="formula-num formula-constant" data-key="const">100</span><span class="formula-den" data-key="def">Def <b>${defVal}</b></span></span>`,
     ...mults.map((m) => `${m.label} <b>${m.value}</b>`),
   ];
-  const expr = terms.map((t) => `<span class="formula-term">${t}</span>`).join('<span class="formula-op">&times;</span>')
+  // Keys line up 1:1 with the legend entries below (power, const, def, then each multiplier's
+  // label) -- the fraction's two halves carry their own keys, since they're explained separately.
+  const termKeys = ["power", null, ...mults.map((m) => m.label)];
+  const expr = terms.map((t, i) => `<span class="formula-term"${termKeys[i] ? ` data-key="${termKeys[i]}"` : ""}>${t}</span>`).join('<span class="formula-op">&times;</span>')
     + `<span class="formula-op">=</span><span class="formula-result"><b>${dmg}</b> dmg</span>`;
-  const legend = [...ALWAYS_EXPLAIN, ...mults.map((m) => MULT_EXPLAIN[m.label]).filter(Boolean)];
+  const legend = [...ALWAYS_EXPLAIN, ...mults.map((m) => MULT_EXPLAIN[m.label] && { key: m.label, text: MULT_EXPLAIN[m.label] }).filter(Boolean)];
   return `<div class="formula-title">${escapeHtml(actionName)}</div><div class="formula-expr">${expr}</div>`
-    + `<div class="formula-legend">${legend.map((l) => `<div>${l}</div>`).join("")}</div>`;
+    + `<div class="formula-legend">${legend.map((l) => `<div data-key="${l.key}">${l.text}</div>`).join("")}</div>`;
 }
 
 // Renders one log line as an HTML string: a real damage line collapses to "Side: Move: N dmg"
@@ -92,6 +113,18 @@ function initFormulaTooltip(tooltipEl) {
   __formulaTooltipEl = tooltipEl;
   if (__formulaTooltipInited) return;
   __formulaTooltipInited = true;
+  // Injected here (not per-page CSS) so index.html and battle-replay-viewer.html both get it.
+  const hlStyle = document.createElement("style");
+  hlStyle.textContent = "#formula-tooltip .formula-hl { background: rgba(251,191,36,0.22); outline: 1px solid rgba(251,191,36,0.6); border-radius: 3px; }";
+  document.head.appendChild(hlStyle);
+  // Hovering a term or its explanation highlights the matching pair (same data-key).
+  const setHighlight = (e, on) => {
+    const target = e.target.closest && e.target.closest("[data-key]");
+    if (!target || !__formulaTooltipEl.contains(target)) return;
+    __formulaTooltipEl.querySelectorAll('[data-key="' + target.getAttribute("data-key") + '"]').forEach((n) => n.classList.toggle("formula-hl", on));
+  };
+  document.addEventListener("mouseover", (e) => setHighlight(e, true));
+  document.addEventListener("mouseout", (e) => setHighlight(e, false));
   document.addEventListener("click", (e) => {
     const btn = e.target.closest(".dmg-reveal");
     if (btn) {

@@ -1,0 +1,482 @@
+// ---------------------------------------------------------------------------------------------
+// All user-facing text for the game lives here, not inline in index.html/battle-replay-viewer.html.
+// This is a standing project convention (see DESIGN.md section 8), not a one-time cleanup: any
+// new UI copy -- a label, a button, an error message, a tooltip -- goes here first, then gets
+// referenced by key. The payoff is exactly what DESIGN.md names: every piece of player-facing
+// text can be audited in one pass by reading this one file top to bottom, and if the game is
+// ever localized, this is the one file that needs to change.
+//
+// No build step/bundler exists in this project, so this is a plain global, loaded via
+// <script src="strings.js"> before the page's own inline <script> runs.
+//
+// Two kinds of entries:
+//   - STATIC:  a plain string, used as-is:                        STRINGS.auth.usernameLabel
+//   - DYNAMIC: a function that returns a string, for text that needs a real value baked in at
+//     render time (a username, a tier number, a price): STRINGS.battle.tierLevel(tier, level).
+//     To hand-edit dynamic copy, just rewrite the text inside the template literal -- the
+//     ${...} parts are the only bits that have to stay put.
+//
+// This copy is a fork of the real server build's public/strings.js for the offline single-player
+// (GitHub Pages) build under docs/ -- see docs/js/localApi.js for the engine it's paired with.
+// auth/privacy/settings diverge (no accounts, no password, local save instead), and the new
+// `singleplayer` section below holds copy for things that only exist in this build (the chat/
+// market "needs other players" notices).
+// ---------------------------------------------------------------------------------------------
+const STRINGS = {
+  auth: {
+    usernamePlaceholder: "At least 3 characters",
+    submitStart: "Start Playing",
+    submitStartLoading: "Starting…",
+    heading: "Start your run",
+    subtitle: "This is an offline, single-player playtest build.",
+    usernameLabel: "Character name",
+    privacyPolicyLink: "Where is my data?",
+    backLink: "← Back",
+    errorUsernameTooShort: "Character name must be at least 3 characters.",
+  },
+
+  privacy: {
+    heading: "Where is my data?",
+    sections: [
+      { title: "Nothing leaves this browser", body: "This build has no server and no account system. Your character, coin/tokens, tier and level progress, and battle history are saved entirely in this browser's local storage, on this device, and are never sent anywhere." },
+      { title: "What's saved", body: "Your character name, coin and token balances, tier/level progress, the characters you build (class, affinity, boots, and ability choices), and the full turn-by-turn result of every battle you fight." },
+      { title: "What's not here", body: "There's no chat room and no token market in this build -- both need other real players to mean anything, and this is a single-player offline playtest. There's also no leaderboard beyond your own progress, for the same reason." },
+      { title: "Your rights", body: "You can erase everything at any time from Settings -> Danger zone -> Reset Local Save. That's an immediate, permanent local wipe -- there's no account to delete on a server, because there isn't a server." },
+      { title: "Clearing your browser data", body: "Clearing this site's data/cookies from your browser settings, or using a private/incognito window, has the same effect as Reset Local Save -- your progress lives only in this browser's storage." },
+    ],
+  },
+
+  dashboard: {
+    header: {
+      welcome: (username) => `Welcome, ${username}`,
+      coin: "Coin",
+      magic: "Magic",
+      melee: "Melee",
+      ranged: "Ranged",
+    },
+    restoringSession: "Restoring your session…",
+    couldntLoadRoster: "Couldn't load your roster.",
+    couldntLoadHistory: "Couldn't load battle history.",
+  },
+
+  battle: {
+    sectionLabel: "Battle",
+    tierLevel: (tier, level) => `Tier ${tier}, Level ${level}`,
+    fightCampaign: "Fight Campaign",
+    farmLadder: (cls) => `Farm ${cls} Ladder`,
+    browseSectionLabel: "Browse",
+    navMarket: "Market",
+    navLeaderboard: "Leaderboard",
+    navGuide: "Game Guide",
+    navSettings: "Settings",
+    tierBossNotImplemented: "Tier boss not implemented yet",
+    watchReplay: "Watch replay →",
+    whatsGoingOn: "What's going on",
+    noResultYet: "Fight from the Battle panel to see the result here.",
+    recentBattles: "Recent battles",
+    loadingHistory: "Loading battle history…",
+    noBattlesYet: "No battles yet.",
+    resultVictory: "Victory",
+    resultDefeat: "Defeat",
+    resultDraw: "Draw",
+    outcomeWon: "Won",
+    outcomeLost: "Lost",
+    outcomeDraw: "Draw",
+    resultBannerText: (label, score, extraText) => `${label}${score ? ": " + score : ""}${extraText ? " — " + extraText : ""}`,
+    rewardCoin: (amount) => `+${amount} coin`,
+    rewardTokens: (amount) => `+${amount} tokens`,
+    rewardPlainCoin: (coin) => `${coin} coin`,
+    // Parses the raw internal kind/ref pair a battle was stored under (e.g. "campaign" /
+    // "tier1_level1", "ladder_magic" / "tier1") into the human label the history row shows.
+    // Campaign keeps its tier only when it's not Tier 1 -- Tier 1 is what every early player's
+    // entire history is, so stating it on every single row is noise; it becomes real,
+    // non-redundant information again the moment someone has more than one tier's worth of
+    // history, so it comes back automatically instead of being dropped for good.
+    historyOpponentLine: (kind, ref) => {
+      const campaignMatch = kind === "campaign" && ref.match(/^tier(\d+)_level(\d+)$/);
+      if (campaignMatch) {
+        const [, tier, level] = campaignMatch;
+        return (tier === "1" ? `Campaign Level ${level}` : `Campaign Tier ${tier}, Level ${level}`) + " — ";
+      }
+      // Streak kinds look like "ladder_ranged_streak" (see ladder-streak-system-spec.md) --
+      // stripped back down to the same "Ranged Ladder" label the old single-fight ladder used,
+      // with the streak's depth appended the same way campaign appends its level.
+      if (kind.startsWith("ladder_")) {
+        const isStreak = kind.endsWith("_streak");
+        const cls = kind.slice("ladder_".length, isStreak ? -"_streak".length : undefined);
+        const label = `${cls.charAt(0).toUpperCase()}${cls.slice(1)} Ladder`;
+        const depthMatch = isStreak && ref.match(/_depth(\d+)$/);
+        return (depthMatch ? `${label} (Streak, Depth ${depthMatch[1]})` : label) + " — ";
+      }
+      if (kind === "ai_preset") return "Practice Match — ";
+      return `${kind} (${ref}) — `; // fallback for any future/unrecognized kind, old behavior
+    },
+    teamsSummaryVs: "vs",
+    unrevealedFighter: "???",
+    manualToggleLabel: "Manual battle",
+    manualToggleHint: "Pick your own moves turn by turn, instead of auto-resolving.",
+    earlyTrackOpponentLine: (aff) => `Opponent: ${aff}`,
+    teammateGranted: (aff) => `New teammate recruited: ${aff}! Activate them from your roster below to fight with them.`,
+    // A queued action that fires on its own (the cooldown ring finishing while nobody clicked
+    // anything) plays out here instead of just posting a static result -- see
+    // ladder-streak-system-spec.md's ring/queue model and index.html's playAutoReplay.
+    autoReplayIntro: "While you were away:",
+    liveReplayIntro: "Battle replay:",
+  },
+
+  // PvE ladder streak/tick/policy system (see ladder-streak-system-spec.md): push-your-luck
+  // farming that replaced the old single-fight ladder attempt. Ticks gate every fight; a win
+  // opens a Bank/Push decision that either locks in what's been earned or carries the team's
+  // real HP/mana into a harder fight for a bigger reward.
+  ladderStreak: {
+    sectionLabel: "Ladder Streak",
+    starting: (cls) => `Entering the ${cls} ladder…`,
+    ladderBadge: (cls) => `${cls} Ladder`,
+    depthBadge: (depth) => `Streak Depth ${depth}`,
+    decideWithin: (mmss) => `Decide within ${mmss} — or your policy decides for you`,
+    decisionOverdue: "Resolving…",
+    bankButton: "Bank",
+    bankHint: "Lock in everything you've earned this streak. Doesn't shorten the wait already started by the win that opened this decision.",
+    pushButton: "Push",
+    pushHint: "Face a new, harder opponent the moment the ring finishes — HP and mana carry over as-is. Lose, and you only forfeit THIS fight's reward, not what you've already banked.",
+    pushQueuedNotice: "Push locked in — it fires the instant the ring finishes.",
+    policyPreviewLine: (label) => `If you don't respond in time: ${label}`,
+    policyBank: "Bank",
+    policyPush: "Push",
+    bankedNotice: (tokensTotal) => `Streak banked.`,
+    wonLegNotice: (depth, tokensAwarded) => `Depth ${depth} won — +${tokensAwarded} tokens.`,
+    lostLegNotice: "Lost the push — this fight's reward is forfeited, everything earned earlier is safe.",
+    freshLossNotice: "Lost — no reward this attempt.",
+    // The header ring (see index.html's cooldownRing) -- a single ring represents whatever the
+    // account is currently waiting on, whether that's a plain queued fresh action or a pending
+    // streak decision. There is no resource counter anywhere in this system on purpose.
+    ringIdleTitle: "Ready — pick a battle to start the ring.",
+    ringRunningTitle: (mmss) => `Ring finishes in ${mmss}`,
+    ringQueuedLabel: (label) => `Queued: ${label}`,
+    ringRepeatingLabel: (label) => `Repeating: ${label}`,
+    stopRepeat: "Stop",
+    stopRepeatTitle: "Stop repeating -- nothing else will start automatically",
+    queuedFreshNotice: (label) => `${label} queued — it fires the instant the ring finishes, then keeps repeating every ring until you press Stop.`,
+    queuedKindCampaign: "Campaign",
+    queuedKindLadder: (cls) => `${cls} Ladder`,
+    queuedKindPush: "Push",
+    cooldownActiveError: "Still on cooldown — manual battles can't be queued. Wait for the ring to finish.",
+    policiesSectionLabel: "Ladder Policy",
+    policiesHint: "Governs what happens to a pending Bank/Push decision if you don't answer in time -- and while you're away, the whole streak.",
+    policyNames: {
+      auto_bank: "Auto-Bank",
+      push_to_fixed_depth: "Push to Depth",
+      push_until_loss: "Push Until Loss",
+    },
+    policyDescriptions: {
+      auto_bank: "Free, and the default for every account. Always banks -- the safest choice.",
+      push_to_fixed_depth: "Keeps pushing until your chosen depth, then banks automatically.",
+      push_until_loss: "Never banks on its own -- keeps pushing every time until a loss ends the streak.",
+    },
+    lockedTag: "Locked",
+    activeTag: "Active",
+    unlockButton: (cost) => `Unlock (${cost} coin)`,
+    useButton: "Use this policy",
+    depthInputLabel: "Target depth",
+    saveDepthButton: "Save",
+    allUnlocked: "All ladder policies are unlocked.",
+  },
+
+  manualBattle: {
+    sectionLabel: "Manual Battle",
+    opponentLabel: "Opponent",
+    unknownFighter: (cls) => STRINGS.replay.classLabel[cls] || cls,
+    hpLabel: "HP",
+    manaLabel: "Mana",
+    specialLabel: "Special",
+    switchToLabel: (aff, cls) => `Switch to ${aff} ${cls}`,
+    switchSectionLabel: "Switch",
+    forfeitButton: "Forfeit",
+    forfeitConfirm: "Forfeit this battle? No reward, and it won't be saved to your history.",
+    chooseReplacementPrompt: "Your fighter fainted -- choose a replacement:",
+    battleLogSectionLabel: "Battle Log",
+    startingLabel: "Starting the battle…",
+    noLegalActions: "No actions available.",
+    starting: (opponentLabel) => `Starting a manual battle against ${opponentLabel}…`,
+  },
+
+  roster: {
+    sectionLabel: "Your team",
+    loading: "Loading your roster…",
+    empty: "No characters yet.",
+    benchButton: "Bench",
+    activateButton: "Activate",
+    benched: "Benched",
+    activeSlot: (slot) => `Active (slot ${slot})`,
+    createCharacter: "Create Character",
+    editorLoading: "Loading ability options…",
+    editorBoots: "Boots",
+    editorAutoSlots: "Slot 1 & 2 — automatic",
+    editorOwnBasicTag: "own basic",
+    editorSignatureTag: "signature",
+    editorSlot3: "Slot 3",
+    editorSlot4: "Slot 4",
+    editorSpecial: "Special",
+    editorCouldntLoad: (message) => `Couldn't load ability options: ${message}`,
+    nameDisplay: (aff, cls) => (aff === cls ? aff : `${aff} ${cls}`),
+    slotOptionLabel: (name, manaCost) => `${name} (${manaCost ?? 0} mana)`,
+    levelBadge: (n) => `Lv ${n}`,
+    levelSectionLabel: (level) => `Level ${level}`,
+    // A Wark's cost is worded differently (all three token types, not one class's) since it has
+    // no class-specific token of its own -- matches how its creation toll is already worded.
+    levelUpCostWark: (cost) => `Level Up (${cost} of each token)`,
+    levelUpCost: (cost, cls) => `Level Up (${cost} ${cls} token${cost === 1 ? "" : "s"})`,
+    levelCapNote: (cap) => `Capped at Level ${cap} by your account's campaign progress — beat more campaign levels to raise it.`,
+    levelUpFailed: (message) => `Couldn't level up: ${message}`,
+  },
+
+  // Tactics: the idle-team AI behavior system (see tactics-system-spec.md and game/tactics.js).
+  // conditionNames/conditionDescriptions/actionNames are keyed by the real ids game/tactics.js's
+  // CONDITIONS/ACTIONS catalogs use, so the UI never hardcodes a duplicate id list of its own.
+  tactics: {
+    sectionLabel: "Tactics",
+    shopHint: "Spend coin to unlock more of your team's decision-making while you're away. Every character shares the same unlocks, but authors its own rule list.",
+    lockedNote: "Tactics unlocks at level 11 — the same level Signature (Slot 2) becomes available.",
+    editorHint: "Rules are checked top to bottom; the first one whose condition holds fires. If none fire, the fallback below runs.",
+    conditionNames: {
+      self_hp_below: "My HP below",
+      enemy_hp_below: "Enemy HP below",
+      self_mana_available: "I can afford this action",
+      enemy_status_present: "Enemy has status",
+      self_status_present: "I have status",
+      enemy_affinity_is: "Enemy affinity is",
+    },
+    conditionDescriptions: {
+      self_hp_below: "Fires when your own HP drops below a chosen percent.",
+      enemy_hp_below: "Fires when the opponent's HP drops below a chosen percent.",
+      self_mana_available: "Fires only if you currently have enough Mana for this same rule's action -- so it never fires and then fails to afford it.",
+      enemy_status_present: "Fires while the opponent has a specific status (e.g. Chilled).",
+      self_status_present: "Fires while you have a specific status (e.g. Frozen).",
+      enemy_affinity_is: "Fires while the opponent's affinity is exactly the one you pick here -- picked by hand, never auto-detected.",
+    },
+    actionNames: {
+      slot2: "Slot 2 (Signature)",
+      slot3: "Slot 3",
+      slot4: "Slot 4",
+      special: "Special",
+      switch: "Switch to teammate",
+    },
+    statusKeyLabels: {
+      frozen: "Frozen", stunnedActive: "Stunned", chilled: "Chilled", slowActive: "Slowed",
+      hamstrungActive: "Hamstrung", grappleActive: "Grappled", toxinActive: "Toxin",
+    },
+    fallbackHardcodedLabel: "Always use Slot 1 (Basic)",
+    fallbackSectionLabel: "Fallback (runs if no rule above fires)",
+    ruleRowLabel: (n) => `Rule ${n}`,
+    ifLabel: "If",
+    thenLabel: "then",
+    percentSuffix: "%",
+    switchTargetLabel: (slot) => `Teammate in slot ${slot + 1}`,
+    addRuleButton: "Add rule",
+    removeRuleButton: "Remove",
+    saveRulesButton: "Save rules",
+    saveRulesFailed: (message) => `Couldn't save rules: ${message}`,
+    conditionsHeading: "Conditions",
+    actionsHeading: "Actions",
+    ruleSlotsHeading: "Rule slots",
+    ruleSlotLabel: (n) => `Slot ${n}`,
+    fallbackUnlockLabel: "Configurable fallback",
+    fallbackUnlockDescription: "Replace the hardcoded \"Always Slot 1\" default with any action you've unlocked.",
+    lockedTag: "Locked",
+    unlockedTag: "Unlocked",
+    unlockButton: (cost) => `Unlock (${cost} coin)`,
+    unlockFailed: (message) => `Couldn't unlock: ${message}`,
+  },
+
+  // The full-screen type-chart picker used for every character creation -- both the mandatory
+  // first-fighter gate right after signup and any later "Create Character" from the dashboard.
+  // Layout/color constants for the diagram itself live in typechart.js, not here -- this is only
+  // the copy.
+  typeChart: {
+    headingFirstPick: "Choose your first fighter",
+    headingCreate: "Choose your fighter",
+    subtitle: "Three classes form a type triangle. Each is built from three affinities with specific targets. Wark stands apart, with no weaknesses or strengths.",
+    hoverHint: "Hover any type to see what it's strong against. Click one to select it.",
+    hoverPrompt: "Hover a class or affinity above to see its combat role.",
+    warkName: "Wark",
+    warkBlurb: "Wark has no weaknesses and no resistances, disconnected from the affinity web.",
+    warkFirstPickFree: "Wark normally costs 1 Magic + 1 Melee + 1 Ranged token to field — waived for your very first fighter, since you don't have any tokens yet.",
+    warkDescriptor: "Defensive powerhouse. Struggles to deal direct damage, but brings the pain in other ways. Possesses no affinity-based weaknesses.",
+    // strongAgainst/weakAgainst/classBonus are literal text fragments, not whole-string functions
+    // like the rest of this file -- the affinity/class names slotted into the blanks render as
+    // colored spans (each in that type's own hex) in typechart.js, so the surrounding text has to
+    // stay separate from those names rather than being baked into one interpolated string.
+    strongAgainst: { prefix: "Strong against ", middle: " and ", suffix: ", dealing double damage and taking half damage." },
+    weakAgainst: { prefix: "Weak against ", middle: " and ", suffix: ", taking double damage and dealing half damage." },
+    classBonus: { prefix: "As a ", middle1: " fighter, this pick deals 25% more to any ", middle2: " fighter and takes 25% more damage from any ", suffix: " fighter." },
+    defenseStat: (defense, maxMana) => `${defense} Defense · ${maxMana} Max Mana`,
+    clearSelection: "Clear selection",
+    lockIn: "Lock in this fighter",
+    lockingIn: "Locking in…",
+    cancel: "Cancel",
+    warkInsufficientTokens: "Fielding Wark costs 1 Magic + 1 Melee + 1 Ranged token — you don't have enough yet.",
+    affinityDescriptors: {
+      Water: "Mana efficiency. The only affinity that is net-positive on mana usage. Plays into the slowing powers of ice.",
+      Fire: "Magic's heavy hitter. Hits hard, with the option to hit even harder but as a damage-over-time effect.",
+      Nature: "Channels the healing powers of nature. Has a lifesteal effect on its basic move. Has the option to sustain for long lengths of time at the cost of passiveness.",
+      Slash: "A reactive duelist. Deals more damage if acting second. Has options to fight back against supereffective damage.",
+      Stab: "A swift fighter who is favored to act first. Can punish fighters who are significantly slower.",
+      Smash: "The strongest hitter, but with a speed disadvantage. Has the option to bring others down to its slow level.",
+      Bow: "Blazing fast fighter. Has the option to slow down for more damage.",
+      HeavyCrossbow: "Slow heavy hitter. Can forego doing damage for a turn to deal monstrous damage the next.",
+      LightCrossbow: "Controlling fighter. Debilitates slower opponents, a defensive piece against slow actors.",
+    },
+  },
+
+  market: {
+    sectionLabel: "Token Market",
+    loadingMarket: "Loading market…",
+    loadingMyOrders: "Loading your orders…",
+    buyOrdersHeading: "Buy orders",
+    sellOrdersHeading: "Sell orders",
+    noOpenOrders: (side) => `No open ${side} orders.`,
+    quantityLabel: "Quantity",
+    priceLabel: "Price/unit",
+    buyToggle: "Buy",
+    sellToggle: "Sell",
+    placeOrder: "Place Order",
+    lastTrade: (price, quantity) => `Last trade: <strong>${price} coin</strong> × ${quantity}`,
+    noTradesYet: "No trades yet for this token.",
+    myOpenOrdersSectionLabel: "My open orders",
+    noOpenOrdersOfMine: "You have no open orders.",
+    cancelOrder: "Cancel",
+    bookLevelPrice: (price) => `${price} coin`,
+    bookLevelQuantity: (quantity) => `× ${quantity}`,
+    myOrderLine: (tokenType, remaining, quantity, price) => `${tokenType}: ${remaining}/${quantity} @ ${price} coin`,
+  },
+
+  leaderboard: {
+    sectionLabel: "Leaderboard",
+    loading: "Loading leaderboard…",
+    empty: "No players yet.",
+    rankLine: (rank, username) => `#${rank} ${username}`,
+    progressLine: (tier, level, coin) => `Tier ${tier}, Lv ${level} — ${coin} coin`,
+  },
+
+  guide: {
+    sectionLabel: "Game Guide",
+    tocHint: "Pick a topic to read about it.",
+    backToTopics: "← All topics",
+    // Every number in these sections is sourced from the live game engine (harness.js), not
+    // approximated -- see BATTLE_SYSTEM_REFERENCE.md for the full precise breakdown these are
+    // drawn from. If a number here ever needs updating, check that reference first rather than
+    // guessing a plausible-sounding value.
+    sections: [
+      { title: "The shape of a fight", body: "Every battle comes down to three classes chasing each other in a circle: Magic beats Melee, Melee beats Ranged, and Ranged beats Magic. Land a hit with the class that counters your opponent's and you'll deal 25% more damage than usual. It only runs one direction, though — there's no matching penalty for being on the wrong side of that triangle, you just don't get the bonus your opponent might. Wark sits outside the triangle entirely: no bonus, no penalty against anyone, just a tanky, dependable wall of a class with nothing to exploit." },
+      { title: "Affinities: the fight underneath the fight", body: "Beneath the three classes sit nine real affinities — Water/Fire/Nature for Magic, Slash/Stab/Smash for Melee, Bow/Light Crossbow/Heavy Crossbow for Ranged — each with its own favorable and unfavorable matchups, worth double or half damage. Your own affinity's basic attack also hits 25% harder than an off-affinity one, so a fighter built around Water will always want Water's own basic in its kit." },
+      { title: "Fighters and their stats", body: "Every fighter has 1000 max HP, no matter what they're built around — HP doesn't scale with class. Everything else does, though: Magic runs 90 Defense against a big 200 max Mana pool, built for expensive, powerful spells. Melee is the mirror image — 110 Defense but only 50 max Mana, built to hit hard on cheap moves rather than sustain a long fight. Ranged sits in between at 100 Defense and 100 max Mana. Wark tops the Defense chart at 140 with a lean 50 max Mana to match, trading offense entirely for staying power." },
+      { title: "Boots", body: "Every fighter wears one pair of boots, and it's a real choice. Fast Boots add +3 Speed but cut Defense by 10%, built to strike before getting struck. Tank Boots do the opposite — -3 Speed for +10% Defense, built to go last and just absorb whatever comes. Power Boots skip the tradeoff entirely: a flat +10% Power with no downside, at the cost of not touching Speed or Defense at all." },
+      { title: "Leveling up a fighter", body: "Every fighter also has a level, separate from everything above — it's meta-progression, not a battle-setup choice. In a fight, whoever's higher level gets a flat bonus to both Power and Defense equal to the gap between the two levels — a level 12 fighter facing a level 9 one fights with +3% Power and +3% Defense, one-sided, no penalty for the lower side. Raising a fighter's level costs tokens of its own class per step (Wark costs one of every token type instead, same as fielding it in the first place) — the exact number climbs with each level, so the first level costs the least and it gets steeper from there. How high you can push any one fighter is capped by your account's own campaign progress: the more campaign levels you've beaten in total, the higher that ceiling climbs. Two fighters at the same level fight exactly as if neither of this existed — the gap is what matters, not the number itself." },
+      { title: "Turn order and priority", body: "A fighter's Speed for the turn adds together their boots, any status effects currently active on them, and whatever bonus or penalty the move they chose carries just for that turn — quite a few basics and signatures nudge Speed while they're being used. Whoever ends up faster acts first; land on an exact tie and it's a genuine coin flip, re-rolled fresh every time it happens. Two moves ignore all of this: Protect and Invincible always resolve first, full stop, no matter how slow the fighter using them is." },
+      { title: "Building a fighter", body: "Every fighter has four move slots plus a Special. Slot 1 is always your own affinity's basic attack, and Slot 2 is a fixed signature move tied to that affinity — neither is a choice, they come free. Slot 3 draws from your class's own ability pool (or one of your class's other two basics, if you'd rather diversify your damage type). Slot 4 is generic — Protect, Cleanse, Haste, Slow, Purge, or Toxin — the same six options no matter what you're playing. Special is a shared pool of five (Insanity, Invincible, Revival Chant, Mystic, Fierce), and whichever one you pick, you only get to trigger it once per battle, total — it's one activation for the whole fight, not one per Special. None of it is locked in at creation — open the team editor any time to reshuffle a fighter's loadout." },
+      { title: "Status effects: sticky or not", body: "Not every status survives a switch, and knowing which ones do changes how you should think about swapping mid-fight. Most buffs and debuffs — speed changes, power changes, that kind of thing — clear the instant the affected fighter leaves the field, whether you switched them out on purpose or they just fainted. A smaller handful stick around even after benching: being Frozen or Stunned (both -3 Speed) and being Toxin-poisoned (unblockable damage every turn) all persist until something actually cures them — for Toxin, that's only Cleanse. Benching a poisoned fighter doesn't buy you a reset; they're still poisoned when you bring them back in." },
+      { title: "Tiers and the campaign", body: "Your tier doubles as your team size — Tier 1 is a 1v1, Tier 5 is a full 5v5. Each tier has 10 levels: levels 1-9, then a boss at level 10. Tier 1's first nine levels are a fixed, hand-picked run built around whichever fighter you started with (see the next section); Tier 2 and up go back to a freshly generated opponent every attempt, so a loss there just means try again, not face the exact same wall twice." },
+      { title: "Your first nine fights", body: "Tier 1 doesn't throw a random opponent at you — it's a specific, curated run built entirely around the one fighter you picked at the very start. There are no boots yet at this stage either, so every one of these nine fights comes down purely to class, affinity, and your fighter's own base stats — nothing you've equipped changes the outcome. Along the way you'll pick up a small handful of free teammates (two for most starters, three if you started with Wark — one of them is deliberately redundant on a couple of tracks, just there so the shape of the run stays consistent) — when one shows up, it lands on your bench, not your active slot, so open your roster and activate it yourself before your next attempt. Most of these nine fights you can win with your starter alone, but a couple are only winnable once the right teammate is standing in for them — if a fight refuses to go your way no matter how many times you try, that's the signal to check whether someone else on your bench is the one built to take it." },
+      { title: "The Tier 1 boss", body: "Win level 9 and level 10 opens up: your tier's boss, and it isn't random either — it's specifically the fighter type built to counter whichever one you started with, from a different class than yours entirely (not the same-class rival you may have already beaten during levels 1-9, the other one). Same rules as everywhere else in Tier 1: no boots, and you can field any fighter you've unlocked by now, starter or teammate, whoever actually wins it. Beat the boss and you move up a tier — your team size grows, and campaign opponents stop being a fixed script and start being freshly generated every attempt." },
+      { title: "Farming the ladders", body: "Each of the three farming ladders is locked to one class, and winning earns that class's token. Bringing the class that counters the ladder's is the efficient way to farm it — anything else still works, just less cleanly. Wark costs one token of every type to field, which is deliberate: if Wark becomes the strongest pick, demand for all three tokens rises, and the economy pulls itself back into balance." },
+      { title: "The token market", body: "Can't farm what you're short on fast enough? Trade for it. The market is a real order book — place a buy order naming the price you'll pay, or a sell order naming the price you'll accept, and it matches automatically against the best available offer the moment it can. Anything that doesn't fully fill just sits in the book until it does, or until you cancel it and get back whatever's left unfilled." },
+      { title: "Replays", body: "Every battle you fight is saved. Open one from Recent Battles or your match history to watch it turn by turn — including, for most turns, a finer-grained view of each side's action resolving one at a time before the next begins." },
+    ],
+  },
+
+  settings: {
+    sectionLabel: "Settings",
+    usernameFieldLabel: "Character name",
+    privacyPolicySectionLabel: "Your Data",
+    dangerZoneSectionLabel: "Danger zone",
+    deleteAccountButton: "Reset Local Save",
+    deleteConfirmWarning: "This permanently erases your local save -- characters, coin/tokens, and battle history -- right here in this browser. There's no account or backup to restore it from. This can't be undone.",
+    deleteConfirmButton: "Permanently Reset My Save",
+    deleteCancelButton: "Cancel",
+    // Local-only convenience for testing the cooldown ring without waiting out the ring
+    // or hand-editing the save. Always available in this offline playtest build -- there's no
+    // production deployment of it to gate against (see docs/js/localApi.js's own comment).
+    devToolsSectionLabel: "Developer Tools",
+    devToolsToggleLabel: "Show dev tools",
+    devToolsHint: "Local convenience only -- resets your cooldown ring (and clears any pending streak decision) so you don't have to wait while testing.",
+    devResetCooldownButton: "Reset Cooldown Ring",
+    devResetCooldownDone: "Cooldown ring reset.",
+  },
+
+  chat: {
+    emptyState: "No messages yet — say hello.",
+    inputPlaceholder: "Message the room…",
+    inputTooltip: "Supports **bold**, *italic*, ~~strikethrough~~, and emoji",
+    sendButton: "Send",
+    collapseButtonTitle: "Collapse chat",
+    expandButtonTitle: "Expand chat",
+  },
+
+  sidebar: {
+    expandPanelTitle: (side) => `Expand ${side} panel`,
+    collapsePanelTitle: (side) => `Collapse ${side} panel`,
+  },
+
+  // battle-replay-viewer.html is a separate page with its own <script src="strings.js">, not
+  // loaded through index.html -- kept in this same file rather than a second one, so there is
+  // still exactly one place to find and hand-edit any piece of text in the game.
+  replay: {
+    backToDashboard: "Back to dashboard",
+    heading: "Battle Replay Viewer",
+    subtitle: "Loads a battle record JSON produced by capture_battle.js and plays it back turn by turn.",
+    dropzoneLabel: "Drop a battle_record.json file here, or click to choose one",
+    dropzoneHint: 'Generate one with: node capture_battle.js "&lt;LeftPreset&gt;" Hard "&lt;RightPreset&gt;" Hard out.json',
+    loadingBattle: (id) => `Loading battle #${id}…`,
+    couldntLoadBattle: (id, message) => `Couldn't load battle #${id}: ${message}`,
+    couldntLoadFile: (message) => `Couldn't load that file: ${message}`,
+    firstTurnTitle: "First turn",
+    prevTurnTitle: "Previous turn",
+    playPauseTitle: "Play/Pause",
+    nextTurnTitle: "Next turn",
+    lastTurnTitle: "Last turn",
+    playLabel: "▶ Play",
+    pauseLabel: "⏸ Pause",
+    speedSlow: "Slow",
+    speedNormal: "Normal",
+    speedFast: "Fast",
+    loadDifferentBattle: "Load a different battle",
+    exportReplay: "Download replay (JSON)",
+    fullLogHeading: "Full battle log",
+    levelLabel: (n) => `Lv ${n}`,
+    classLabel: { Magic: "Mage", Melee: "Fighter", Ranged: "Ranger", Wark: "Wark" },
+    startMarker: "— Start —",
+    turnMarker: (n) => `— Turn ${n} —`,
+    startingPositions: "Starting positions — no actions yet.",
+    beforeTurn1: "Before Turn 1",
+    turnCounter: (n, last) => `Turn ${n} / ${last}`,
+    actsSuffix: (name) => ` — ${name} acts`,
+    resolvesSuffix: " — turn resolves",
+    draw: "Draw",
+    sideWins: (name) => `${name} wins`,
+  },
+
+  // Standardized tutorial popup content (see showTutorialPopup in index.html) -- gotIt is the
+  // one shared dismiss-button label every tutorial moment uses; everything else here is the
+  // actual message text for a specific moment, one entry per moment.
+  tutorial: {
+    gotIt: "Got it",
+    firstCampaignTitle: "Your first nine fights",
+    firstCampaignBody: [
+      "You just picked your fighter — now it's time to see what they can do. Tier 1 isn't random: it's a specific nine-fight run built entirely around the one you chose, so every fight ahead is winnable, even the ones that don't look it yet.",
+      "There are no boots at this stage either, so every fight comes down purely to class, affinity, and your fighter's own numbers — nothing you equip changes the outcome here.",
+      "Along the way you'll pick up a free teammate or two. When one shows up, it lands on your bench, not your active spot — open your roster and activate it yourself before your next attempt. If a fight refuses to go your way no matter how many times you try, that's usually the sign someone else on your bench is the one built to take it.",
+      "Win level 9 and you'll unlock a boss built specifically to counter your starter. Beat it, and you move up a tier for good.",
+    ],
+  },
+
+  // Copy used only by the offline single-player build (docs/js/localApi.js) -- for the two
+  // features that need real other players to mean anything (chat, the token market), rather than
+  // pretending to simulate a room/market that isn't there.
+  singleplayer: {
+    chatSystemUsername: "System",
+    chatOfflineNotice: "Chat needs other players online, so it's turned off in this offline single-player build. Everything else works normally.",
+    marketOfflineNotice: "The token market needs other players' orders to trade against, so it's turned off in this offline single-player build.",
+    marketOfflineHint: "Offline build: the token market needs other players online, so trading is disabled here.",
+    leaderboardSoloHint: "Offline build: this leaderboard has just your own save on it -- there's no one else online to rank against.",
+  },
+};
