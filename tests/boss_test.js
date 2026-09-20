@@ -1,0 +1,60 @@
+// Drives the REAL running server through the tier bosses (see game/bosses.js): the Tier 2 boss is
+// fightable (no more 501), beating it opens Tier 3, tiers above 5 still field a 5v5, and the
+// Tier 10 boss completes the campaign. Requires the server already running on :3001
+// (node index.js). Run: node tests/boss_test.js
+const { run: dbRun, get: dbGet } = require("../db.js");
+
+let passed = 0, failed = 0;
+function check(name, cond, detail) {
+  if (cond) { passed++; } else { failed++; console.log(`FAIL: ${name}${detail ? " -- " + detail : ""}`); }
+}
+
+const BASE = "http://localhost:3001";
+async function account(tag, tier, level, nChars) {
+  const username = `boss_${tag}_${Date.now()}`;
+  const s = await (await fetch(`${BASE}/signup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: "password123" }) })).json();
+  const H = { "Content-Type": "application/json", Authorization: `Bearer ${s.token}` };
+  const call = async (method, path, body) => {
+    const res = await fetch(`${BASE}${path}`, { method, headers: H, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  const id = dbGet("SELECT id FROM users WHERE username = ?", [username]).id;
+  const combos = [["Magic", "Fire"], ["Melee", "Smash"], ["Ranged", "Bow"], ["Magic", "Water"], ["Melee", "Slash"]];
+  for (let i = 0; i < nChars; i++) await call("POST", "/characters", { cls: combos[i][0], aff: combos[i][1] });
+  dbRun("UPDATE users SET tier = ?, level = ? WHERE id = ?", [tier, level, id]);
+  dbRun("UPDATE characters SET level = 300 WHERE user_id = ?", [id]);
+  dbRun("UPDATE characters SET slot_position = id - (SELECT MIN(id) FROM characters c2 WHERE c2.user_id = characters.user_id) WHERE user_id = ?", [id]);
+  return { call, id };
+}
+// Fights the campaign until a win (the fixed level-300 edge makes that near-certain), or gives up.
+async function fightToWin(a) {
+  for (let i = 0; i < 6; i++) {
+    dbRun("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL WHERE id = ?", [a.id]);
+    const r = await a.call("POST", "/campaign/attempt");
+    if (r.status !== 200) return r;
+    if (r.data.winner === "L") return r;
+  }
+  return null;
+}
+
+async function main() {
+  const t2 = await account("t2", 2, 10, 2);
+  const r2 = await fightToWin(t2);
+  check("the Tier 2 boss is fightable, not a 501", r2 && r2.status === 200, JSON.stringify(r2 && r2.data));
+  check("beating it opens Tier 3, level 1", r2 && r2.data.tier === 3 && r2.data.level === 1, JSON.stringify(r2 && { t: r2.data.tier, l: r2.data.level }));
+
+  const t6 = await account("t6", 6, 1, 5);
+  const r6 = await fightToWin(t6);
+  check("a Tier 6 level fights as 5v5 (no crash from a 6th slot)", r6 && r6.status === 200, JSON.stringify(r6 && r6.data));
+  const slot5 = await t6.call("POST", `/characters/${dbGet("SELECT id FROM characters WHERE user_id = ? ORDER BY id LIMIT 1", [t6.id]).id}/activate`, { slotPosition: 5 });
+  check("a 6th roster slot doesn't exist even at Tier 6", slot5.status === 400, JSON.stringify(slot5.data));
+
+  const t10 = await account("t10", 10, 10, 5);
+  const r10 = await fightToWin(t10);
+  check("beating the Tier 10 boss leaves you on Tier 10, level 10", r10 && r10.data.tier === 10 && r10.data.level === 10, JSON.stringify(r10 && { t: r10.data.tier, l: r10.data.level }));
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed > 0 ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

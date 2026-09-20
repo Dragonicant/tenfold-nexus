@@ -794,6 +794,20 @@ const LADDER_DROPS = { Magic: "Melee", Melee: "Ranged", Ranged: "Magic" };
 const LADDER_AFFINITY_TEXT = { Magic: "Water, Fire and Nature", Melee: "Slash, Stab and Smash", Ranged: "Bow, Light Crossbow and Heavy Crossbow" };
 // Mirrors the server's ladder enemy level: Tier 1 = 1, then (tier - 1) * 10.
 const ladderEnemyLevel = (tier) => (tier === 1 ? 1 : (tier - 1) * 10);
+// Mirrors game/tiers.js: team size follows the tier only up to 5v5, and Slot 3/4/Special open at these levels.
+const teamSizeForTier = (tier) => Math.min(tier, 5);
+const MAX_CHARACTER_LEVEL = 100;
+const KIT_UNLOCK_LEVELS = { slot3: 21, slot4: 31, special: 41 };
+// Coin ladders (game/coinLadders.js) -- display mirrors only; the server decides what a run costs/pays.
+const COIN_LADDER_MIN_TIER = 2;
+const COIN_LADDERS_UI = {
+  Stall: { token: "Melee", affinities: "Nature, Light Crossbow and Slash" },
+  Breaker: { token: "Ranged", affinities: "Fire, Smash and Heavy Crossbow" },
+  Speedster: { token: "Magic", affinities: "Bow, Water and Stab" },
+};
+const COIN_ROLES = Object.keys(COIN_LADDERS_UI);
+const coinRunCost = (tier) => tier; // mirrors tokenCost(tier) = streakReward(tier, 1) = the token run's yield
+const coinRunPayout = (tier) => 10 * tier; // mirrors COIN_PAYOUT_PER_TIER (10 per tier, all three ladders)
 // Mirrors game/ladderStreaks.js's TICK_INTERVAL_MS -- every battle-starting action (campaign,
 // ladder streak, manual battle) shares this one tick economy server-side; this client-side copy
 // is only used to render an accurate "next tick in mm:ss" countdown, never to decide whether an
@@ -1168,6 +1182,7 @@ function renderDashboard(user) {
     if (queued.kind === "push") return STRINGS.ladderStreak.queuedKindPush;
     if (queued.kind === "campaign") return STRINGS.ladderStreak.queuedKindCampaign;
     if (queued.kind === "ladder") return STRINGS.ladderStreak.queuedKindLadder(queued.cls);
+    if (queued.kind === "coin") return STRINGS.ladderStreak.queuedKindCoin(queued.cls);
     return "";
   }
   // Redraws the ring for a fresh `cooldown` object from the server ({endsAt, queued} -- see
@@ -1216,9 +1231,21 @@ function renderDashboard(user) {
   });
 
   const battleError = el("div", { class: "error-box" });
+  // Why the idle repeat stopped ITSELF (e.g. a coin run ran out of tokens) -- persisted server-side so
+  // it's still here after time away; cleared by starting anything or pressing Stop.
+  const repeatNoticeBox = el("div", { class: "notice-box" });
+  repeatNoticeBox.style.display = "none";
+  function renderRepeatNotice(notice) {
+    if (!notice) { repeatNoticeBox.style.display = "none"; return; }
+    repeatNoticeBox.textContent = notice.reason === "tokens"
+      ? STRINGS.coinLadders.repeatStoppedTokens(notice.role, notice.need, notice.token, notice.have)
+      : STRINGS.coinLadders.repeatStoppedOther;
+    repeatNoticeBox.style.display = "";
+  }
   const battleResult = el("div", {});
   const campaignBtn = el("button", { class: "secondary" }, STRINGS.battle.fightCampaign);
   const ladderBtns = Object.fromEntries(LADDER_CLASSES.map((cls) => [cls, el("button", { class: "secondary" }, STRINGS.battle.farmLadder(cls))]));
+  const coinBtns = Object.fromEntries(COIN_ROLES.map((role) => [role, el("button", { class: "secondary" }, STRINGS.coinLadders.runButton(role))]));
 
   // ---- Manual battle toggle: same Fight/Farm buttons, but routes to a turn-by-turn session
   // (game/manualBattle.js) instead of auto-resolving the whole thing in one request. The engine
@@ -1232,7 +1259,7 @@ function renderDashboard(user) {
     setCenterView("activity");
     battleError.classList.remove("show");
     battleResult.innerHTML = "";
-    const allBtns = [campaignBtn, ...Object.values(ladderBtns)];
+    const allBtns = [campaignBtn, ...Object.values(ladderBtns), ...Object.values(coinBtns)];
     allBtns.forEach((b) => (b.disabled = true));
     try {
       const data = await api(path, { method: "POST" });
@@ -1266,6 +1293,10 @@ function renderDashboard(user) {
     // turn) mode is untouched for now, that integration is a separate, not-yet-built piece.
     if (manualModeCheckbox.checked) startManualBattle("ladder", cls);
     else startStreakLadder(cls);
+  });
+  for (const role of COIN_ROLES) coinBtns[role].addEventListener("click", () => {
+    if (manualModeCheckbox.checked) startManualBattle("coin", role);
+    else startCoinLadder(role);
   });
 
   const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, STRINGS.battle.loadingHistory)]);
@@ -1853,7 +1884,7 @@ function renderDashboard(user) {
         setCenterView("activity");
         battleError.classList.remove("show");
         battleResult.innerHTML = "";
-        const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded, data.tokenType) : "";
+        const extra = data.tokensSpent ? coinRunExtra(data) : data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded, data.tokenType) : "";
         battleResult.appendChild(resultBanner(data.winner, survivorScore(data.record), extra));
         battleResult.appendChild(replayLink(data.battleId));
         appendTeammateGrantedNotices(battleResult, data.teammatesGranted);
@@ -2076,6 +2107,29 @@ function renderDashboard(user) {
   }
 
 
+  // A coin run's result line: the tokens it cost (always) and the coin it paid (only on a win).
+  function coinRunExtra(data) {
+    return [STRINGS.coinLadders.tokensSpent(data.tokensSpent, data.spentTokenType), data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : ""].filter(Boolean).join(", ");
+  }
+  async function startCoinLadder(role) {
+    setCenterView("activity");
+    battleError.classList.remove("show");
+    battleResult.innerHTML = "";
+    try {
+      const data = await api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role }) });
+      if (data.queued) {
+        renderCooldown({ endsAt: data.cooldownEndsAt, queued: null, repeat: { kind: "coin", cls: role } });
+        battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindCoin(role))));
+      } else {
+        await playAutoReplay(data.battleId, coinRunExtra(data), null, STRINGS.battle.liveReplayIntro);
+      }
+      await refreshAll();
+    } catch (e) {
+      battleError.textContent = e.message;
+      battleError.classList.add("show");
+    }
+  }
+
   // ---- Ladder policy: purchasable bank/push automation for the streak above (see
   // game/ladderStreaks.js's POLICIES). Sequential unlock tiers, same framing as Tactics. ----
   const policyBox = el("div", { class: "roster-list" });
@@ -2142,6 +2196,7 @@ function renderDashboard(user) {
     renderAvatar: (c) => renderBadgeIcon(c.aff, 28),
     onBack: () => setCenterView("activity"),
     onCoinsChanged: () => refreshAll().catch(() => {}),
+    onTeamChanged: () => refreshAll(),
   });
   const tacticsPanel = tacticsScreen.node;
   tacticsPanel.style.display = "none";
@@ -2159,6 +2214,8 @@ function renderDashboard(user) {
   // ---- Ladders: its own section (a center view, like Market/Guide) with an explanation of how
   // ladders work and what each one drops, then the three start buttons living on their cards. ----
   const laddersCards = el("div", { class: "ladder-cards" });
+  const coinCards = el("div", { class: "ladder-cards" });
+  const coinSection = el("div", { class: "ladder-subsection" }, [sectionLabel("coins", STRINGS.coinLadders.sectionLabel), el("p", { class: "hint" }, STRINGS.coinLadders.intro), coinCards]);
   function renderLadderCards() {
     const tier = state.user ? state.user.tier : 1;
     laddersCards.innerHTML = "";
@@ -2172,11 +2229,33 @@ function renderDashboard(user) {
         ladderBtns[cls],
       ]));
     }
+    // Coin ladders: locked (with a note) until Tier 2, then cost/payout at the current tier.
+    coinCards.innerHTML = "";
+    const unlocked = tier >= COIN_LADDER_MIN_TIER;
+    for (const role of COIN_ROLES) {
+      const def = COIN_LADDERS_UI[role];
+      const have = state.user ? state.user[`${def.token.toLowerCase()}_tokens`] : 0;
+      coinBtns[role].disabled = !unlocked;
+      coinCards.appendChild(el("div", { class: "ladder-card" }, [
+        el("h4", { style: `color:${TC_CLASS_COLOR[def.token]}` }, STRINGS.coinLadders.cardTitle(role)),
+        el("p", {}, STRINGS.coinLadders.roles[role]),
+        el("p", {}, STRINGS.coinLadders.role(def.affinities)),
+        ...(unlocked
+          ? [
+              el("p", { class: "ladder-drop" }, STRINGS.coinLadders.cost(coinRunCost(tier), def.token)),
+              el("p", {}, STRINGS.coinLadders.have(have, def.token)),
+              el("p", {}, STRINGS.coinLadders.pays(coinRunPayout(tier))),
+            ]
+          : [el("p", { class: "ladder-drop" }, STRINGS.coinLadders.locked(COIN_LADDER_MIN_TIER))]),
+        coinBtns[role],
+      ]));
+    }
   }
   const laddersPanel = el("div", { class: "panel" }, [
     sectionLabel("ladder", STRINGS.ladders.sectionLabel),
     el("div", { class: "ladder-intro" }, [el("h4", {}, STRINGS.ladders.introTitle), ...STRINGS.ladders.intro.map((t) => el("p", {}, t))]),
     laddersCards,
+    coinSection,
     policyPanel,
     el("p", { class: "ladder-footnote" }, STRINGS.ladders.manualHint),
   ]);
@@ -2228,6 +2307,7 @@ function renderDashboard(user) {
         manualToggleRow,
         manualToggleHint,
         battleError,
+        repeatNoticeBox,
         sectionLabel("coins", STRINGS.battle.browseSectionLabel),
         marketNavBtn,
         leaderboardNavBtn,
@@ -2314,7 +2394,7 @@ function renderDashboard(user) {
       }
       const color = AFFINITY_COLOR[c.aff] || "#8B8F98";
       teamStrip.appendChild(el("div", {
-        class: "team-swatch", title: STRINGS.roster.nameDisplay(c.aff, c.cls),
+        class: "team-swatch", title: STRINGS.roster.characterName(c),
         style: `background:${color}; color:${textColorFor(color)};`,
       }, AFFINITY_LABEL[c.aff] || c.aff));
     }
@@ -2372,7 +2452,7 @@ function renderDashboard(user) {
       }, [
         el("span", { class: "name" }, [
           renderBadgeIcon(c.aff, 16),
-          STRINGS.roster.nameDisplay(c.aff, c.cls),
+          STRINGS.roster.characterName(c),
           el("span", { class: "level-badge" }, STRINGS.roster.levelBadge(c.level)),
         ]),
         el("div", { class: "actions" }, [
@@ -2396,7 +2476,7 @@ function renderDashboard(user) {
   // fighter up doesn't cost any other fighter's headroom, but the ceiling itself only rises by
   // beating more campaign levels.
   function buildLevelUpRow(c) {
-    const cap = (state.user.campaign_levels_beaten || 0) + 1;
+    const cap = Math.min(MAX_CHARACTER_LEVEL, (state.user.campaign_levels_beaten || 0) + 1);
     const atCap = c.level >= cap;
     const cost = c.level;
     const levelUpBtn = el("button", { class: "secondary" }, c.cls === "Wark" ? STRINGS.roster.levelUpCostWark(cost) : STRINGS.roster.levelUpCost(cost, c.cls));
@@ -2433,9 +2513,11 @@ function renderDashboard(user) {
     ]);
 
     const levelRow = buildLevelUpRow(c);
+    const nameRow = buildNameRow(c);
 
     fetchAbilityOptions(c.cls, c.aff).then((opts) => {
       container.innerHTML = "";
+      container.appendChild(nameRow);
       container.appendChild(levelRow);
       container.appendChild(bootsRow);
 
@@ -2447,9 +2529,14 @@ function renderDashboard(user) {
         ]),
       ]));
 
-      container.appendChild(slotBlock(STRINGS.roster.editorSlot3, opts.slot3choices, c.slot3, (id, btn) => saveLoadout(c, { slot3: id }, btn)));
-      container.appendChild(slotBlock(STRINGS.roster.editorSlot4, opts.slot4choices, c.slot4, (id, btn) => saveLoadout(c, { slot4: id }, btn)));
-      container.appendChild(slotBlock(STRINGS.roster.editorSpecial, opts.specialChoices, c.special, (id, btn) => saveLoadout(c, { special: id }, btn)));
+      // Slot 3/4/Special open at levels 21/31/41 (game/tiers.js); a fighter below the level keeps the
+      // pick it made but it does nothing in battle, so say so instead of offering it as live.
+      const gated = (label, key, choices, current, field) => (c.level < KIT_UNLOCK_LEVELS[key]
+        ? el("div", { class: "slot-block" }, [el("div", { class: "slot-label" }, label), el("div", { class: "hint" }, STRINGS.roster.kitLocked(KIT_UNLOCK_LEVELS[key]))])
+        : slotBlock(label, choices, current, (id, btn) => saveLoadout(c, { [field]: id }, btn)));
+      container.appendChild(gated(STRINGS.roster.editorSlot3, "slot3", opts.slot3choices, c.slot3, "slot3"));
+      container.appendChild(gated(STRINGS.roster.editorSlot4, "slot4", opts.slot4choices, c.slot4, "slot4"));
+      container.appendChild(gated(STRINGS.roster.editorSpecial, "special", opts.specialChoices, c.special, "special"));
     }).catch((e) => {
       container.innerHTML = "";
       container.appendChild(el("div", { class: "editor-loading" }, STRINGS.roster.editorCouldntLoad(e.message)));
@@ -2466,6 +2553,34 @@ function renderDashboard(user) {
         btn.addEventListener("click", () => onPick(a.id, btn));
         return btn;
       })),
+    ]);
+  }
+
+  // Rename a character. Cosmetic and always available (not gated on level); an empty box clears
+  // the custom name back to the derived "<Affinity> <Class>" label.
+  function buildNameRow(c) {
+    const input = el("input", {
+      type: "text", maxlength: String(STRINGS.roster.nameMaxLength), value: c.name || "",
+      placeholder: STRINGS.roster.nameDisplay(c.aff, c.cls), "aria-label": STRINGS.roster.editorName,
+    });
+    const saveBtn = el("button", { class: "secondary" }, STRINGS.roster.renameButton);
+    async function commit() {
+      saveBtn.disabled = true;
+      try {
+        await api(`/characters/${c.id}/name`, { method: "PUT", body: JSON.stringify({ name: input.value }) });
+        await refreshAll();
+      } catch (e) {
+        createError.textContent = e.message;
+        createError.classList.add("show");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    }
+    saveBtn.addEventListener("click", commit);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") commit(); });
+    return el("div", { class: "slot-block" }, [
+      el("div", { class: "slot-label" }, STRINGS.roster.editorName),
+      el("div", { class: "slot-options" }, [input, saveBtn]),
     ]);
   }
 
@@ -2527,13 +2642,11 @@ function renderDashboard(user) {
     // OTHER battle-starting button stays enabled always now: with no resource to run out of,
     // clicking either fights right away or queues for when the ring finishes (see
     // ladder-streak-system-spec.md) -- there's no "can't act" state left to disable for.
-    const bossNotImplemented = me.user.level === 10 && me.user.tier !== 1;
-    campaignBtn.disabled = bossNotImplemented;
-    campaignBtn.title = bossNotImplemented ? STRINGS.battle.tierBossNotImplemented : "";
 
     renderCooldown(streakStatus ? streakStatus.cooldown : me.user.cooldown);
-    renderTeamStrip(me.roster, me.user.tier);
-    renderRoster(me.roster, me.user.tier);
+    renderRepeatNotice((streakStatus ? streakStatus.cooldown : me.user.cooldown).notice);
+    renderTeamStrip(me.roster, teamSizeForTier(me.user.tier));
+    renderRoster(me.roster, teamSizeForTier(me.user.tier));
     renderHistory(historyData.battles);
 
     // Detects a battle that resolved without a live click -- a queued action (or a streak's own
@@ -2545,7 +2658,8 @@ function renderDashboard(user) {
     if (autoFired) {
       const coinDelta = me.user.coin - prevUser.coin;
       const tokenDelta = (me.user.magic_tokens - prevUser.magic_tokens) + (me.user.melee_tokens - prevUser.melee_tokens) + (me.user.ranged_tokens - prevUser.ranged_tokens);
-      const extraText = coinDelta > 0 ? STRINGS.battle.rewardCoin(coinDelta) : tokenDelta > 0 ? STRINGS.battle.rewardTokens(tokenDelta, ["Magic", "Melee", "Ranged"].find((t) => me.user[`${t.toLowerCase()}_tokens`] > prevUser[`${t.toLowerCase()}_tokens`])) : "";
+      const spentToken = ["Magic", "Melee", "Ranged"].map((t) => ({ t, d: prevUser[`${t.toLowerCase()}_tokens`] - me.user[`${t.toLowerCase()}_tokens`] })).find((x) => x.d > 0);
+      const extraText = spentToken ? [STRINGS.coinLadders.tokensSpent(spentToken.d, spentToken.t), coinDelta > 0 ? STRINGS.battle.rewardCoin(coinDelta) : ""].filter(Boolean).join(", ") : coinDelta > 0 ? STRINGS.battle.rewardCoin(coinDelta) : tokenDelta > 0 ? STRINGS.battle.rewardTokens(tokenDelta, ["Magic", "Melee", "Ranged"].find((t) => me.user[`${t.toLowerCase()}_tokens`] > prevUser[`${t.toLowerCase()}_tokens`])) : "";
       playAutoReplay(topBattle.id, extraText, streakStatus ? streakStatus.streak : null, undefined, currentCenterView === "activity");
     }
     if (topBattle) lastSeenBattleId = topBattle.id;

@@ -56,6 +56,13 @@
     font-size:14px; }
   .tx-screen button { font:inherit; color:inherit; cursor:pointer; }
   .tx-screen button:focus-visible, .tx-screen select:focus-visible, .tx-screen input:focus-visible { outline:2px solid var(--tx-accent); outline-offset:2px; }
+  .tx-teams { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:16px; }
+  .tx-teams-label { font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--tx-muted, #9a9a9a); margin-right:4px; }
+  .tx-team { display:inline-flex; align-items:center; gap:6px; }
+  .tx-team .tx-btn.tx-team-main { display:flex; flex-direction:column; align-items:flex-start; line-height:1.15; }
+  .tx-team .tx-btn.active { border-color:var(--tx-accent); box-shadow:3px 3px 0 var(--tx-accent); }
+  .tx-team-sub { font-size:11px; font-weight:500; opacity:.75; }
+  .tx-team input { min-width:0; width:130px; }
   .tx-header { display:flex; align-items:center; gap:14px; margin-bottom:18px; }
   .tx-back { background:var(--tx-panel); border:2px solid var(--tx-border); border-radius:8px; width:38px; height:38px; display:flex; align-items:center; justify-content:center; box-shadow:3px 3px 0 rgba(0,0,0,.4); }
   .tx-title { font-size:26px; font-weight:800; letter-spacing:.08em; color:var(--tx-accent); line-height:1; }
@@ -140,11 +147,13 @@
   }
 
   function buildTacticsScreen(deps) {
-    const { api, el, STRINGS, getRoster, affinityColor, renderAvatar, fetchAbilityOptions, onBack, onCoinsChanged } = deps;
+    const { api, el, STRINGS, getRoster, affinityColor, renderAvatar, fetchAbilityOptions, onBack, onCoinsChanged, onTeamChanged } = deps;
     const S = STRINGS.tactics;
     injectStyle();
 
     let catalog = null;
+    let teams = [];                    // /teams -- the saved team slots; exactly one is active
+    let renamingTeam = false;          // the active team's name is being edited inline
     let selectedId = null;
     let abilityOpts = null;            // /ability-options for the selected character (real ability names)
     const drafts = new Map();          // charId -> { rules, fallback, dirty } so switching characters never loses edits
@@ -163,6 +172,7 @@
     // ---- Data ----
     async function refresh() {
       catalog = await api("/tactics/catalog");
+      teams = (await api("/teams")).teams;
       const eligible = roster().filter((c) => c.level >= MIN_TACTICS_LEVEL);
       if (!roster().some((c) => c.id === selectedId && c.level >= MIN_TACTICS_LEVEL)) selectedId = eligible.length ? eligible[0].id : null;
       abilityOpts = null;
@@ -188,6 +198,33 @@
       selectedId = id; editing = null; message = null;
       await refresh().catch((e) => { message = { text: e.message, error: true }; render(); });
     }
+
+    // ---- Team slots ----
+    // Switching is free and instant, but the drafts are per-team (a character has different rules in
+    // each team), so unsaved edits are dropped -- after a confirm if there are any.
+    async function teamAction(fn) {
+      try { await fn(); message = null; } catch (e) { message = { text: S.teamActionFailed(e.message), error: true }; }
+      render();
+    }
+    async function activateTeam(team) {
+      if (team.active) return;
+      if ([...drafts.values()].some((d) => d.dirty) && !window.confirm(S.discardDraftsConfirm)) return;
+      try {
+        await api(`/teams/${team.id}/activate`, { method: "POST" });
+        drafts.clear(); editing = null; confirming = null; message = null; renamingTeam = false; selectedId = null;
+        if (onTeamChanged) await onTeamChanged();
+        await refresh();
+      } catch (e) { message = { text: S.teamActionFailed(e.message), error: true }; render(); }
+    }
+    const newTeam = () => teamAction(async () => { teams = (await api("/teams", { method: "POST" })).teams; });
+    const deleteTeam = (team) => {
+      if (!window.confirm(S.deleteTeamConfirm(team.name))) return;
+      return teamAction(async () => { teams = (await api(`/teams/${team.id}`, { method: "DELETE" })).teams; });
+    };
+    const renameTeam = (team, name) => teamAction(async () => {
+      teams = (await api(`/teams/${team.id}/name`, { method: "PUT", body: JSON.stringify({ name }) })).teams;
+      renamingTeam = false;
+    });
 
     async function unlock(body) {
       try {
@@ -224,7 +261,10 @@
       return null;
     }
     function actionChipLabel(ref, c) {
-      if (ref.type === "switch") return S.switchChip(ref.targetSlot);
+      if (ref.type === "switch") {
+        const t = roster().find((r) => r.id === ref.targetCharacterId);
+        return t ? S.switchChip(STRINGS.roster.characterName(t)) : S.switchChipUnset;
+      }
       return abilityName(ref.type, c) || (ref.type === "slot1" ? S.fallbackHardcodedLabel : S.actionNames[ref.type]) || ref.type;
     }
     function conditionChipLabel(cond) {
@@ -281,7 +321,11 @@
       if (def.needsValue === "affinity") cond.value = catalog.affinities[0];
       return cond;
     }
-    function newAction(id) { return id === "switch" ? { type: id, targetSlot: 0 } : { type: id }; }
+    function newAction(id) {
+      if (id !== "switch") return { type: id };
+      const other = roster().find((r) => r.id !== selectedId && r.slot_position !== null); // a CHARACTER on this team, not a slot
+      return { type: id, targetCharacterId: other ? other.id : null };
+    }
     function touch() { draft().dirty = true; message = null; render(); }
 
     // A palette click fills the chip currently being edited if it's the matching kind; otherwise
@@ -352,10 +396,17 @@
         }
       }
       if (!isCond && target && target.type === "switch") {
-        const sel = el("select", {}, [0, 1, 2, 3, 4].map((n) => el("option", { value: String(n) }, S.switchTargetLabel(n))));
-        sel.value = String(target.targetSlot);
-        sel.addEventListener("change", () => { target.targetSlot = parseInt(sel.value, 10); touch(); });
-        strip.appendChild(sel);
+        const mates = roster().filter((r) => r.id !== selectedId && (r.slot_position !== null || r.id === target.targetCharacterId));
+        if (!mates.length) {
+          strip.appendChild(el("span", {}, S.switchNoTeammates));
+        } else {
+          const opts = mates.map((r) => el("option", { value: String(r.id) }, STRINGS.roster.characterName(r)));
+          if (!mates.some((r) => r.id === target.targetCharacterId)) opts.unshift(el("option", { value: "" }, S.switchTargetPlaceholder));
+          const sel = el("select", {}, opts);
+          sel.value = target.targetCharacterId == null ? "" : String(target.targetCharacterId);
+          sel.addEventListener("change", () => { target.targetCharacterId = sel.value === "" ? null : parseInt(sel.value, 10); touch(); });
+          strip.appendChild(sel);
+        }
       }
       if (kind !== "fallback" && target) {
         const clear = el("button", { class: "tx-btn small", type: "button" }, S.clearChip);
@@ -421,7 +472,7 @@
         return wrap;
       }
       const d = draft();
-      wrap.appendChild(el("div", { class: "tx-hat" }, S.hatLabel(STRINGS.roster.nameDisplay(c.aff, c.cls))));
+      wrap.appendChild(el("div", { class: "tx-hat" }, S.hatLabel(STRINGS.roster.characterName(c))));
       wrap.appendChild(el("div", { class: "tx-note" }, S.editorHint));
 
       d.rules.forEach((rule, i) => {
@@ -495,6 +546,43 @@
       return wrap;
     }
 
+    function buildTeamBar() {
+      const bar = el("div", { class: "tx-teams", role: "group", "aria-label": S.teamsLabel }, [el("span", { class: "tx-teams-label" }, S.teamsLabel)]);
+      for (const t of teams) {
+        const wrap = el("span", { class: "tx-team" });
+        if (t.active && renamingTeam) {
+          const input = el("input", { type: "text", value: t.name, maxlength: String(STRINGS.roster.nameMaxLength), "aria-label": S.renameTeamButton });
+          const commit = () => renameTeam(t, input.value);
+          input.addEventListener("keydown", (e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") { renamingTeam = false; render(); } });
+          const save = el("button", { class: "tx-btn small", type: "button" }, S.saveTeamNameButton);
+          save.addEventListener("click", commit);
+          wrap.appendChild(input); wrap.appendChild(save);
+          bar.appendChild(wrap);
+          continue;
+        }
+        const main = el("button", { class: `tx-btn tx-team-main${t.active ? " active" : ""}`, type: "button", "aria-pressed": t.active ? "true" : "false" }, [
+          el("span", {}, t.name),
+          el("span", { class: "tx-team-sub" }, t.active ? `${S.activeTeamTag} · ${S.teamSize(t.size)}` : S.teamSize(t.size)),
+        ]);
+        main.addEventListener("click", () => activateTeam(t));
+        wrap.appendChild(main);
+        if (t.active) {
+          const rn = el("button", { class: "tx-btn small", type: "button" }, S.renameTeamButton);
+          rn.addEventListener("click", () => { renamingTeam = true; render(); });
+          wrap.appendChild(rn);
+        } else {
+          const del = el("button", { class: "tx-btn small", type: "button", "aria-label": S.deleteTeamLabel(t.name), title: S.deleteTeamLabel(t.name) }, "\u00d7");
+          del.addEventListener("click", () => deleteTeam(t));
+          wrap.appendChild(del);
+        }
+        bar.appendChild(wrap);
+      }
+      const add = el("button", { class: "tx-btn", type: "button" }, S.newTeamButton);
+      add.addEventListener("click", newTeam);
+      bar.appendChild(add);
+      return bar;
+    }
+
     function buildRail() {
       const rail = el("div", { class: "tx-rail" });
       for (const c of roster()) {
@@ -502,10 +590,10 @@
         const color = affinityColor(c.aff);
         const b = el("button", {
           class: `tx-avatar${c.id === selectedId ? " selected" : ""}`, type: "button", style: locked ? "" : `border-color:${color}`,
-          "aria-label": STRINGS.roster.nameDisplay(c.aff, c.cls), "aria-pressed": c.id === selectedId ? "true" : "false",
+          "aria-label": STRINGS.roster.characterName(c), "aria-pressed": c.id === selectedId ? "true" : "false",
         }, [
           renderAvatar(c),
-          el("span", { class: "tx-avatar-name" }, STRINGS.roster.nameDisplay(c.aff, c.cls)),
+          el("span", { class: "tx-avatar-name" }, STRINGS.roster.characterName(c)),
           el("span", { class: "tx-avatar-lv" }, locked ? [lockIcon(12), S.levelRequirement(MIN_TACTICS_LEVEL)] : STRINGS.roster.levelBadge(c.level)),
         ]);
         b.disabled = locked;
@@ -523,9 +611,10 @@
       back.addEventListener("click", () => onBack());
       node.appendChild(el("div", { class: "tx-header" }, [
         back,
-        el("div", {}, [el("div", { class: "tx-title" }, S.screenTitle), c ? el("div", { class: "tx-subtitle" }, S.screenSubtitle(STRINGS.roster.nameDisplay(c.aff, c.cls))) : null]),
+        el("div", {}, [el("div", { class: "tx-title" }, S.screenTitle), c ? el("div", { class: "tx-subtitle" }, S.screenSubtitle(STRINGS.roster.characterName(c))) : null]),
         el("div", { class: "tx-coins", role: "status", "aria-label": S.coinBalanceLabel }, [el("span", { html: svg("coin", 18) }), String(catalog.coin)]),
       ]));
+      node.appendChild(buildTeamBar());
       node.appendChild(el("div", { class: "tx-grid" }, [buildPalette(c), buildCanvas(c), buildRail()]));
       // An unlock failure has no Save bar to sit beside when no character is eligible.
       if (!c && message) node.appendChild(el("div", { class: "tx-error" }, message.text));

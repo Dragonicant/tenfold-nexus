@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS users (
   -- repeating policy. NULL when the cooldown ends means nothing happens and it just clears.
   cooldown_ends_at TEXT,
   queued_action_json TEXT,
+  -- Why the idle-game repeat stopped ITSELF (e.g. a coin run needed tokens the player no longer has),
+  -- as JSON, so the player is told even if the ring finished while they were away. Cleared the moment
+  -- they start any action or press Stop. NULL when there's nothing to report.
+  repeat_notice TEXT,
   -- Which bank/push automation policy is currently active (see game/ladderStreaks.js's POLICIES)
   -- and, for push_to_fixed_depth, the target depth it pushes to before auto-banking.
   -- unlocked_policy_tier gates which policies are purchasable-and-selectable (sequential, like
@@ -90,6 +94,21 @@ CREATE TABLE IF NOT EXISTS characters (
   -- battleEngine.js's computeFighterMoves for the matching Signature gate); index.js only ever
   -- attaches a fighter's tacticsRules in battle after checking that.
   tactics_json TEXT,
+  -- Player-chosen display name (see game/characterNames.js). NULL = no custom name; the UI then
+  -- shows the derived "<Affinity> <Class>" label. Purely cosmetic -- nothing keys off it.
+  name TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Team slots (see game/teams.js): saved presets of a complete team + each character's tactics
+-- for it. `members_json` is the snapshot; for the ACTIVE team the live characters rows
+-- (slot_position, tactics_json) are the source of truth and get written back here on switch.
+CREATE TABLE IF NOT EXISTS teams (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  name TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 0,  -- exactly one active team per user (enforced in application code)
+  members_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

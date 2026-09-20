@@ -1204,6 +1204,46 @@ module.exports = { makeFighter, abilityOptions, resolveTurnHarness, resolveAttac
 return module.exports;
 })();
 
+// ---- game/tiers.js ----
+__modules["tiers.js"] = (function () {
+var module = { exports: {} };
+// Progression constants shared by both builds and by the battle/tactics modules (no DB, no Express).
+//
+// Tier n is the n-th block of ten campaign levels; level 10 of every tier is a boss. Team size
+// follows the tier only up to five: Tiers 6-10 still field 5v5 (see teamSizeForTier).
+
+const MAX_TIER = 10;
+const MAX_TEAM_SIZE = 5;
+// The campaign's last enemy level (Tier 10, level 10) -- and the highest a character can be raised.
+const MAX_CHARACTER_LEVEL = 100;
+
+const teamSizeForTier = (tier) => Math.min(tier, MAX_TEAM_SIZE);
+
+// Where a campaign WIN moves you. Levels 1-9 step forward, 9 opens the level-10 boss, beating the boss
+// opens the next tier -- except the last one: winning the Tier 10 boss leaves you on it (complete).
+function advanceCampaign(tier, level) {
+  if (level < 9) return { tier, level: level + 1 };
+  if (level === 9) return { tier, level: 10 };
+  if (tier >= MAX_TIER) return { tier, level: 10, complete: true };
+  return { tier: tier + 1, level: 1 };
+}
+
+// Character level at which each kit layer opens up for a PLAYER's fighter (NPCs and bosses are
+// defined with exactly the kit their level allows instead -- see game/bosses.js). Tactics itself
+// also unlocks at 11 (game/tactics.js). Each threshold is "beat the previous tier's boss".
+const KIT_UNLOCK_LEVELS = { slot2: 11, slot3: 21, slot4: 31, special: 41 };
+
+// Is `slot` (slot2 | slot3 | slot4 | special) still locked for this fighter? Only real player
+// characters (`isPlayerCharacter`) are ever gated -- generated opponents carry no meaningful level.
+function kitLocked(fighter, slot) {
+  return !!fighter.isPlayerCharacter && fighter.level < KIT_UNLOCK_LEVELS[slot];
+}
+
+module.exports = { MAX_TIER, MAX_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, teamSizeForTier, advanceCampaign, kitLocked };
+
+return module.exports;
+})();
+
 // ---- game/tactics.js ----
 __modules["tactics.js"] = (function () {
 var module = { exports: {} };
@@ -1249,6 +1289,13 @@ const STATUS_KEYS = ["frozen", "stunnedActive", "chilled", "slowActive", "hamstr
 // duplicated from harness.js's CLASSES for the same standalone-module reason as STATUS_KEYS above.
 const AFFINITIES = ["Water", "Fire", "Nature", "Slash", "Stab", "Smash", "Bow", "LightCrossbow", "HeavyCrossbow", "Wark"];
 
+const { kitLocked } = __modules["tiers.js"];
+
+// The class triangle (Magic beats Melee, Melee beats Ranged, Ranged beats Magic) -- only used by the
+// DESIGNER-ONLY conditions/actions below, which boss scripts (game/bosses.js) can use and which are
+// deliberately absent from CONDITIONS/ACTIONS, so validateRuleList rejects them from any player.
+const CLASS_BEATS = { Magic: "Melee", Melee: "Ranged", Ranged: "Magic" };
+
 // Coin-unlockable action types a rule can fire. Slot 1 is deliberately NOT here -- it's always
 // free and is what the hardcoded fallback already does, so there's nothing to unlock about it; a
 // rule that wants to react to something can only be worth authoring once it can do something
@@ -1258,9 +1305,12 @@ const ACTIONS = [
   { id: "slot3", cost: 150 },
   { id: "slot4", cost: 200 },
   { id: "special", cost: 300 },
-  // needsValue "targetSlot": a fixed teammate roster slot_position (0-4), chosen at rule-build
-  // time -- never a computed "best counter" target, per the spec's explicit non-goal.
-  { id: "switch", cost: 250, needsValue: "targetSlot" },
+  // needsValue "targetCharacter": a specific teammate (`targetCharacterId`, the character's id),
+  // chosen at rule-build time -- never a computed "best counter" target, per the spec's explicit
+  // non-goal. It points at the CHARACTER, not a roster position, so rearranging the team never
+  // silently retargets the rule. (Rules saved before this carried a `targetSlot` position instead;
+  // see upgradeLegacyTargets, and resolveActionRef still honors one that hasn't been upgraded.)
+  { id: "switch", cost: 250, needsValue: "targetCharacter" },
 ];
 
 // Additional rule slots beyond the always-free first one (see DEFAULT_UNLOCKS below). Sequential,
@@ -1349,10 +1399,27 @@ function validateActionRef(actionRef, unlocks) {
   const actionDef = ACTIONS.find((a) => a.id === actionRef.type);
   if (!actionDef) return `Unknown action type: ${actionRef.type}`;
   if (!isActionUnlocked(unlocks, actionDef.id)) return `Action '${actionDef.id}' isn't unlocked yet`;
-  if (actionDef.needsValue === "targetSlot" && !(Number.isInteger(actionRef.targetSlot) && actionRef.targetSlot >= 0 && actionRef.targetSlot <= 4)) {
-    return "Switch needs a targetSlot (0-4)";
+  if (actionDef.needsValue === "targetCharacter" && !(Number.isInteger(actionRef.targetCharacterId) && actionRef.targetCharacterId > 0)) {
+    return "Switch needs a target character";
   }
   return null;
+}
+
+// Rewrites any legacy position-based switch reference ({ type: "switch", targetSlot: N }) in a
+// tactics config to point at whichever character occupies roster position N right now
+// ({ targetCharacterId }). `roster` is the account's characters ({ id, slot_position }). A position
+// nobody occupies becomes targetCharacterId: null, which the editor shows as "choose a teammate"
+// and which is skipped in battle. Pure: returns a new config, never mutates the input.
+function upgradeLegacyTargets(tactics, roster) {
+  const upgrade = (action) => {
+    if (!action || action.type !== "switch" || action.targetCharacterId !== undefined || action.targetSlot === undefined) return action;
+    const hit = roster.find((c) => c.slot_position === action.targetSlot);
+    return { type: "switch", targetCharacterId: hit ? hit.id : null };
+  };
+  return {
+    rules: tactics.rules.map((r) => ({ ...r, action: upgrade(r.action) })),
+    fallback: upgrade(tactics.fallback),
+  };
 }
 
 // Does one rule's { type, value? } condition currently hold? `ctx` is { self, enemy,
@@ -1369,11 +1436,15 @@ function evaluateCondition(condition, ctx) {
     case "enemy_status_present": return !!enemy[condition.value];
     case "self_status_present": return !!self[condition.value];
     case "enemy_affinity_is": return enemy.aff === condition.value;
+    // ---- Designer-only (bosses): never in CONDITIONS, so no player can save a rule using them. ----
+    case "self_countered": return CLASS_BEATS[enemy.cls] === self.cls; // the enemy's class beats mine
+    case "counter_on_bench": // a living bench fighter beats the enemy's class and I don't already
+      return CLASS_BEATS[self.cls] !== enemy.cls && (ctx.switches || []).some((s) => !s.dead && CLASS_BEATS[s.cls] === enemy.cls);
     default: return false;
   }
 }
 
-// Turns one rule's { type, targetSlot? } action reference into the real candidate the engine can
+// Turns one rule's { type, targetCharacterId? } action reference into the real candidate the engine can
 // act on, or null if that action isn't currently legal/available (Special already used, Slot 3/4
 // not equipped, switch target dead/out of the current battle's team size, etc.) -- a null here
 // means "skip this rule, try the next one," never a crash.
@@ -1384,10 +1455,21 @@ function evaluateCondition(condition, ctx) {
 // character with no Slot 4 equipped would shift Special into Slot 4's position) -- instead this
 // re-derives the real ability options the same way computeFighterMoves itself does, and matches
 // each action type by its actual id.
-function resolveActionRef(actionRef, fighter, special, switches) {
+function resolveActionRef(actionRef, fighter, special, switches, enemy) {
   if (!actionRef) return null;
+  // ---- Designer-only actions (bosses): never in ACTIONS, so validateRuleList rejects them. ----
+  if (actionRef.type === "ai") return null; // "let the normal opponent AI decide" -- see chooseTacticsAction
+  if (actionRef.type === "switch_to_counter") {
+    return (enemy && switches.find((s) => !s.dead && CLASS_BEATS[s.cls] === enemy.cls)) || null;
+  }
+  if (actionRef.type === "switch_out") { // leave, preferring a fighter the enemy's class doesn't beat
+    const alive = switches.filter((s) => !s.dead);
+    return (enemy && alive.find((s) => CLASS_BEATS[enemy.cls] !== s.cls)) || alive[0] || null;
+  }
   if (actionRef.type === "switch") {
-    const target = switches.find((s) => s.targetIndex === actionRef.targetSlot);
+    const target = actionRef.targetCharacterId !== undefined
+      ? switches.find((s) => s.charId === actionRef.targetCharacterId)
+      : switches.find((s) => s.targetIndex === actionRef.targetSlot); // legacy position-based rule
     return target && !target.dead ? target : null;
   }
   if (actionRef.type === "special") return special || null;
@@ -1398,11 +1480,11 @@ function resolveActionRef(actionRef, fighter, special, switches) {
   if (fighter.basicsOnly) return null; // Slot 2/3/4 don't exist at all in a basics-only fight
   const opts = abilityOptions({ cls: fighter.cls, aff: fighter.aff });
   if (actionRef.type === "slot2") {
-    if (fighter.isPlayerCharacter && fighter.level < 11) return null; // same level-11 gate as battle itself
+    if (kitLocked(fighter, "slot2")) return null; // same level gate as battle itself (game/tiers.js)
     return opts.slot2 || null;
   }
-  if (actionRef.type === "slot3") return opts.slot3choices.find((a) => a.id === fighter.slot3Id) || null;
-  if (actionRef.type === "slot4") return opts.slot4choices.find((a) => a.id === fighter.slot4Id) || null;
+  if (actionRef.type === "slot3") return kitLocked(fighter, "slot3") ? null : opts.slot3choices.find((a) => a.id === fighter.slot3Id) || null;
+  if (actionRef.type === "slot4") return kitLocked(fighter, "slot4") ? null : opts.slot4choices.find((a) => a.id === fighter.slot4Id) || null;
   return null;
 }
 
@@ -1415,23 +1497,27 @@ function resolveActionRef(actionRef, fighter, special, switches) {
 function chooseTacticsAction(fighter, oppFighter, special, switches, tacticsConfig) {
   const { rules, fallback } = tacticsConfig;
   for (const rule of rules) {
-    const candidate = resolveActionRef(rule.action, fighter, special, switches);
+    const candidate = resolveActionRef(rule.action, fighter, special, switches, oppFighter);
     if (!candidate) continue; // action not legal right now -- try the next rule, not the fallback
-    const ctx = { self: fighter, enemy: oppFighter, pairedActionManaCost: candidate.manaCost || 0 };
+    const ctx = { self: fighter, enemy: oppFighter, pairedActionManaCost: candidate.manaCost || 0, switches };
     if (evaluateCondition(rule.condition, ctx)) return candidate;
   }
-  const fallbackCandidate = resolveActionRef(fallback, fighter, special, switches);
+  // Designer-only fallback: nothing scripted fired, so return null and the caller (battleEngine's
+  // chooseAction) hands the decision to the normal opponent AI. Never valid for a player -- see
+  // validateRuleList, which only accepts slot1 or an unlocked ACTIONS entry as a fallback.
+  if (fallback && fallback.type === "ai") return null;
+  const fallbackCandidate = resolveActionRef(fallback, fighter, special, switches, oppFighter);
   // Slot 1 is always legal (it's the one action with no unlock, no mana-affordability guard, and
   // no basicsOnly exclusion), so this null-coalesce only matters if a CONFIGURED fallback action
   // has gone illegal (e.g. Special already used) -- resolveActionRef("slot1", ...) is the one call
   // guaranteed to never return null.
-  return fallbackCandidate || resolveActionRef({ type: "slot1" }, fighter, special, switches);
+  return fallbackCandidate || resolveActionRef({ type: "slot1" }, fighter, special, switches, oppFighter);
 }
 
 module.exports = {
   CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
   DEFAULT_UNLOCKS, DEFAULT_TACTICS,
-  parseUnlocks, parseTactics, isConditionUnlocked, isActionUnlocked, validateRuleList,
+  parseUnlocks, parseTactics, isConditionUnlocked, isActionUnlocked, validateRuleList, upgradeLegacyTargets,
   evaluateCondition, chooseTacticsAction,
 };
 
@@ -1669,6 +1755,7 @@ var module = { exports: {} };
 const { makeFighter, abilityOptions, scoreAiCandidates } = __modules["harness.js"];
 const { resolveTeamTurn, resolveActionId } = __modules["scenario.js"];
 const { chooseTacticsAction } = __modules["tactics.js"];
+const { kitLocked } = __modules["tiers.js"];
 
 // Same status-tag list and per-turn snapshot shape as capture_battle.js, so a real player's
 // battle can be replayed in battle-replay-viewer.html exactly like an AI-preset matchup can --
@@ -1706,25 +1793,28 @@ function computeFighterMoves(f) {
   // own basic only. Not just "no slot3/slot4 configured" -- Signature is otherwise always free
   // and unconditional, so it has to be excluded explicitly here, not by omission upstream.
   if (f.basicsOnly) return [opts.slot1];
-  const s3 = opts.slot3choices.find((a) => a.id === f.slot3Id);
-  const s4 = opts.slot4choices.find((a) => a.id === f.slot4Id);
+  const s3 = kitLocked(f, "slot3") ? null : opts.slot3choices.find((a) => a.id === f.slot3Id);
+  const s4 = kitLocked(f, "slot4") ? null : opts.slot4choices.find((a) => a.id === f.slot4Id);
   // Signature unlocks at level 11, the same level Tactics does (see tactics-system-spec.md) --
   // gated only for real player characters (`isPlayerCharacter`, set by index.js when building a
   // battle setup from an owned `characters` row). Procedurally generated NPC opponents never carry
   // that flag and never carry a meaningful `level` either (rosterGenerator.js doesn't set one, so
   // it defaults to makeFighter's `level = 1`) -- gating on level here unconditionally would have
   // silently stripped Signature from every NPC in the game instead of just under-11 players.
-  const signatureLocked = f.isPlayerCharacter && f.level < 11;
+  // The same gating covers Slot 3 (21), Slot 4 (31) and Special (41) -- see game/tiers.js.
+  const signatureLocked = kitLocked(f, "slot2");
   return [opts.slot1, signatureLocked ? null : opts.slot2, s3, s4].filter(Boolean);
 }
 function computeFighterSpecial(f) {
-  if (f.basicsOnly) return null;
+  if (f.basicsOnly || kitLocked(f, "special")) return null;
   const opts = abilityOptions({ cls: f.cls, aff: f.aff });
   return !f.specialUsed ? opts.specialChoices.find((a) => a.id === f.specialId) : null;
 }
 function computeSwitchTargets(team, activeIdx) {
   return team.map((tf, i) => ({ tf, i })).filter(({ i }) => i !== activeIdx).map(({ tf, i }) => ({
     id: `switch_${i}`, name: "switch", manaCost: 0, targetIndex: i, isSwitch: true, dead: tf.hp <= 0,
+    charId: tf.charId, // which CHARACTER this is (Tactics' switch rules point at a character, not a position)
+    cls: tf.cls, // lets designer-only boss rules ask "does this bench fighter counter the enemy?"
   }));
 }
 function perfectKnowledgeOf(trueBoots) {
@@ -1757,7 +1847,8 @@ function chooseAction(activeFighter, activeIdx, team, oppActiveFighter, oppTeam)
   // Only NPC opponents use the scorer below. See tactics-system-spec.md and game/tactics.js.
   if (activeFighter.tacticsRules) {
     const candidate = chooseTacticsAction(activeFighter, oppActiveFighter, special, switches, activeFighter.tacticsRules);
-    return resolveAiActionId(candidate.id, activeFighter);
+    if (candidate) return resolveAiActionId(candidate.id, activeFighter);
+    // null = a designer-only "ai" fallback (boss scripts): nothing scripted fired, use the scorer below.
   }
   const knowledge = perfectKnowledgeOf(oppActiveFighter.boots);
   const candidates = scoreAiCandidates(activeFighter, team, oppActiveFighter, knowledge, moves, special, switches, oppTeam);
@@ -1784,6 +1875,7 @@ function instantiateSide(setup) {
     // adding fields here avoids touching generated code for something that's purely about which
     // decision-making path chooseAction takes, not core combat resolution.
     if (s.isPlayerCharacter) f.isPlayerCharacter = true;
+    if (s.charId != null) f.charId = s.charId;
     if (s.tacticsRules) f.tacticsRules = s.tacticsRules;
     return f;
   });
@@ -2060,6 +2152,316 @@ function decidePolicyAction(user, currentDepth) {
 }
 
 module.exports = { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction };
+
+return module.exports;
+})();
+
+// ---- game/coinLadders.js ----
+__modules["coinLadders.js"] = (function () {
+var module = { exports: {} };
+// Pure logic for the COIN ladders (see coin-economy-spec.md) -- no DB, no Express, same split as
+// ladderStreaks.js/tactics.js. index.js and docs/js/localApi.js own everything stateful (taking the
+// tokens, paying the coin); this module answers "what does a coin run cost," "what does it pay,"
+// and "who defends it."
+//
+// The loop: ticks -> token runs (the class ladders) -> tokens;  ticks + tokens -> coin runs -> coin.
+// Three coin ladders, each defended by a ROLE team (Stall / Breaker / Speedster) and each eating one
+// specific kind of token on entry. Tokens are spent on ENTRY (a loss still costs them), coin is paid
+// only on a WIN, and every run also costs a tick (the shared cooldown ring) like any other fight.
+const { abilityOptions, classOfAffinity, CLASSES } = __modules["harness.js"];
+const { streakReward } = __modules["ladderStreaks.js"];
+
+// Loadouts (boots/abilities) don't exist at Tier 1 -- every Tier 1 fight is basics-only -- so
+// role teams, which are defined partly by loadout, only start at Tier 2.
+const COIN_LADDER_MIN_TIER = 2;
+
+// Role -> the token its ladder consumes, the affinities that make up the role, and the loadout theme
+// its fighters are built around (each pick is random WITHIN the theme; see buildRoleLoadout).
+const COIN_LADDERS = {
+  Stall: {
+    token: "Melee",
+    affinities: ["Nature", "LightCrossbow", "Slash"],
+    boots: "Tank",
+    slot3Prefer: ["self_heal", "heal_other", "vampirism", "toughen"], // sustain if the class has it
+    slot3Damaging: false,
+    slot4: ["protect", "cleanse"],
+    special: ["invincible", "revival_chant"],
+  },
+  Breaker: {
+    token: "Ranged",
+    affinities: ["Fire", "Smash", "HeavyCrossbow"],
+    boots: "Power",
+    slot3Prefer: ["berserk"],
+    slot3Damaging: true,
+    slot4: ["purge", "toxin"],
+    special: ["fierce", "insanity", "mystic"],
+  },
+  Speedster: {
+    token: "Magic",
+    affinities: ["Bow", "Water", "Stab"],
+    boots: "Fast",
+    slot3Prefer: [],
+    slot3Damaging: true,
+    slot4: ["haste", "slow"],
+    special: ["insanity", "mystic"],
+  },
+};
+const COIN_ROLES = Object.keys(COIN_LADDERS);
+
+// P: coins paid per WIN, one tunable constant per ladder (all equal to start -- adjust from data).
+// Scales with tier the same way campaign coin does (tier x this).
+const COIN_PAYOUT_PER_TIER = { Stall: 10, Breaker: 10, Speedster: 10 };
+function coinPayout(role, tier) {
+  return COIN_PAYOUT_PER_TIER[role] * tier;
+}
+
+// N: tokens consumed per coin run. THE LOCKED RULE -- a coin run consumes exactly as many tokens as
+// one token run produces -- so this READS the token run's yield (streakReward at depth 1, the payout
+// of a single token-ladder win) instead of restating the number. Change the token run's yield and
+// the coin run's cost follows automatically.
+function tokenCost(tier) {
+  return streakReward(tier, 1);
+}
+
+function shuffle(rng, arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function pickOne(rng, arr) {
+  return arr.length ? arr[Math.floor(rng() * arr.length)] : null;
+}
+
+// One fighter's role-themed loadout: boots fixed by the role; slot 3/4 and the Special picked at
+// random from the role's theme, restricted to what this specific class/affinity actually offers.
+function buildRoleLoadout(role, aff, rng) {
+  const def = COIN_LADDERS[role];
+  const cls = classOfAffinity(aff);
+  const opts = abilityOptions({ cls, aff });
+  const availableIds = (choices, wanted) => choices.map((c) => c.id).filter((id) => wanted.includes(id));
+
+  // Slot 3: a themed pick if the class offers one, else any damaging (or, for Stall, any) option.
+  const themedSlot3 = availableIds(opts.slot3choices, def.slot3Prefer);
+  let slot3 = pickOne(rng, themedSlot3);
+  if (!slot3) {
+    const pool = def.slot3Damaging ? opts.slot3choices.filter((c) => c.power) : opts.slot3choices;
+    const chosen = pickOne(rng, pool.length ? pool : opts.slot3choices);
+    slot3 = chosen ? chosen.id : null;
+  }
+  return {
+    cls, aff, boots: def.boots,
+    slot3,
+    slot4: pickOne(rng, availableIds(opts.slot4choices, def.slot4)),
+    special: pickOne(rng, availableIds(opts.specialChoices, def.special)),
+    basicsOnly: false,
+  };
+}
+
+// The role team defending a coin ladder at `tier` (team size == tier, like every ladder). Up to 3
+// members are the role's own affinities (random, no repeats); at Tier 4-5 the remaining slots are
+// filled from OUTSIDE the role, then every member gets the role's loadout theme. Members are
+// randomized within the role each run -- combat is close to deterministic, so a fixed enemy team
+// would get "solved" and winrate would collapse to ~0% or ~100% instead of staying a gradient.
+function generateCoinLadderTeam(role, tier, rng = Math.random) {
+  const def = COIN_LADDERS[role];
+  if (!def) throw new Error(`Unknown coin ladder role: ${role}`);
+  if (tier < COIN_LADDER_MIN_TIER) throw new Error(`Coin ladders start at Tier ${COIN_LADDER_MIN_TIER}, got: ${tier}`);
+  if (tier > 5) throw new Error(`teamSize must be 2-5, got: ${tier}`);
+  const inRole = shuffle(rng, def.affinities).slice(0, Math.min(tier, def.affinities.length));
+  const outsidePool = Object.values(CLASSES).flatMap((c) => c.affinities).filter((aff) => !def.affinities.includes(aff));
+  const fillers = shuffle(rng, outsidePool).slice(0, Math.max(0, tier - inRole.length));
+  return [...inRole, ...fillers].map((aff) => buildRoleLoadout(role, aff, rng));
+}
+
+module.exports = { COIN_LADDER_MIN_TIER, COIN_LADDERS, COIN_ROLES, COIN_PAYOUT_PER_TIER, coinPayout, tokenCost, generateCoinLadderTeam };
+
+return module.exports;
+})();
+
+// ---- game/characterNames.js ----
+__modules["characterNames.js"] = (function () {
+var module = { exports: {} };
+// Player-chosen character names. A character's `name` is purely cosmetic and optional: NULL means
+// "no custom name", and every screen then falls back to the derived "<Affinity> <Class>" label
+// (STRINGS.roster.nameDisplay). Shared by the real server and the single-player build so both
+// enforce identical limits.
+
+const MAX_CHARACTER_NAME_LENGTH = 20;
+
+// Returns { name } (a trimmed string, or null to clear the custom name) or { error }.
+function cleanCharacterName(raw) {
+  if (raw === null || raw === undefined) return { name: null };
+  if (typeof raw !== "string") return { error: "Name must be text" };
+  const name = raw.replace(/\s+/g, " ").trim();
+  if (name === "") return { name: null };
+  if (name.length > MAX_CHARACTER_NAME_LENGTH) return { error: `Name can be at most ${MAX_CHARACTER_NAME_LENGTH} characters` };
+  if (/[ -<>]/.test(name)) return { error: "Name contains characters that aren't allowed" };
+  return { name };
+}
+
+module.exports = { MAX_CHARACTER_NAME_LENGTH, cleanCharacterName };
+
+return module.exports;
+})();
+
+// ---- game/teams.js ----
+__modules["teams.js"] = (function () {
+var module = { exports: {} };
+// Team slots: saved presets of a complete team -- which characters are fielded, in which roster
+// position, AND each character's own Tactics for that team. Pure logic, shared by the real
+// server and the single-player build (same split as tactics.js / ladderStreaks.js).
+//
+// How it fits the rest of the game: the LIVE state of the ACTIVE team is still what every other
+// system already reads -- `characters.slot_position` (who is fielded, where) and
+// `characters.tactics_json` (that character's rules). A team slot stores a SNAPSHOT of exactly
+// those two fields per character. Activating a team writes the outgoing team's live state back
+// into its snapshot, then loads the incoming snapshot into the characters. So combat, ladders and
+// repeats never need to know teams exist.
+//
+// A member is { characterId, slotPosition, tactics }: slotPosition is null for a character that
+// isn't fielded in this team but still has tactics authored for it here; `tactics` is the
+// tactics_json text or null (= blank: no rules, always Slot 1). The same character may appear in
+// any number of teams, with different tactics in each.
+
+// Snapshot a set of characters ({ id, slot_position, tactics_json }) into a members list. A
+// character with neither a position nor authored tactics has nothing to remember.
+function snapshotMembers(characters) {
+  return characters
+    .filter((c) => c.slot_position !== null && c.slot_position !== undefined || c.tactics_json)
+    .map((c) => ({ characterId: c.id, slotPosition: c.slot_position ?? null, tactics: c.tactics_json || null }));
+}
+
+// What every character's live fields become when `members` is loaded: characters the team
+// doesn't mention are benched with blank tactics. Returns [{ id, slot_position, tactics_json }]
+// for ALL given characters, so the caller just writes each row.
+function loadMembers(characters, members) {
+  const byChar = new Map(members.map((m) => [m.characterId, m]));
+  return characters.map((c) => {
+    const m = byChar.get(c.id);
+    return { id: c.id, slot_position: m ? m.slotPosition : null, tactics_json: m ? m.tactics : null };
+  });
+}
+
+function parseMembers(json) {
+  try {
+    const parsed = JSON.parse(json || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+// "Team 1", "Team 2", ... -- the first number not already used as a default name.
+function nextTeamName(teams) {
+  const used = new Set(teams.map((t) => t.name));
+  let n = teams.length + 1;
+  while (used.has(`Team ${n}`)) n++;
+  return `Team ${n}`;
+}
+
+// What the UI needs about a team without shipping its tactics: id, name, active flag, fielded count.
+function describeTeam(team, members) {
+  return { id: team.id, name: team.name, active: !!team.active, size: members.filter((m) => m.slotPosition !== null).length };
+}
+
+module.exports = { snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam };
+
+return module.exports;
+})();
+
+// ---- game/bosses.js ----
+__modules["bosses.js"] = (function () {
+var module = { exports: {} };
+// Tier bosses: level 10 of every tier (campaign levels 10, 20, 30, ... 100). Pure data + a tiny
+// generator, shared by both builds -- see tier-boss-design.md for the design intent behind each.
+//
+// A boss is a normal battle setup (the same shape rosterGenerator.js and index.js's
+// toPlayerFighterSetup produce) whose fighters may carry `tacticsRules` -- the SAME Tactics system
+// players use, plus the designer-only extras in game/tactics.js ("ai" fallback, class-counter
+// switching). A fighter with no `tacticsRules` is driven by the ordinary opponent AI.
+//
+// Kits follow the unlock schedule (game/tiers.js): a boss fought at level L only has the layers a
+// player would have by then -- Signature always, Slot 3 from 21, Slot 4 from 31, Special from 41.
+//
+//   Tier 1 (level 10):  the starter counter -- handled in earlyGameTrack.js, not here.
+//   Tier 2 (level 20):  Smash + Bow, 2v2 -- a two-affinity trap for a Nature "safe pick".
+//   Tier 3 (level 30):  Ranged / Magic / Melee, 3v3 -- a switching core that reacts to matchups.
+//   Tier 4 (level 40):  Stab sweeper + berserk Smash + Water healer + Wark, 4v4 -- Water covers
+//                       both of Stab's counters (Fire, Slash).
+//   Tier 5+ (50-100):   PLACEHOLDER -- generated full-kit 5v5, until each gets a real design.
+const { abilityOptions } = __modules["harness.js"];
+const { generateCampaignTeam } = __modules["rosterGenerator.js"];
+const { teamSizeForTier, MAX_TEAM_SIZE } = __modules["tiers.js"];
+
+const BOSS_LEVEL_IN_TIER = 10;
+const bossLevel = (tier) => (tier - 1) * 10 + BOSS_LEVEL_IN_TIER;
+
+// Boss fighters get a stable positive `charId` (tier * 100 + n) so Tactics switch rules can name a
+// teammate exactly like a player's do (targetCharacterId).
+const member = (tier, n, def) => ({ charId: tier * 100 + n, level: bossLevel(tier), basicsOnly: false, slot3: null, slot4: null, special: null, ...def });
+const script = (rules) => ({ rules, fallback: { type: "ai" } });
+
+const TIER_BOSSES = {
+  2: () => [
+    member(2, 1, { cls: "Melee", aff: "Smash", boots: "Power" }),
+    member(2, 2, { cls: "Ranged", aff: "Bow", boots: "Fast" }),
+  ],
+
+  3: () => {
+    // Always leave a countered matchup, and always step into a counter when the bench has one.
+    const react = script([
+      { condition: { type: "counter_on_bench" }, action: { type: "switch_to_counter" } },
+      { condition: { type: "self_countered" }, action: { type: "switch_out" } },
+    ]);
+    return [
+      member(3, 1, { cls: "Ranged", aff: "Bow", boots: "Fast", slot3: "pestilent_shot", tacticsRules: react }),
+      member(3, 2, { cls: "Magic", aff: "Water", boots: "Tank", slot3: "self_heal", tacticsRules: react }),
+      member(3, 3, { cls: "Melee", aff: "Slash", boots: "Power", slot3: "vampirism", tacticsRules: react }),
+    ];
+  },
+
+  4: () => {
+    const [sweeperId, waterId] = [4 * 100 + 1, 4 * 100 + 2];
+    return [
+      // The sweeper hands the field to Water the moment it meets either of its own counters.
+      member(4, 1, {
+        cls: "Melee", aff: "Stab", boots: "Fast", slot3: "basic_Smash", slot4: "haste",
+        tacticsRules: script([
+          { condition: { type: "enemy_affinity_is", value: "Fire" }, action: { type: "switch", targetCharacterId: waterId } },
+          { condition: { type: "enemy_affinity_is", value: "Slash" }, action: { type: "switch", targetCharacterId: waterId } },
+        ]),
+      }),
+      // Water is the wall: it heals allies, and Protects itself once it gets low (a defensive generic).
+      member(4, 2, {
+        cls: "Magic", aff: "Water", boots: "Tank", slot3: "heal_other", slot4: "protect",
+        tacticsRules: script([{ condition: { type: "self_hp_below", value: 50 }, action: { type: "slot4" } }]),
+      }),
+      member(4, 3, { cls: "Melee", aff: "Smash", boots: "Power", slot3: "berserk", slot4: "purge" }),
+      member(4, 4, { cls: "Wark", aff: "Wark", boots: "Tank", slot3: "toughen", slot4: "cleanse" }),
+    ];
+  },
+};
+
+// PLACEHOLDER for Tiers 5-10: a generated 5v5 with every kit layer filled in (random picks).
+function placeholderBoss(tier) {
+  return generateCampaignTeam(MAX_TEAM_SIZE).map((slot, i) => {
+    const opts = abilityOptions({ cls: slot.cls, aff: slot.aff });
+    const pick = (arr) => (arr.length ? arr[Math.floor(Math.random() * arr.length)].id : null);
+    return member(tier, i + 1, { ...slot, slot3: pick(opts.slot3choices), slot4: pick(opts.slot4choices), special: pick(opts.specialChoices) });
+  });
+}
+
+// The enemy team for `tier`'s boss (tier >= 2). Its size always equals the player's team size.
+function bossTeamFor(tier) {
+  const team = TIER_BOSSES[tier] ? TIER_BOSSES[tier]() : placeholderBoss(tier);
+  if (team.length !== teamSizeForTier(tier)) throw new Error(`Tier ${tier} boss has ${team.length} fighters, expected ${teamSizeForTier(tier)}`);
+  return team;
+}
+
+module.exports = { bossTeamFor, bossLevel, TIER_BOSSES };
 
 return module.exports;
 })();

@@ -22,7 +22,10 @@
     "test:tactics": "node tests/tactics_test.js",
     "extract:presets": "node tools/extract_ai_presets.js",
     "build:singleplayer": "node tools/build_singleplayer_bundle.js",
-    "test:singleplayer": "node tools/build_singleplayer_bundle.js && node tests/singleplayer_test.js"
+    "test:singleplayer": "node tools/build_singleplayer_bundle.js && node tests/singleplayer_test.js",
+    "test:coin": "node tests/coin_ladder_test.js",
+    "test:teams": "node tests/teams_test.js",
+    "test:boss": "node tests/boss_test.js"
   },
   "keywords": [],
   "author": "",

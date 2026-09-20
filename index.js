@@ -6,12 +6,17 @@ const { generateCampaignTeam, generateLadderTeam, generateStreakOpponent } = req
 const { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
 const {
   CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
-  parseUnlocks, parseTactics, validateRuleList,
+  parseUnlocks, parseTactics, validateRuleList, upgradeLegacyTargets,
 } = require("./game/tactics.js");
+const { cleanCharacterName } = require("./game/characterNames.js");
+const { snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
+const { MAX_CHARACTER_LEVEL, teamSizeForTier, advanceCampaign } = require("./game/tiers.js");
+const { bossTeamFor } = require("./game/bosses.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
 const { abilityOptions, classOfAffinity } = require("./game/harness.js");
 const { TRACK: EARLY_TRACK, entryFor: earlyTrackEntryFor, bossOpponentFor: earlyTrackBossOpponentFor } = require("./game/earlyGameTrack.js");
 const manualBattle = require("./game/manualBattle.js");
+const { COIN_LADDER_MIN_TIER, COIN_LADDERS, coinPayout, tokenCost, generateCoinLadderTeam } = require("./game/coinLadders.js");
 
 const app = express();
 app.use(express.json());
@@ -85,6 +90,7 @@ function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
   // "always Slot 1", so the only switch that ever happens is the forced one after a faint.
   const tacticsRules = c.level >= 11 ? parseTactics(c.tactics_json) : { rules: [], fallback: { type: "slot1" } };
   return {
+    charId: c.id, // Tactics' switch rules point at a character, not a roster position
     cls: c.cls, aff: c.aff,
     boots: basicsOnly ? null : c.boots,
     slot3: basicsOnly ? null : c.slot3,
@@ -143,7 +149,7 @@ app.post("/login", async (req, res) => {
 
 app.get("/me", requireAuth, (req, res) => {
   settleAccount(req.userId);
-  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, cooldown_ends_at, queued_action_json FROM users WHERE id = ?", [req.userId]);
+  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, cooldown_ends_at, queued_action_json, repeat_notice FROM users WHERE id = ?", [req.userId]);
   if (!user) return res.status(404).json({ error: "User not found" });
   const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId]);
   res.json({ user: { ...user, cooldown: describeCooldown(req.userId, user), devToolsEnabled: DEV_TOOLS_ENABLED }, roster });
@@ -227,8 +233,8 @@ app.post("/characters/:id/activate", requireAuth, (req, res) => {
   if (!character) return res.status(404).json({ error: "Character not found" });
   const { slotPosition } = req.body || {};
   const user = get("SELECT tier FROM users WHERE id = ?", [req.userId]);
-  if (slotPosition !== null && (slotPosition < 0 || slotPosition >= user.tier)) {
-    return res.status(400).json({ error: `Slot position must be within your current tier (0-${user.tier - 1})` });
+  if (slotPosition !== null && (slotPosition < 0 || slotPosition >= teamSizeForTier(user.tier))) {
+    return res.status(400).json({ error: `Slot position must be within your current team size (0-${teamSizeForTier(user.tier) - 1})` });
   }
   if (slotPosition !== null) {
     const occupied = get("SELECT id FROM characters WHERE user_id = ? AND slot_position = ? AND id != ?", [req.userId, slotPosition, req.params.id]);
@@ -249,7 +255,7 @@ app.post("/characters/:id/levelup", requireAuth, (req, res) => {
   const character = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
   if (!character) return res.status(404).json({ error: "Character not found" });
   const user = get("SELECT campaign_levels_beaten, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
-  const cap = user.campaign_levels_beaten + 1;
+  const cap = Math.min(MAX_CHARACTER_LEVEL, user.campaign_levels_beaten + 1);
   if (character.level >= cap) {
     return res.status(400).json({ error: `This character is already at your account's level cap (${cap}). Beat more campaign levels to raise it.` });
   }
@@ -281,7 +287,82 @@ app.post("/characters/:id/levelup", requireAuth, (req, res) => {
 app.get("/characters/:id/tactics", requireAuth, (req, res) => {
   const character = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
   if (!character) return res.status(404).json({ error: "Character not found" });
-  res.json({ unlocked: character.level >= 11, tactics: parseTactics(character.tactics_json) });
+  const roster = all("SELECT id, slot_position FROM characters WHERE user_id = ?", [req.userId]);
+  res.json({ unlocked: character.level >= 11, tactics: upgradeLegacyTargets(parseTactics(character.tactics_json), roster) });
+});
+
+// ---- Team slots (see game/teams.js): saved presets of a whole team + each character's tactics.
+// The active team's live state is the characters' own slot_position/tactics_json, so nothing in
+// combat knows teams exist; a team row is a snapshot that's refreshed from the live state right
+// before anything reads or switches it. An account's first team is created lazily. ----
+function ensureTeams(userId) {
+  if (!get("SELECT id FROM teams WHERE user_id = ? LIMIT 1", [userId])) {
+    run("INSERT INTO teams (user_id, name, active, members_json) VALUES (?, ?, 1, '[]')", [userId, "Team 1"]);
+  }
+}
+function syncActiveTeam(userId) {
+  ensureTeams(userId);
+  const chars = all("SELECT id, slot_position, tactics_json FROM characters WHERE user_id = ?", [userId]);
+  run("UPDATE teams SET members_json = ? WHERE user_id = ? AND active = 1", [JSON.stringify(snapshotMembers(chars)), userId]);
+}
+function teamsPayload(userId) {
+  syncActiveTeam(userId);
+  return { teams: all("SELECT * FROM teams WHERE user_id = ? ORDER BY id", [userId]).map((t) => describeTeam(t, parseMembers(t.members_json))) };
+}
+const findTeam = (req) => get("SELECT * FROM teams WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
+
+app.get("/teams", requireAuth, (req, res) => res.json(teamsPayload(req.userId)));
+
+// A new team starts EMPTY (no fielded characters, blank tactics) and isn't activated.
+app.post("/teams", requireAuth, (req, res) => {
+  syncActiveTeam(req.userId);
+  const existing = all("SELECT name FROM teams WHERE user_id = ?", [req.userId]);
+  run("INSERT INTO teams (user_id, name, active, members_json) VALUES (?, ?, 0, '[]')", [req.userId, nextTeamName(existing)]);
+  res.status(201).json(teamsPayload(req.userId));
+});
+
+// Free, instant, any time: bank the outgoing team's live state, then load the incoming snapshot.
+app.post("/teams/:id/activate", requireAuth, (req, res) => {
+  const team = findTeam(req);
+  if (!team) return res.status(404).json({ error: "Team not found" });
+  syncActiveTeam(req.userId);
+  const target = findTeam(req);
+  transaction(() => {
+    const chars = all("SELECT id FROM characters WHERE user_id = ?", [req.userId]);
+    for (const l of loadMembers(chars, parseMembers(target.members_json))) {
+      run("UPDATE characters SET slot_position = ?, tactics_json = ? WHERE id = ?", [l.slot_position, l.tactics_json, l.id]);
+    }
+    run("UPDATE teams SET active = 0 WHERE user_id = ?", [req.userId]);
+    run("UPDATE teams SET active = 1 WHERE id = ?", [target.id]);
+  });
+  res.json(teamsPayload(req.userId));
+});
+
+app.put("/teams/:id/name", requireAuth, (req, res) => {
+  const team = findTeam(req);
+  if (!team) return res.status(404).json({ error: "Team not found" });
+  const cleaned = cleanCharacterName((req.body || {}).name);
+  if (cleaned.error) return res.status(400).json({ error: cleaned.error });
+  run("UPDATE teams SET name = ? WHERE id = ?", [cleaned.name || team.name, team.id]);
+  res.json(teamsPayload(req.userId));
+});
+
+app.delete("/teams/:id", requireAuth, (req, res) => {
+  const team = findTeam(req);
+  if (!team) return res.status(404).json({ error: "Team not found" });
+  if (team.active) return res.status(400).json({ error: "You can't delete the active team -- switch to another team first" });
+  run("DELETE FROM teams WHERE id = ?", [team.id]);
+  res.json(teamsPayload(req.userId));
+});
+
+// Rename a character (cosmetic; an empty name clears it back to the derived "<Affinity> <Class>").
+app.put("/characters/:id/name", requireAuth, (req, res) => {
+  const character = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
+  if (!character) return res.status(404).json({ error: "Character not found" });
+  const cleaned = cleanCharacterName((req.body || {}).name);
+  if (cleaned.error) return res.status(400).json({ error: cleaned.error });
+  run("UPDATE characters SET name = ? WHERE id = ?", [cleaned.name, req.params.id]);
+  res.json({ character: get("SELECT * FROM characters WHERE id = ?", [req.params.id]) });
 });
 
 app.put("/characters/:id/tactics", requireAuth, (req, res) => {
@@ -294,6 +375,12 @@ app.put("/characters/:id/tactics", requireAuth, (req, res) => {
   const unlocks = parseUnlocks(user.tactics_unlocks_json);
   const err = validateRuleList(rules || [], fallback || { type: "slot1" }, unlocks);
   if (err) return res.status(400).json({ error: err });
+  // A switch rule must name one of THIS account's other characters.
+  for (const ref of [...(rules || []).map((r) => r.action), fallback]) {
+    if (!ref || ref.type !== "switch") continue;
+    const target = get("SELECT id FROM characters WHERE id = ? AND user_id = ?", [ref.targetCharacterId, req.userId]);
+    if (!target || target.id === character.id) return res.status(400).json({ error: "Switch must target another one of your characters" });
+  }
 
   const tactics = { rules: rules || [], fallback: fallback || { type: "slot1" } };
   run("UPDATE characters SET tactics_json = ? WHERE id = ?", [JSON.stringify(tactics), req.params.id]);
@@ -418,8 +505,7 @@ function buildTier1BossAttempt(userId) {
 // queued one -- returns an {status, error} pair when illegal, or null when clear to fight.
 function campaignAttemptIllegality(userId, user) {
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [userId]);
-  if (roster.length < user.tier) return { status: 400, error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` };
-  if (user.level === 10 && user.tier !== 1) return { status: 501, error: `Tier ${user.tier} boss is hand-authored content, not implemented yet. Campaign progression stops here for now.` };
+  if (roster.length < teamSizeForTier(user.tier)) return { status: 400, error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` };
   return null;
 }
 
@@ -435,25 +521,18 @@ function runCampaignBattle(userId, user, atMs) {
   } else if (user.tier === 1) {
     ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(userId, user.level));
   } else {
-    teamL = roster.slice(0, user.tier).map((c) => toPlayerFighterSetup(c));
-    teamR = generateCampaignTeam(user.tier).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) })); // enemy level: see campaignEnemyLevel
+    teamL = roster.slice(0, teamSizeForTier(user.tier)).map((c) => toPlayerFighterSetup(c));
+    teamR = generateCampaignTeam(teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) })); // enemy level: see campaignEnemyLevel
   }
+  if (user.tier >= 2 && user.level === 10) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js) replaces the procedural team
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(userId, "campaign", `tier${user.tier}_level${user.level}`, user.username, `Campaign T${user.tier} L${user.level}`, result);
 
   let newTier = user.tier, newLevel = user.level, coinAwarded = 0;
   if (result.winner === "L") {
     coinAwarded = user.tier * 10; // placeholder reward curve, easy to retune later
-    if (user.level < 9) {
-      newLevel = user.level + 1;
-    } else if (user.level === 9) {
-      // level 9 win -> level 10 (the boss) becomes attackable next, no tier change yet
-      newLevel = 10;
-    } else {
-      // level 10 (boss) win -> next tier, level resets to 1
-      newTier = user.tier + 1;
-      newLevel = 1;
-    }
+    // 9 -> the level-10 boss becomes attackable; a boss win -> the next tier (see game/tiers.js).
+    ({ tier: newTier, level: newLevel } = advanceCampaign(user.tier, user.level));
     // campaign_levels_beaten is a lifetime counter (every campaign win, early-track or
     // procedural, boss included) -- it's what caps how high a character's own level can be
     // raised to, see /characters/:id/levelup below.
@@ -533,7 +612,7 @@ class CooldownActiveError extends Error {
 function readyOrQueue(userId, user, kind, cls) {
   // Either way this click becomes the account's repeat action (replacing any previous one) --
   // if the ring is idle the caller fights right now and startCooldown keeps it queued after.
-  run("UPDATE users SET queued_action_json = ? WHERE id = ?", [JSON.stringify({ kind, cls: cls || null, repeat: true }), userId]);
+  run("UPDATE users SET queued_action_json = ?, repeat_notice = NULL WHERE id = ?", [JSON.stringify({ kind, cls: cls || null, repeat: true }), userId]);
   if (isReady(user)) return { ready: true };
   return { ready: false, cooldownEndsAt: user.cooldown_ends_at };
 }
@@ -545,17 +624,18 @@ function describeCooldown(userId, user) {
   const streakRow = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]);
   const queuedRow = user.queued_action_json ? JSON.parse(user.queued_action_json) : null;
   const repeat = queuedRow && queuedRow.repeat ? queuedRow : null;
-  if (streakRow) return { endsAt: streakRow.decision_deadline, queued: streakRow.pending_intent === "push" ? { kind: "push" } : null, repeat };
-  return { endsAt: user.cooldown_ends_at, queued: repeat ? null : queuedRow, repeat };
+  const notice = user.repeat_notice ? JSON.parse(user.repeat_notice) : null;
+  if (streakRow) return { endsAt: streakRow.decision_deadline, queued: streakRow.pending_intent === "push" ? { kind: "push" } : null, repeat, notice };
+  return { endsAt: user.cooldown_ends_at, queued: repeat ? null : queuedRow, repeat, notice };
 }
 
 function ladderRosterTeam(userId, tier) {
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [userId]);
-  if (roster.length < tier) return null;
+  if (roster.length < teamSizeForTier(tier)) return null;
   // Tier 1 ladders are basics-only for BOTH sides -- see generateLadderTeam/generateStreakOpponent
   // in rosterGenerator.js for the opponent half of this same rule.
   const basicsOnly = tier === 1;
-  return roster.slice(0, tier).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
+  return roster.slice(0, teamSizeForTier(tier)).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
 }
 
 function describeStreak(row, user) {
@@ -586,7 +666,7 @@ function applyStreakDecision(userId, user, streakRow, action, atMs) {
 
   const carriedTeamL = JSON.parse(streakRow.team_state_json);
   const depth = streakRow.depth + 1;
-  const teamR = instantiateSide(withLadderLevel(generateStreakOpponent(streakRow.ladder_class, streakRow.tier, depth), streakRow.tier));
+  const teamR = instantiateSide(withLadderLevel(generateStreakOpponent(streakRow.ladder_class, teamSizeForTier(streakRow.tier), depth), streakRow.tier));
   const result = runBattleFromTeams(carriedTeamL, streakRow.active_l, teamR, 0);
   saveBattle(userId, `ladder_${streakRow.ladder_class.toLowerCase()}_streak`, `tier${streakRow.tier}_depth${depth}`, user.username, `${streakRow.ladder_class} Ladder Streak T${streakRow.tier} D${depth}`, result);
   run("DELETE FROM ladder_streaks WHERE user_id = ?", [userId]);
@@ -619,6 +699,18 @@ function fireQueuedFreshAction(userId, user, queued, atMs) {
       runFreshLadderStreak(userId, user, queued.cls, teamL, atMs);
       return;
     }
+  }
+  if (queued.kind === "coin") {
+    const illegal = coinRunIllegality(userId, user, queued.cls);
+    if (!illegal) {
+      const teamL = ladderRosterTeam(userId, user.tier);
+      runCoinLadder(userId, user, queued.cls, teamL, atMs);
+      return;
+    }
+    // Can't fire (out of tokens, roster shrank...): the repeat stops itself and leaves a notice.
+    const notice = { reason: illegal.reason, role: queued.cls, token: illegal.token || null, need: illegal.need || null, have: illegal.have ?? null };
+    run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL, repeat_notice = ? WHERE id = ?", [JSON.stringify(notice), userId]);
+    return;
   }
   run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL WHERE id = ?", [userId]);
 }
@@ -660,6 +752,39 @@ function settleAccount(userId) {
   }
 }
 
+// ---- Coin ladders (see game/coinLadders.js and coin-economy-spec.md): a run spends tokens on ENTRY
+// (win or lose), pays coin only on a WIN, and costs a tick like every other fight. ----
+// Why a coin run can't start right now, or null if it can. Checked when the player clicks AND again
+// when a queued/repeating run is about to fire (tokens may have run out in between).
+function coinRunIllegality(userId, user, role) {
+  const def = COIN_LADDERS[role];
+  if (!def) return { status: 400, reason: "invalid", error: "Coin ladder must be Stall, Breaker, or Speedster" };
+  if (user.tier < COIN_LADDER_MIN_TIER) return { status: 403, reason: "tier", error: `Coin ladders unlock at Tier ${COIN_LADDER_MIN_TIER}` };
+  const rosterCount = get("SELECT COUNT(*) AS n FROM characters WHERE user_id = ? AND slot_position IS NOT NULL", [userId]).n;
+  if (rosterCount < teamSizeForTier(user.tier)) return { status: 400, reason: "roster", error: `Your active roster is smaller than your current tier (${user.tier}) requires` };
+  const need = tokenCost(user.tier);
+  const have = user[LADDER_TOKEN_COLUMN[def.token]];
+  if (have < need) return { status: 402, reason: "tokens", role, token: def.token, need, have, error: `A ${role} coin run costs ${need} ${def.token} tokens -- you have ${have}` };
+  return null;
+}
+function spendCoinRunTokens(userId, user, role) {
+  const col = LADDER_TOKEN_COLUMN[COIN_LADDERS[role].token];
+  run(`UPDATE users SET ${col} = ${col} - ? WHERE id = ?`, [tokenCost(user.tier), userId]);
+}
+function runCoinLadder(userId, user, role, teamL, atMs) {
+  spendCoinRunTokens(userId, user, role); // consumed on entry -- a loss still costs them
+  const teamR = withLadderLevel(generateCoinLadderTeam(role, teamSizeForTier(user.tier)), user.tier);
+  const result = runBattle(teamL, teamR);
+  const { battleId, record } = saveBattle(userId, `coin_${role.toLowerCase()}`, `tier${user.tier}`, user.username, `${role} Coin Ladder T${user.tier}`, result);
+  let coinAwarded = 0;
+  if (result.winner === "L") {
+    coinAwarded = coinPayout(role, user.tier); // coin is paid only on a win
+    run("UPDATE users SET coin = coin + ? WHERE id = ?", [coinAwarded, userId]);
+  }
+  startCooldown(userId, atMs);
+  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tokensSpent: tokenCost(user.tier), spentTokenType: COIN_LADDERS[role].token };
+}
+
 // True once any fighter this account owns has reached BANK_PUSH_UNLOCK_LEVEL (game/ladderStreaks.js).
 function bankPushUnlocked(userId) {
   const row = get("SELECT MAX(level) AS maxLevel FROM characters WHERE user_id = ?", [userId]);
@@ -667,7 +792,7 @@ function bankPushUnlocked(userId) {
 }
 
 function runFreshLadderStreak(userId, user, cls, teamL, atMs) {
-  const teamR = withLadderLevel(generateStreakOpponent(cls, user.tier, 1), user.tier);
+  const teamR = withLadderLevel(generateStreakOpponent(cls, teamSizeForTier(user.tier), 1), user.tier);
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(userId, `ladder_${cls.toLowerCase()}_streak`, `tier${user.tier}_depth1`, user.username, `${cls} Ladder Streak T${user.tier} D1`, result);
 
@@ -713,8 +838,25 @@ app.post("/ladder/streak/start", requireAuth, (req, res) => {
 // Stops the idle-game repeat (see startCooldown) -- whatever's already running finishes, but
 // nothing new starts on its own afterward.
 app.post("/repeat/stop", requireAuth, (req, res) => {
-  run("UPDATE users SET queued_action_json = NULL WHERE id = ?", [req.userId]);
+  run("UPDATE users SET queued_action_json = NULL, repeat_notice = NULL WHERE id = ?", [req.userId]);
   res.json({ ok: true });
+});
+
+// Coin ladder: a fresh run (spends tokens on entry, pays coin on a win). Same queue/repeat rules as the
+// other fresh actions -- clicking mid-ring queues it, and it repeats every ring until Stop.
+app.post("/ladder/coin/start", requireAuth, (req, res) => {
+  settleAccount(req.userId);
+  const { role } = req.body || {};
+  const existing = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+  if (existing) applyStreakDecision(req.userId, get("SELECT * FROM users WHERE id = ?", [req.userId]), existing, "bank", Date.now());
+
+  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+  const illegal = coinRunIllegality(req.userId, user, role);
+  if (illegal) return res.status(illegal.status).json({ error: illegal.error });
+
+  const gate = readyOrQueue(req.userId, user, "coin", role);
+  if (!gate.ready) return res.json({ queued: true, kind: "coin", cls: role, cooldownEndsAt: gate.cooldownEndsAt });
+  res.json(runCoinLadder(req.userId, user, role, ladderRosterTeam(req.userId, user.tier), Date.now()));
 });
 
 app.get("/ladder/streak/status", requireAuth, (req, res) => {
@@ -839,7 +981,8 @@ app.post("/ladder/policies/active", requireAuth, (req, res) => {
 // looks identical in battle history/replay/leaderboard to an auto-resolved one. ----
 app.post("/battle/manual/start", requireAuth, (req, res) => {
   const { mode, cls } = req.body || {};
-  if (mode !== "campaign" && mode !== "ladder") return res.status(400).json({ error: "mode must be 'campaign' or 'ladder'" });
+  if (mode !== "campaign" && mode !== "ladder" && mode !== "coin") return res.status(400).json({ error: "mode must be 'campaign', 'ladder', or 'coin'" });
+  if (mode === "coin" && !COIN_LADDERS[cls]) return res.status(400).json({ error: "Coin ladder must be Stall, Breaker, or Speedster" });
   if (mode === "ladder" && !LADDER_TOKEN_COLUMN[cls]) return res.status(400).json({ error: "Ladder class must be Magic, Melee, or Ranged" });
 
   settleAccount(req.userId);
@@ -851,9 +994,11 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
 
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
-  if (roster.length < user.tier) return res.status(400).json({ error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` });
-  if (mode === "campaign" && user.level === 10 && user.tier !== 1) {
-    return res.status(501).json({ error: `Tier ${user.tier} boss is hand-authored content, not implemented yet. Campaign progression stops here for now.` });
+  if (roster.length < teamSizeForTier(user.tier)) return res.status(400).json({ error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` });
+
+  if (mode === "coin") {
+    const illegal = coinRunIllegality(req.userId, user, cls);
+    if (illegal) return res.status(illegal.status).json({ error: illegal.error });
   }
 
   // Manual (turn-by-turn) battles share the same cooldown ring as auto-resolve ones -- picking
@@ -863,7 +1008,8 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
   if (!isReady(user)) return res.status(409).json({ error: "Still on cooldown -- manual battles can't be queued, wait for the ring to finish", cooldownEndsAt: user.cooldown_ends_at });
   startCooldown(req.userId, Date.now());
   // Starting a hands-on battle ends any idle-game repeat -- it shouldn't fire underneath one.
-  run("UPDATE users SET queued_action_json = NULL WHERE id = ?", [req.userId]);
+  run("UPDATE users SET queued_action_json = NULL, repeat_notice = NULL WHERE id = ?", [req.userId]);
+  if (mode === "coin") spendCoinRunTokens(req.userId, user, cls); // consumed on entry, even if the fight is forfeited or lost
 
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
   if (mode === "campaign" && user.tier === 1 && user.level === 10) {
@@ -874,15 +1020,16 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
     // Ladder at tier 1 is basics-only for both sides (campaign at tier 1 never reaches here --
     // it's already routed to buildTier1BossAttempt/buildEarlyTrackAttempt above).
     const basicsOnly = mode === "ladder" && user.tier === 1;
-    teamL = roster.slice(0, user.tier).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
-    teamR = mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, user.tier), user.tier) : generateCampaignTeam(user.tier).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+    teamL = roster.slice(0, teamSizeForTier(user.tier)).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
+    teamR = mode === "coin" ? withLadderLevel(generateCoinLadderTeam(cls, teamSizeForTier(user.tier)), user.tier) : mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, teamSizeForTier(user.tier)), user.tier) : generateCampaignTeam(teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+    if (mode === "campaign" && user.level === 10) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js)
   }
   const meta = {
     mode, ladderClass: cls || null,
     leftName: user.username,
-    rightName: mode === "ladder" ? `${cls} Ladder T${user.tier}` : `Campaign T${user.tier} L${user.level}`,
-    opponentKind: mode === "ladder" ? `ladder_${cls.toLowerCase()}` : "campaign",
-    opponentRef: mode === "ladder" ? `tier${user.tier}` : `tier${user.tier}_level${user.level}`,
+    rightName: mode === "coin" ? `${cls} Coin Ladder T${user.tier}` : mode === "ladder" ? `${cls} Ladder T${user.tier}` : `Campaign T${user.tier} L${user.level}`,
+    opponentKind: mode === "coin" ? `coin_${cls.toLowerCase()}` : mode === "ladder" ? `ladder_${cls.toLowerCase()}` : "campaign",
+    opponentRef: mode === "coin" || mode === "ladder" ? `tier${user.tier}` : `tier${user.tier}_level${user.level}`,
     opponentAff, teammatesGranted,
   };
   const state = manualBattle.startSession(req.userId, teamL, teamR, meta);
@@ -910,13 +1057,16 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
     if (session.meta.mode === "campaign") {
       if (winner === "L") {
         coinAwarded = user.tier * 10;
-        if (user.level < 9) newLevel = user.level + 1;
-        else if (user.level === 9) newLevel = 10; // boss becomes attackable next, no tier change yet
-        else { newTier = user.tier + 1; newLevel = 1; } // level 10 (boss) win -> next tier
+        ({ tier: newTier, level: newLevel } = advanceCampaign(user.tier, user.level));
         // campaign_levels_beaten is a lifetime counter (every campaign win, early-track or
     // procedural, boss included) -- it's what caps how high a character's own level can be
     // raised to, see /characters/:id/levelup below.
     run("UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1 WHERE id = ?", [coinAwarded, newTier, newLevel, req.userId]);
+      }
+    } else if (session.meta.mode === "coin") {
+      if (winner === "L") { // coin only on a win (the tokens were already spent when the battle started)
+        coinAwarded = coinPayout(session.meta.ladderClass, user.tier);
+        run("UPDATE users SET coin = coin + ? WHERE id = ?", [coinAwarded, req.userId]);
       }
     } else if (winner === "L") {
       tokensAwarded = user.tier;
@@ -925,7 +1075,8 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
     }
 
     const updated = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens, tier, level FROM users WHERE id = ?", [req.userId]);
-    res.json({ finished: true, battleId, winner, record, coinAwarded, tokensAwarded, tokenType: tokensAwarded ? LADDER_DROPS[session.meta.ladderClass] : null, user: updated, opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [] });
+    const isCoinRun = session.meta.mode === "coin";
+    res.json({ finished: true, battleId, winner, record, coinAwarded, tokensAwarded, tokensSpent: isCoinRun ? tokenCost(user.tier) : 0, spentTokenType: isCoinRun ? COIN_LADDERS[session.meta.ladderClass].token : null, tokenType: tokensAwarded ? LADDER_DROPS[session.meta.ladderClass] : null, user: updated, opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [] });
   } catch (e) {
     if (e instanceof manualBattle.ManualBattleError) return res.status(e.status).json({ error: e.message });
     throw e;
@@ -1148,6 +1299,7 @@ app.post("/account/delete", requireAuth, async (req, res) => {
 
   transaction(() => {
     run("DELETE FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+    run("DELETE FROM teams WHERE user_id = ?", [req.userId]);
     run("DELETE FROM characters WHERE user_id = ?", [req.userId]);
     run("DELETE FROM battles WHERE user_id = ?", [req.userId]);
     run("DELETE FROM chat_messages WHERE user_id = ?", [req.userId]);

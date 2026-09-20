@@ -71,6 +71,12 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   }
 })();
 
+// Player-chosen character names: a nullable column, plain ADD COLUMN is safe (see schema.sql).
+(function migrateCharacterName() {
+  const cols = db.prepare("PRAGMA table_info(characters)").all();
+  if (!cols.some((c) => c.name === "name")) db.exec("ALTER TABLE characters ADD COLUMN name TEXT");
+})();
+
 // One-time migration adding the ladder streak policy columns to `users` (see schema.sql and
 // game/ladderStreaks.js) -- new nullable/defaulted columns, plain ADD COLUMN is safe here.
 (function migrateLadderStreakColumns() {
@@ -91,6 +97,7 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   if (names.includes("ticks_updated_at")) db.exec("ALTER TABLE users DROP COLUMN ticks_updated_at");
   if (!names.includes("cooldown_ends_at")) db.exec("ALTER TABLE users ADD COLUMN cooldown_ends_at TEXT");
   if (!names.includes("queued_action_json")) db.exec("ALTER TABLE users ADD COLUMN queued_action_json TEXT");
+  if (!names.includes("repeat_notice")) db.exec("ALTER TABLE users ADD COLUMN repeat_notice TEXT");
 })();
 
 // One-time migration adding the Tactics columns (see schema.sql and game/tactics.js):

@@ -40,6 +40,13 @@ const STATUS_KEYS = ["frozen", "stunnedActive", "chilled", "slowActive", "hamstr
 // duplicated from harness.js's CLASSES for the same standalone-module reason as STATUS_KEYS above.
 const AFFINITIES = ["Water", "Fire", "Nature", "Slash", "Stab", "Smash", "Bow", "LightCrossbow", "HeavyCrossbow", "Wark"];
 
+const { kitLocked } = require("./tiers.js");
+
+// The class triangle (Magic beats Melee, Melee beats Ranged, Ranged beats Magic) -- only used by the
+// DESIGNER-ONLY conditions/actions below, which boss scripts (game/bosses.js) can use and which are
+// deliberately absent from CONDITIONS/ACTIONS, so validateRuleList rejects them from any player.
+const CLASS_BEATS = { Magic: "Melee", Melee: "Ranged", Ranged: "Magic" };
+
 // Coin-unlockable action types a rule can fire. Slot 1 is deliberately NOT here -- it's always
 // free and is what the hardcoded fallback already does, so there's nothing to unlock about it; a
 // rule that wants to react to something can only be worth authoring once it can do something
@@ -49,9 +56,12 @@ const ACTIONS = [
   { id: "slot3", cost: 150 },
   { id: "slot4", cost: 200 },
   { id: "special", cost: 300 },
-  // needsValue "targetSlot": a fixed teammate roster slot_position (0-4), chosen at rule-build
-  // time -- never a computed "best counter" target, per the spec's explicit non-goal.
-  { id: "switch", cost: 250, needsValue: "targetSlot" },
+  // needsValue "targetCharacter": a specific teammate (`targetCharacterId`, the character's id),
+  // chosen at rule-build time -- never a computed "best counter" target, per the spec's explicit
+  // non-goal. It points at the CHARACTER, not a roster position, so rearranging the team never
+  // silently retargets the rule. (Rules saved before this carried a `targetSlot` position instead;
+  // see upgradeLegacyTargets, and resolveActionRef still honors one that hasn't been upgraded.)
+  { id: "switch", cost: 250, needsValue: "targetCharacter" },
 ];
 
 // Additional rule slots beyond the always-free first one (see DEFAULT_UNLOCKS below). Sequential,
@@ -140,10 +150,27 @@ function validateActionRef(actionRef, unlocks) {
   const actionDef = ACTIONS.find((a) => a.id === actionRef.type);
   if (!actionDef) return `Unknown action type: ${actionRef.type}`;
   if (!isActionUnlocked(unlocks, actionDef.id)) return `Action '${actionDef.id}' isn't unlocked yet`;
-  if (actionDef.needsValue === "targetSlot" && !(Number.isInteger(actionRef.targetSlot) && actionRef.targetSlot >= 0 && actionRef.targetSlot <= 4)) {
-    return "Switch needs a targetSlot (0-4)";
+  if (actionDef.needsValue === "targetCharacter" && !(Number.isInteger(actionRef.targetCharacterId) && actionRef.targetCharacterId > 0)) {
+    return "Switch needs a target character";
   }
   return null;
+}
+
+// Rewrites any legacy position-based switch reference ({ type: "switch", targetSlot: N }) in a
+// tactics config to point at whichever character occupies roster position N right now
+// ({ targetCharacterId }). `roster` is the account's characters ({ id, slot_position }). A position
+// nobody occupies becomes targetCharacterId: null, which the editor shows as "choose a teammate"
+// and which is skipped in battle. Pure: returns a new config, never mutates the input.
+function upgradeLegacyTargets(tactics, roster) {
+  const upgrade = (action) => {
+    if (!action || action.type !== "switch" || action.targetCharacterId !== undefined || action.targetSlot === undefined) return action;
+    const hit = roster.find((c) => c.slot_position === action.targetSlot);
+    return { type: "switch", targetCharacterId: hit ? hit.id : null };
+  };
+  return {
+    rules: tactics.rules.map((r) => ({ ...r, action: upgrade(r.action) })),
+    fallback: upgrade(tactics.fallback),
+  };
 }
 
 // Does one rule's { type, value? } condition currently hold? `ctx` is { self, enemy,
@@ -160,11 +187,15 @@ function evaluateCondition(condition, ctx) {
     case "enemy_status_present": return !!enemy[condition.value];
     case "self_status_present": return !!self[condition.value];
     case "enemy_affinity_is": return enemy.aff === condition.value;
+    // ---- Designer-only (bosses): never in CONDITIONS, so no player can save a rule using them. ----
+    case "self_countered": return CLASS_BEATS[enemy.cls] === self.cls; // the enemy's class beats mine
+    case "counter_on_bench": // a living bench fighter beats the enemy's class and I don't already
+      return CLASS_BEATS[self.cls] !== enemy.cls && (ctx.switches || []).some((s) => !s.dead && CLASS_BEATS[s.cls] === enemy.cls);
     default: return false;
   }
 }
 
-// Turns one rule's { type, targetSlot? } action reference into the real candidate the engine can
+// Turns one rule's { type, targetCharacterId? } action reference into the real candidate the engine can
 // act on, or null if that action isn't currently legal/available (Special already used, Slot 3/4
 // not equipped, switch target dead/out of the current battle's team size, etc.) -- a null here
 // means "skip this rule, try the next one," never a crash.
@@ -175,10 +206,21 @@ function evaluateCondition(condition, ctx) {
 // character with no Slot 4 equipped would shift Special into Slot 4's position) -- instead this
 // re-derives the real ability options the same way computeFighterMoves itself does, and matches
 // each action type by its actual id.
-function resolveActionRef(actionRef, fighter, special, switches) {
+function resolveActionRef(actionRef, fighter, special, switches, enemy) {
   if (!actionRef) return null;
+  // ---- Designer-only actions (bosses): never in ACTIONS, so validateRuleList rejects them. ----
+  if (actionRef.type === "ai") return null; // "let the normal opponent AI decide" -- see chooseTacticsAction
+  if (actionRef.type === "switch_to_counter") {
+    return (enemy && switches.find((s) => !s.dead && CLASS_BEATS[s.cls] === enemy.cls)) || null;
+  }
+  if (actionRef.type === "switch_out") { // leave, preferring a fighter the enemy's class doesn't beat
+    const alive = switches.filter((s) => !s.dead);
+    return (enemy && alive.find((s) => CLASS_BEATS[enemy.cls] !== s.cls)) || alive[0] || null;
+  }
   if (actionRef.type === "switch") {
-    const target = switches.find((s) => s.targetIndex === actionRef.targetSlot);
+    const target = actionRef.targetCharacterId !== undefined
+      ? switches.find((s) => s.charId === actionRef.targetCharacterId)
+      : switches.find((s) => s.targetIndex === actionRef.targetSlot); // legacy position-based rule
     return target && !target.dead ? target : null;
   }
   if (actionRef.type === "special") return special || null;
@@ -189,11 +231,11 @@ function resolveActionRef(actionRef, fighter, special, switches) {
   if (fighter.basicsOnly) return null; // Slot 2/3/4 don't exist at all in a basics-only fight
   const opts = abilityOptions({ cls: fighter.cls, aff: fighter.aff });
   if (actionRef.type === "slot2") {
-    if (fighter.isPlayerCharacter && fighter.level < 11) return null; // same level-11 gate as battle itself
+    if (kitLocked(fighter, "slot2")) return null; // same level gate as battle itself (game/tiers.js)
     return opts.slot2 || null;
   }
-  if (actionRef.type === "slot3") return opts.slot3choices.find((a) => a.id === fighter.slot3Id) || null;
-  if (actionRef.type === "slot4") return opts.slot4choices.find((a) => a.id === fighter.slot4Id) || null;
+  if (actionRef.type === "slot3") return kitLocked(fighter, "slot3") ? null : opts.slot3choices.find((a) => a.id === fighter.slot3Id) || null;
+  if (actionRef.type === "slot4") return kitLocked(fighter, "slot4") ? null : opts.slot4choices.find((a) => a.id === fighter.slot4Id) || null;
   return null;
 }
 
@@ -206,22 +248,26 @@ function resolveActionRef(actionRef, fighter, special, switches) {
 function chooseTacticsAction(fighter, oppFighter, special, switches, tacticsConfig) {
   const { rules, fallback } = tacticsConfig;
   for (const rule of rules) {
-    const candidate = resolveActionRef(rule.action, fighter, special, switches);
+    const candidate = resolveActionRef(rule.action, fighter, special, switches, oppFighter);
     if (!candidate) continue; // action not legal right now -- try the next rule, not the fallback
-    const ctx = { self: fighter, enemy: oppFighter, pairedActionManaCost: candidate.manaCost || 0 };
+    const ctx = { self: fighter, enemy: oppFighter, pairedActionManaCost: candidate.manaCost || 0, switches };
     if (evaluateCondition(rule.condition, ctx)) return candidate;
   }
-  const fallbackCandidate = resolveActionRef(fallback, fighter, special, switches);
+  // Designer-only fallback: nothing scripted fired, so return null and the caller (battleEngine's
+  // chooseAction) hands the decision to the normal opponent AI. Never valid for a player -- see
+  // validateRuleList, which only accepts slot1 or an unlocked ACTIONS entry as a fallback.
+  if (fallback && fallback.type === "ai") return null;
+  const fallbackCandidate = resolveActionRef(fallback, fighter, special, switches, oppFighter);
   // Slot 1 is always legal (it's the one action with no unlock, no mana-affordability guard, and
   // no basicsOnly exclusion), so this null-coalesce only matters if a CONFIGURED fallback action
   // has gone illegal (e.g. Special already used) -- resolveActionRef("slot1", ...) is the one call
   // guaranteed to never return null.
-  return fallbackCandidate || resolveActionRef({ type: "slot1" }, fighter, special, switches);
+  return fallbackCandidate || resolveActionRef({ type: "slot1" }, fighter, special, switches, oppFighter);
 }
 
 module.exports = {
   CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
   DEFAULT_UNLOCKS, DEFAULT_TACTICS,
-  parseUnlocks, parseTactics, isConditionUnlocked, isActionUnlocked, validateRuleList,
+  parseUnlocks, parseTactics, isConditionUnlocked, isActionUnlocked, validateRuleList, upgradeLegacyTargets,
   evaluateCondition, chooseTacticsAction,
 };

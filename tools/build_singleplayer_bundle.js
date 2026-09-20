@@ -7,7 +7,7 @@
 // the same files in dependency order and rewrites each one's own require("./x.js") into a lookup
 // against a registry populated by whichever of these files already ran.
 //
-// Not a general bundler -- there's no package resolution, no npm deps, just these 9 files. Rerun
+// Not a general bundler -- there's no package resolution, no npm deps, just these 10 files. Rerun
 // this after any change under game/ that the singleplayer build should pick up:
 //   node tools/build_singleplayer_bundle.js
 const fs = require("fs");
@@ -22,11 +22,16 @@ const OUT_FILE = path.join(__dirname, "..", "docs", "game", "bundle.js");
 // browser script instead of `node scenario.js`, and fs/path don't exist in a browser at all.
 const MODULES = [
   "harness.js",
+  "tiers.js",
   "tactics.js",
   "scenario.js",
   "battleEngine.js",
   "rosterGenerator.js",
   "ladderStreaks.js",
+  "coinLadders.js",
+  "characterNames.js",
+  "teams.js",
+  "bosses.js",
   "earlyGameTrack.js",
   "ai_presets.js",
   "manualBattle.js",

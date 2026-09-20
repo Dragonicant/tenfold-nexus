@@ -15,10 +15,10 @@ function check(name, cond, detail) {
   if (cond) { passed++; } else { failed++; console.log(`FAIL: ${name}${detail ? " -- " + detail : ""}`); }
 }
 
-function freshBrowserGlobals(store = {}) {
+function freshBrowserGlobals(store = {}, quotaChars = Infinity) {
   const localStorage = {
     getItem: (k) => (k in store ? store[k] : null),
-    setItem: (k, v) => { store[k] = String(v); },
+    setItem: (k, v) => { if (String(v).length > quotaChars) throw new Error("QuotaExceededError"); store[k] = String(v); },
     removeItem: (k) => { delete store[k]; },
   };
   const sandbox = { localStorage, window: { localStorage }, URLSearchParams };
@@ -229,6 +229,118 @@ async function main() {
     check("...and the pending streak was banked", (await api("/ladder/streak/status")).streak === null);
   }
 
+  // ---- The save must never fail to write because replays piled up (localStorage is ~5 MB) ----
+  {
+    const capped = freshBrowserGlobals({});
+    await capped("/signup", { method: "POST", body: JSON.stringify({ username: "Hoarder" }) });
+    await capped("/characters", { method: "POST", body: JSON.stringify({ cls: "Magic", aff: "Fire" }) });
+    for (let i = 0; i < 60; i++) { await capped("/dev/reset-cooldown", { method: "POST" }); await capped("/campaign/attempt", { method: "POST" }); await capped("/repeat/stop", { method: "POST" }); }
+    const list = (await capped("/battles")).battles;
+    check("stored battle history is capped at 50 (newest kept)", list.length === 50 && list[0].id === 60, list.length + " / top id " + (list[0] && list[0].id));
+
+    const store = {};
+    const tight = freshBrowserGlobals(store, 300000);
+    let failure = null;
+    try {
+      await tight("/signup", { method: "POST", body: JSON.stringify({ username: "Cramped" }) });
+      await tight("/characters", { method: "POST", body: JSON.stringify({ cls: "Magic", aff: "Fire" }) });
+      for (let i = 0; i < 40; i++) { await tight("/dev/reset-cooldown", { method: "POST" }); await tight("/campaign/attempt", { method: "POST" }); await tight("/repeat/stop", { method: "POST" }); }
+    } catch (e) { failure = e.message; }
+    check("saving keeps working when localStorage runs out of room (oldest replays are dropped)", failure === null, String(failure));
+    const kept = failure === null ? (await tight("/battles")).battles : [];
+    check("...and the newest battle survives the trim", kept.length > 0 && kept[0].id === 40, kept.length + " kept");
+    check("...while progress is untouched", failure === null && (await tight("/me")).user.campaign_levels_beaten >= 1);
+  }
+
+  // ---- Coin ladders (coin-economy-spec.md): tokens spent on ENTRY, coin only on a WIN, ticks shared ----
+  {
+    const key = "pbbg_singleplayer_save_v1";
+    const setup = async (username, mutate) => {
+      const store = {};
+      const api = freshBrowserGlobals(store);
+      await api("/signup", { method: "POST", body: JSON.stringify({ username }) });
+      await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Magic", aff: "Fire" }) });
+      await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Melee", aff: "Smash" }) });
+      const sv = JSON.parse(store[key]);
+      sv.user.tier = 2; sv.characters[1].slot_position = 1;
+      mutate(sv);
+      store[key] = JSON.stringify(sv);
+      return { api, store, edit: (fn) => { const v = JSON.parse(store[key]); fn(v); store[key] = JSON.stringify(v); } };
+    };
+    const { tokenCost, coinPayout, generateCoinLadderTeam, COIN_LADDERS } = freshBrowserGlobals().modules["coinLadders.js"];
+    const { streakReward } = freshBrowserGlobals().modules["ladderStreaks.js"];
+
+    // The locked rule: a coin run costs exactly what one token run yields (read from one source).
+    check("coin run token cost equals a token run's yield at every tier", [1, 2, 3, 4, 5].every((t) => tokenCost(t) === streakReward(t, 1)));
+    check("all three coin ladders eat a different token", new Set(Object.values(COIN_LADDERS).map((d) => d.token)).size === 3);
+
+    // Role teams stay on-role and role-themed.
+    const roleOk = Object.entries(COIN_LADDERS).every(([role, def]) => {
+      for (let i = 0; i < 20; i++) {
+        const team = generateCoinLadderTeam(role, 3);
+        if (team.length !== 3 || !team.every((m) => def.affinities.includes(m.aff) && m.boots === def.boots)) return false;
+      }
+      const t2 = generateCoinLadderTeam(role, 2);
+      return t2.length === 2 && t2.every((m) => def.affinities.includes(m.aff));
+    });
+    check("coin ladder teams are role-locked (affinities + boots) and sized to the tier", roleOk);
+    const t5 = generateCoinLadderTeam("Stall", 5);
+    check("Tier 5 role teams fill the extra slots from outside the role", t5.length === 5 && t5.filter((m) => COIN_LADDERS.Stall.affinities.includes(m.aff)).length === 3);
+
+    // Blocked below Tier 2, and without tokens.
+    const t1 = await setup("CoinTier1", (sv) => { sv.user.tier = 1; sv.characters[1].slot_position = null; sv.user.melee_tokens = 50; });
+    await t1.api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role: "Stall" }) }).then(() => check("coin ladder is refused below Tier 2", false)).catch((e) => check("coin ladder is refused below Tier 2", /Tier 2/.test(e.message), e.message));
+
+    const broke = await setup("CoinBroke", (sv) => { sv.user.melee_tokens = 0; });
+    await broke.api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role: "Stall" }) }).then(() => check("a coin run is blocked without tokens", false)).catch((e) => check("a coin run is blocked without tokens", /costs 2 Melee tokens/.test(e.message), e.message));
+    check("...and a blocked run started nothing (no battle, no ring)", (await broke.api("/battles")).battles.length === 0 && !(await broke.api("/me")).user.cooldown_ends_at);
+
+    // Tokens are consumed on a LOSS and coin is NOT paid; on a WIN coin is paid.
+    const weak = await setup("CoinLoser", (sv) => { sv.user.melee_tokens = 10; });
+    let lost = null;
+    for (let i = 0; i < 6 && !lost; i++) {
+      await weak.api("/dev/reset-cooldown", { method: "POST" });
+      const before = (await weak.api("/me")).user;
+      const r = await weak.api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role: "Stall" }) });
+      const after = (await weak.api("/me")).user;
+      check("a coin run spends exactly tokenCost tokens on entry", before.melee_tokens - after.melee_tokens === tokenCost(2), before.melee_tokens + " -> " + after.melee_tokens);
+      if (r.winner !== "L") lost = { r, before, after };
+    }
+    check("a LOSING coin run still cost the tokens and paid no coin", lost && lost.r.coinAwarded === 0 && lost.after.coin === lost.before.coin && lost.after.melee_tokens === lost.before.melee_tokens - 2, JSON.stringify(lost && { c: lost.r.coinAwarded, b: lost.before.coin, a: lost.after.coin }));
+
+    const strong = await setup("CoinWinner", (sv) => { sv.user.magic_tokens = 10; sv.characters.forEach((c) => { c.level = 200; }); });
+    await strong.api("/dev/reset-cooldown", { method: "POST" });
+    const beforeWin = (await strong.api("/me")).user;
+    const won = await strong.api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role: "Speedster" }) });
+    const afterWin = (await strong.api("/me")).user;
+    check("a WINNING coin run pays coinPayout and spends the token", won.winner === "L" && won.coinAwarded === coinPayout("Speedster", 2) && afterWin.coin === beforeWin.coin + won.coinAwarded && afterWin.magic_tokens === beforeWin.magic_tokens - 2, JSON.stringify({ w: won.winner, c: won.coinAwarded, ct: afterWin.coin - beforeWin.coin, t: afterWin.magic_tokens }));
+
+    // Ticks: mid-ring the run QUEUES (no tokens spent) and fires when the ring ends.
+    const queuedCheck = await setup("CoinTicks", (sv) => { sv.user.ranged_tokens = 10; sv.characters.forEach((c) => { c.level = 200; }); });
+    await queuedCheck.api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role: "Breaker" }) });
+    const midRing = await queuedCheck.api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role: "Breaker" }) });
+    check("a coin run clicked during the ring is queued, not fired, and spends no tokens", midRing.queued === true && (await queuedCheck.api("/me")).user.ranged_tokens === 10 - 2 && (await queuedCheck.api("/battles")).battles.length === 1);
+    queuedCheck.edit((sv) => { sv.user.cooldown_ends_at = new Date(Date.now() - 1000).toISOString(); });
+    await queuedCheck.api("/me");
+    check("...then fires (and spends tokens) once the ring ends, and keeps repeating", (await queuedCheck.api("/battles")).battles.length === 2 && (await queuedCheck.api("/me")).user.ranged_tokens === 10 - 4 && (await queuedCheck.api("/me")).user.cooldown.repeat.kind === "coin");
+
+    // Repeat stops itself when tokens run out, leaving a notice; a later action clears it.
+    const runsOut = await setup("CoinRunsOut", (sv) => { sv.user.melee_tokens = 2; sv.characters.forEach((c) => { c.level = 200; }); });
+    await runsOut.api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role: "Stall" }) }); // spends the last 2
+    runsOut.edit((sv) => { sv.user.cooldown_ends_at = new Date(Date.now() - 1000).toISOString(); });
+    const stopped = (await runsOut.api("/me")).user;
+    check("the repeat stops itself when tokens run out, with a notice", !stopped.cooldown.repeat && stopped.cooldown.notice && stopped.cooldown.notice.reason === "tokens" && stopped.cooldown.notice.need === 2 && (await runsOut.api("/battles")).battles.length === 1, JSON.stringify(stopped.cooldown));
+    await runsOut.api("/repeat/stop", { method: "POST" });
+    check("Stop clears the notice", (await runsOut.api("/me")).user.cooldown.notice === null);
+
+    // Manual battles: tokens spent when it starts (forfeiting still costs them), coin only on a win.
+    const manual = await setup("CoinManual", (sv) => { sv.user.melee_tokens = 4; });
+    const started = await manual.api("/battle/manual/start", { method: "POST", body: JSON.stringify({ mode: "coin", cls: "Stall" }) });
+    check("a manual coin run spends the tokens at the start", !!started.state && (await manual.api("/me")).user.melee_tokens === 2);
+    await manual.api("/battle/manual/forfeit", { method: "POST" });
+    check("forfeiting a manual coin run refunds nothing and pays nothing", (await manual.api("/me")).user.melee_tokens === 2 && (await manual.api("/me")).user.coin === 100);
+  }
+
   // ---- Deeper systems: leveling/tokens, ladder streaks, tactics, manual battle ----
   {
     const api = freshBrowserGlobals();
@@ -277,6 +389,235 @@ async function main() {
 
     const presets = await api("/ai-presets");
     check("ai-presets exposes all 12 evolved presets", presets.presets.length === 12, presets.presets.length);
+  }
+
+  // ---- Character names + Tactics' switch-to-a-CHARACTER rules ----
+  {
+    const key = "pbbg_singleplayer_save_v1";
+    const store = {};
+    const api = freshBrowserGlobals(store);
+    await api("/signup", { method: "POST", body: JSON.stringify({ username: "NameTester" }) });
+    const a = (await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Magic", aff: "Fire" }) })).character;
+    const b = (await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Melee", aff: "Smash" }) })).character;
+    const edit = (fn) => { const v = JSON.parse(store[key]); fn(v); store[key] = JSON.stringify(v); };
+    const rename = (id, name) => api(`/characters/${id}/name`, { method: "PUT", body: JSON.stringify({ name }) });
+
+    check("a new character has no custom name", a.name === null);
+    check("renaming trims and collapses whitespace", (await rename(a.id, "  Big   Bob ")).character.name === "Big Bob");
+    check("the new name persists in the roster", (await api("/characters")).characters.find((c) => c.id === a.id).name === "Big Bob");
+    await rename(a.id, "x".repeat(21)).then(() => check("a name over 20 characters is rejected", false)).catch((e) => check("a name over 20 characters is rejected", /at most 20/.test(e.message), e.message));
+    await rename(a.id, "<b>hi</b>").then(() => check("markup characters in a name are rejected", false)).catch((e) => check("markup characters in a name are rejected", /aren't allowed/.test(e.message), e.message));
+    check("an empty name clears back to no custom name", (await rename(a.id, "   ")).character.name === null);
+    await rename(9999, "Ghost").then(() => check("renaming an unknown character is rejected", false)).catch((e) => check("renaming an unknown character is rejected", /not found/i.test(e.message), e.message));
+
+    // Switch rules name a character (by id), not a roster position.
+    edit((v) => {
+      v.characters.forEach((c) => { c.level = 11; });
+      v.user.tactics_unlocks_json = JSON.stringify({ conditions: [], actions: ["switch"], ruleSlots: 1, fallbackConfigurable: false });
+    });
+    const cond = { type: "self_hp_below", value: 50 };
+    const putRule = (id, targetCharacterId) => api(`/characters/${id}/tactics`, { method: "PUT", body: JSON.stringify({ rules: [{ condition: cond, action: { type: "switch", targetCharacterId } }], fallback: { type: "slot1" } }) });
+    edit((v) => { v.user.tactics_unlocks_json = JSON.stringify({ conditions: ["self_hp_below"], actions: ["switch"], ruleSlots: 1, fallbackConfigurable: false }); });
+    check("a switch rule targeting a teammate's id saves", (await putRule(a.id, b.id)).tactics.rules[0].action.targetCharacterId === b.id);
+    await putRule(a.id, a.id).then(() => check("a switch rule can't target the character itself", false)).catch((e) => check("a switch rule can't target the character itself", /another one of your characters/.test(e.message), e.message));
+    await putRule(a.id, 9999).then(() => check("a switch rule can't target a nonexistent character", false)).catch((e) => check("a switch rule can't target a nonexistent character", /another one of your characters/.test(e.message), e.message));
+    await putRule(a.id, null).then(() => check("a switch rule with no target is rejected", false)).catch((e) => check("a switch rule with no target is rejected", /target character/.test(e.message), e.message));
+
+    // A rule saved before this change ({targetSlot}) is upgraded to the character in that slot on read.
+    edit((v) => {
+      v.characters.find((c) => c.id === a.id).tactics_json = JSON.stringify({ rules: [{ condition: cond, action: { type: "switch", targetSlot: 1 } }], fallback: { type: "slot1" } });
+      v.characters.find((c) => c.id === b.id).slot_position = 1;
+    });
+    const upgraded = (await api(`/characters/${a.id}/tactics`)).tactics.rules[0].action;
+    check("a legacy position-based switch rule is upgraded to the character in that slot", upgraded.targetCharacterId === b.id && upgraded.targetSlot === undefined, JSON.stringify(upgraded));
+
+    // Engine: the switch follows the character even when the team is arranged differently.
+    const bm = freshBrowserGlobals().modules;
+    const { instantiateSide, computeSwitchTargets } = bm["battleEngine.js"];
+    const { chooseTacticsAction } = bm["tactics.js"];
+    const setup = (id, aff) => ({ charId: id, cls: "Melee", aff, boots: "Power", level: 11, isPlayerCharacter: true });
+    const pickFor = (order) => {
+      const team = instantiateSide(order);
+      const opp = instantiateSide([{ cls: "Ranged", aff: "Bow", boots: "Power", level: 1 }])[0];
+      const me = team[0]; me.hp = 1; // well under 50%
+      return chooseTacticsAction(me, opp, null, computeSwitchTargets(team, 0), { rules: [{ condition: cond, action: { type: "switch", targetCharacterId: 22 } }], fallback: { type: "slot1" } });
+    };
+    const first = pickFor([setup(11, "Slash"), setup(22, "Smash"), setup(33, "Stab")]);
+    const rearranged = pickFor([setup(11, "Slash"), setup(33, "Stab"), setup(22, "Smash")]);
+    check("computeSwitchTargets exposes each teammate's character id", first.charId === 22, JSON.stringify(first));
+    check("the switch picks the named character at its position in the team", first.targetIndex === 1 && rearranged.targetIndex === 2, first.targetIndex + "/" + rearranged.targetIndex);
+    const missing = (() => {
+      const team = instantiateSide([setup(11, "Slash"), setup(33, "Stab")]);
+      const opp = instantiateSide([{ cls: "Ranged", aff: "Bow", boots: "Power", level: 1 }])[0];
+      team[0].hp = 1;
+      return chooseTacticsAction(team[0], opp, null, computeSwitchTargets(team, 0), { rules: [{ condition: cond, action: { type: "switch", targetCharacterId: 22 } }], fallback: { type: "slot1" } });
+    })();
+    check("a switch whose character isn't on this battle's team is skipped (falls back to Slot 1)", missing.id === "basic_own", JSON.stringify(missing));
+  }
+
+  // ---- Team slots: saved presets of a whole team + each character's tactics ----
+  {
+    const key = "pbbg_singleplayer_save_v1";
+    const store = {};
+    const api = freshBrowserGlobals(store);
+    await api("/signup", { method: "POST", body: JSON.stringify({ username: "TeamTester" }) });
+    const a = (await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Magic", aff: "Fire" }) })).character;
+    const b = (await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Melee", aff: "Smash" }) })).character;
+    const edit = (fn) => { const v = JSON.parse(store[key]); fn(v); store[key] = JSON.stringify(v); };
+    const chars = async () => (await api("/characters")).characters;
+    const post = (p, body) => api(p, { method: "POST", body: JSON.stringify(body || {}) });
+    edit((v) => { v.user.tier = 2; v.characters.forEach((c) => { c.level = 11; }); v.characters[1].slot_position = 1; v.user.tactics_unlocks_json = JSON.stringify({ conditions: ["self_hp_below"], actions: ["switch"], ruleSlots: 1, fallbackConfigurable: false }); });
+    const rule = (target) => ({ rules: [{ condition: { type: "self_hp_below", value: 50 }, action: { type: "switch", targetCharacterId: target } }], fallback: { type: "slot1" } });
+
+    // An existing save gets its first team lazily, holding the current roster.
+    let t = (await api("/teams")).teams;
+    check("an account starts with one active team holding the current roster", t.length === 1 && t[0].active && t[0].name === "Team 1" && t[0].size === 2, JSON.stringify(t));
+
+    // Author tactics in Team 1.
+    await api(`/characters/${a.id}/tactics`, { method: "PUT", body: JSON.stringify(rule(b.id)) });
+
+    // A new team is EMPTY, isn't activated, and has a default name.
+    t = (await post("/teams")).teams;
+    const team2 = t.find((x) => !x.active);
+    check("a new team is created inactive, empty and numbered", t.length === 2 && team2.name === "Team 2" && team2.size === 0, JSON.stringify(t));
+
+    // Activating it benches everybody and gives blank tactics; Team 1 keeps its own.
+    t = (await post(`/teams/${team2.id}/activate`)).teams;
+    let cs = await chars();
+    check("activating an empty team benches every character", t.find((x) => x.id === team2.id).active && !t.find((x) => x.name === "Team 1").active && cs.every((c) => c.slot_position === null), JSON.stringify(cs.map((c) => c.slot_position)));
+    check("a new team has blank tactics for its characters", cs.every((c) => !c.tactics_json));
+
+    // Field the same characters here with DIFFERENT tactics (per-team tactics for a shared character).
+    await post(`/characters/${a.id}/activate`, { slotPosition: 0 });
+    await post(`/characters/${b.id}/activate`, { slotPosition: 1 });
+    check("the same character can be fielded in a second team", (await api("/teams")).teams.find((x) => x.id === team2.id).size === 2);
+    await api(`/characters/${a.id}/tactics`, { method: "PUT", body: JSON.stringify({ rules: [], fallback: { type: "slot1" } }) });
+
+    // Back to Team 1: its roster and its tactics are restored exactly.
+    const team1 = (await api("/teams")).teams.find((x) => x.name === "Team 1");
+    await post(`/teams/${team1.id}/activate`);
+    cs = await chars();
+    const a1 = cs.find((c) => c.id === a.id);
+    check("switching back restores Team 1's roster positions", a1.slot_position === 0 && cs.find((c) => c.id === b.id).slot_position === 1);
+    check("...and Team 1's own tactics for that character (not Team 2's)", JSON.parse(a1.tactics_json).rules.length === 1 && JSON.parse(a1.tactics_json).rules[0].action.targetCharacterId === b.id, a1.tactics_json);
+
+    // Team 2 kept ITS tactics (the empty rule list), independently.
+    await post(`/teams/${team2.id}/activate`);
+    check("Team 2 kept its own tactics independently", JSON.parse((await chars()).find((c) => c.id === a.id).tactics_json).rules.length === 0);
+
+    // Rename / delete rules.
+    t = (await api(`/teams/${team2.id}/name`, { method: "PUT", body: JSON.stringify({ name: "  Tank Squad " }) })).teams;
+    check("a team can be renamed", t.find((x) => x.id === team2.id).name === "Tank Squad");
+    await api(`/teams/${team2.id}`, { method: "DELETE" }).then(() => check("the active team can't be deleted", false)).catch((e) => check("the active team can't be deleted", /active team/.test(e.message), e.message));
+    await post(`/teams/${team1.id}/activate`);
+    t = (await api(`/teams/${team2.id}`, { method: "DELETE" })).teams;
+    check("an inactive team can be deleted", t.length === 1 && t[0].id === team1.id);
+    await post("/teams/9999/activate").then(() => check("activating an unknown team is rejected", false)).catch((e) => check("activating an unknown team is rejected", /not found/i.test(e.message), e.message));
+  }
+
+  // ---- Tier bosses (tier-boss-design.md), 5v5 cap, kit-unlock schedule ----
+  {
+    const key = "pbbg_singleplayer_save_v1";
+    const gm = freshBrowserGlobals().modules;
+    const { bossTeamFor, bossLevel } = gm["bosses.js"];
+    const { teamSizeForTier, advanceCampaign, kitLocked } = gm["tiers.js"];
+    const { instantiateSide, computeFighterMoves, computeFighterSpecial, computeSwitchTargets } = gm["battleEngine.js"];
+    const { chooseTacticsAction, validateRuleList, parseUnlocks } = gm["tactics.js"];
+
+    // Team size follows the tier only up to 5.
+    check("team size is min(tier, 5)", [1, 2, 5, 6, 10].map(teamSizeForTier).join() === "1,2,5,5,5");
+    check("every boss from Tier 2 to 10 fields a team of min(tier, 5) at level tier*10", [2, 3, 4, 5, 6, 7, 8, 9, 10].every((t) => { const b = bossTeamFor(t); return b.length === teamSizeForTier(t) && b.every((m) => m.level === t * 10 && m.level === bossLevel(t)); }));
+    check("campaign progression: 9 opens the boss, a boss win opens the next tier, Tier 10 completes", (() => {
+      const a = advanceCampaign(2, 9), b = advanceCampaign(2, 10), c = advanceCampaign(10, 10);
+      return a.level === 10 && a.tier === 2 && b.tier === 3 && b.level === 1 && c.tier === 10 && c.level === 10 && c.complete === true;
+    })());
+
+    // The authored boss designs.
+    const t2 = bossTeamFor(2).map((m) => m.aff).sort().join();
+    check("Tier 2 boss is Smash + Bow", t2 === "Bow,Smash");
+    const t3 = bossTeamFor(3);
+    check("Tier 3 boss is one Ranged, one Magic, one Melee, with no Slot 4 or Special yet", t3.map((m) => m.cls).sort().join() === "Magic,Melee,Ranged" && t3.every((m) => m.slot3 && !m.slot4 && !m.special));
+    const t4 = bossTeamFor(4);
+    check("Tier 4 boss is a Stab sweeper, berserk Melee, Heal Other user and a Wark (Slot 3+4, no Special)", t4.some((m) => m.aff === "Stab") && t4.some((m) => m.slot3 === "berserk") && t4.some((m) => m.slot3 === "heal_other" && m.aff === "Water") && t4.some((m) => m.cls === "Wark") && t4.every((m) => !m.special));
+    check("Tier 5+ placeholder bosses are full-kit 5v5", [5, 6, 10].every((t) => { const b = bossTeamFor(t); return b.length === 5 && b.every((m) => m.slot3 && m.slot4 && m.special); }));
+
+    // Designer-only Tactics extras never validate for a player.
+    const unlocked = { ...parseUnlocks(null), conditions: ["self_hp_below"], actions: ["switch"], ruleSlots: 3, fallbackConfigurable: true };
+    check("a player can't save the designer-only 'ai' fallback", !!validateRuleList([], { type: "ai" }, unlocked));
+    check("a player can't save designer-only switch_to_counter / counter_on_bench", !!validateRuleList([{ condition: { type: "counter_on_bench" }, action: { type: "switch_to_counter" } }], { type: "slot1" }, unlocked));
+
+    // Boss 3 reacts to matchups: it leaves a countered fighter and steps into a counter from the bench.
+    const boss3 = instantiateSide(bossTeamFor(3));
+    const enemyMelee = instantiateSide([{ cls: "Melee", aff: "Smash", boots: "Power", level: 1 }])[0];
+    // The lead is Ranged (Melee beats Ranged): countered, and the Magic on the bench beats Melee.
+    const pick3 = chooseTacticsAction(boss3[0], enemyMelee, null, computeSwitchTargets(boss3, 0), boss3[0].tacticsRules);
+    check("Boss 3 switches out of a countered matchup, into the counter on its bench (Magic beats Melee)", pick3.isSwitch && boss3[pick3.targetIndex].cls === "Magic", JSON.stringify(pick3));
+    const enemyMagic = instantiateSide([{ cls: "Magic", aff: "Fire", boots: "Power", level: 1 }])[0];
+    const noSwitch = chooseTacticsAction(boss3[0], enemyMagic, null, computeSwitchTargets(boss3, 0), boss3[0].tacticsRules);
+    check("Boss 3 keeps a favorable matchup (Ranged vs Magic) and leaves the choice to the AI", noSwitch === null || !noSwitch.isSwitch);
+
+    // Boss 4's Stab sweeper hands the field to the Water fighter against either of its counters.
+    const boss4 = instantiateSide(bossTeamFor(4));
+    const vs = (aff) => instantiateSide([{ cls: aff === "Fire" ? "Magic" : "Melee", aff, boots: "Power", level: 1 }])[0];
+    const waterIdx = boss4.findIndex((f) => f.aff === "Water");
+    const vsFire = chooseTacticsAction(boss4[0], vs("Fire"), null, computeSwitchTargets(boss4, 0), boss4[0].tacticsRules);
+    const vsSlash = chooseTacticsAction(boss4[0], vs("Slash"), null, computeSwitchTargets(boss4, 0), boss4[0].tacticsRules);
+    const vsSmash = chooseTacticsAction(boss4[0], vs("Smash"), null, computeSwitchTargets(boss4, 0), boss4[0].tacticsRules);
+    check("Boss 4's Stab sweeper switches to Water against Fire and against Slash", vsFire.targetIndex === waterIdx && vsSlash.targetIndex === waterIdx);
+    check("...but not against something that isn't its counter", vsSmash === null || !vsSmash.isSwitch);
+
+    // Kit unlock schedule for a PLAYER's fighter: Slot 3 at 21, Slot 4 at 31, Special at 41.
+    const kit = (level) => instantiateSide([{ cls: "Melee", aff: "Slash", boots: "Power", slot3: "berserk", slot4: "protect", special: "invincible", level, isPlayerCharacter: true }])[0];
+    const slotsAt = (level) => { const f = kit(level); return { moves: computeFighterMoves(f).length, special: !!computeFighterSpecial(f) }; };
+    check("a level-20 player has Slot 1 + Signature only", slotsAt(20).moves === 2 && !slotsAt(20).special);
+    check("Slot 3 opens at 21, Slot 4 at 31, Special at 41", slotsAt(21).moves === 3 && slotsAt(30).moves === 3 && slotsAt(31).moves === 4 && !slotsAt(40).special && slotsAt(41).special);
+    check("the same kit is never gated for a non-player fighter", !kitLocked({ level: 1 }, "special"));
+    const tactic = chooseTacticsAction(kit(20), enemyMelee, null, [], { rules: [{ condition: { type: "self_hp_below", value: 101 }, action: { type: "slot3" } }], fallback: { type: "slot1" } });
+    check("a Tactics rule for a still-locked Slot 3 is skipped (falls back to Slot 1)", tactic.id === "basic_own", JSON.stringify(tactic));
+
+    // End to end: the campaign no longer stops at the Tier 2 boss.
+    const setup = async (name, tier, level, nChars) => {
+      const store = {};
+      const api = freshBrowserGlobals(store);
+      await api("/signup", { method: "POST", body: JSON.stringify({ username: name }) });
+      for (let i = 0; i < nChars; i++) await api("/characters", { method: "POST", body: JSON.stringify({ cls: ["Magic", "Melee", "Ranged", "Magic", "Melee"][i], aff: ["Fire", "Smash", "Bow", "Water", "Slash"][i] }) });
+      const v = JSON.parse(store[key]);
+      v.user.tier = tier; v.user.level = level;
+      v.characters.forEach((c, i) => { c.level = 300; c.slot_position = i; });
+      store[key] = JSON.stringify(v);
+      return api;
+    };
+    const winBoss = async (api) => {
+      for (let i = 0; i < 6; i++) {
+        await api("/dev/reset-cooldown", { method: "POST" });
+        const r = await api("/campaign/attempt", { method: "POST" });
+        if (r.winner === "L") return r;
+      }
+      return null;
+    };
+    const t2api = await setup("BossTier2", 2, 10, 2);
+    const t2r = await winBoss(t2api);
+    check("the Tier 2 boss is fightable and beating it opens Tier 3 level 1", !!t2r && t2r.tier === 3 && t2r.level === 1, JSON.stringify(t2r && { t: t2r.tier, l: t2r.level }));
+
+    const t6api = await setup("BossTier6", 6, 1, 5);
+    await t6api("/dev/reset-cooldown", { method: "POST" });
+    const t6 = await t6api("/campaign/attempt", { method: "POST" });
+    check("Tier 6 campaign runs as a 5v5 (team size caps at 5)", t6.tier === 6 && (t6.log.length > 0 || t6.turns > 0), JSON.stringify({ t: t6.tier }));
+    const t6boss = await setup("BossTier6b", 6, 10, 5);
+    const t6b = await winBoss(t6boss);
+    check("a Tier 6 (placeholder) boss can be beaten and opens Tier 7", !!t6b && t6b.tier === 7, JSON.stringify(t6b && t6b.tier));
+
+    const t10api = await setup("BossTier10", 10, 10, 5);
+    const t10 = await winBoss(t10api);
+    const me10 = await t10api("/me");
+    check("beating the Tier 10 boss completes the campaign and leaves you on Tier 10 level 10", !!t10 && t10.tier === 10 && t10.level === 10 && me10.user.tier === 10, JSON.stringify(t10 && { t: t10.tier, l: t10.level }));
+    // Character level is capped at 100 even when more campaign wins have been banked.
+    const capStore = {};
+    const capApi = freshBrowserGlobals(capStore);
+    await capApi("/signup", { method: "POST", body: JSON.stringify({ username: "CapTester" }) });
+    await capApi("/characters", { method: "POST", body: JSON.stringify({ cls: "Melee", aff: "Smash" }) });
+    const cv = JSON.parse(capStore[key]); cv.user.campaign_levels_beaten = 500; cv.user.melee_tokens = 1000; cv.characters[0].level = 100; capStore[key] = JSON.stringify(cv);
+    await capApi(`/characters/${cv.characters[0].id}/levelup`, { method: "POST" }).then(() => check("a character can't be raised past level 100", false)).catch((e) => check("a character can't be raised past level 100", /level cap \(100\)/.test(e.message), e.message));
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

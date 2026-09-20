@@ -69,7 +69,6 @@ const STRINGS = {
     navLeaderboard: "Leaderboard",
     navGuide: "Game Guide",
     navSettings: "Settings",
-    tierBossNotImplemented: "Tier boss not implemented yet",
     watchReplay: "Watch replay →",
     whatsGoingOn: "What's going on",
     noResultYet: "Fight from the Battle panel to see the result here.",
@@ -101,6 +100,10 @@ const STRINGS = {
       // Streak kinds look like "ladder_ranged_streak" (see ladder-streak-system-spec.md) --
       // stripped back down to the same "Ranged Ladder" label the old single-fight ladder used,
       // with the streak's depth appended the same way campaign appends its level.
+      if (kind.startsWith("coin_")) {
+        const role = kind.slice("coin_".length);
+        return `${role.charAt(0).toUpperCase()}${role.slice(1)} Coin Ladder — `;
+      }
       if (kind.startsWith("ladder_")) {
         const isStreak = kind.endsWith("_streak");
         const cls = kind.slice("ladder_".length, isStreak ? -"_streak".length : undefined);
@@ -145,6 +148,27 @@ const STRINGS = {
     manualHint: "Tick the Manual battle box in the Battle panel first to play a ladder fight turn by turn.",
   },
 
+  // Coin ladders (see game/coinLadders.js): the token -> coin half of the economy.
+  coinLadders: {
+    sectionLabel: "Coin Ladders",
+    intro: "Coin ladders turn tokens into coin. Each run costs tokens up front -- win or lose -- and pays coin only if you win, so a team that wins reliably earns far more. Every run also costs a tick, like any other fight.",
+    cardTitle: (role) => `${role} Coin Ladder`,
+    roles: {
+      Stall: "A defensive team built to outlast you: Tank boots, protection and sustain.",
+      Breaker: "A hard-hitting team built to break through defenses: Power boots and damage buffs.",
+      Speedster: "A fast team built to act first: Fast boots, Haste and Slow.",
+    },
+    role: (affinities) => `Role: ${affinities}. The members change every run.`,
+    cost: (n, token) => `Costs ${n} ${token} ${n === 1 ? "token" : "tokens"} per run -- spent even if you lose.`,
+    have: (n, token) => `You have ${n} ${token} tokens.`,
+    pays: (coin) => `Pays ${coin} coin per win.`,
+    locked: (tier) => `Unlocks at Tier ${tier}.`,
+    runButton: (role) => `Run ${role} Coin Ladder`,
+    tokensSpent: (n, type) => `-${n} ${type} ${n === 1 ? "token" : "tokens"}`,
+    repeatStoppedTokens: (role, need, token, have) => `Repeat stopped: a ${role} coin run needs ${need} ${token} tokens and you have ${have}.`,
+    repeatStoppedOther: "Repeat stopped: that action can't be started any more.",
+  },
+
   ladderStreak: {
     sectionLabel: "Ladder Streak",
     starting: (cls) => `Entering the ${cls} ladder…`,
@@ -176,6 +200,7 @@ const STRINGS = {
     queuedFreshNotice: (label) => `${label} queued — it fires the instant the ring finishes, then keeps repeating every ring until you press Stop.`,
     queuedKindCampaign: "Campaign",
     queuedKindLadder: (cls) => `${cls} Ladder`,
+    queuedKindCoin: (role) => `${role} Coin Ladder`,
     queuedKindPush: "Push",
     cooldownActiveError: "Still on cooldown — manual battles can't be queued. Wait for the ring to finish.",
     policiesSectionLabel: "Ladder Policy",
@@ -235,8 +260,15 @@ const STRINGS = {
     editorSlot3: "Slot 3",
     editorSlot4: "Slot 4",
     editorSpecial: "Special",
+    kitLocked: (level) => `Unlocks at level ${level}`,
     editorCouldntLoad: (message) => `Couldn't load ability options: ${message}`,
     nameDisplay: (aff, cls) => (aff === cls ? aff : `${aff} ${cls}`),
+    // What a character is called everywhere in the UI: the player's own name if they gave one,
+    // otherwise the derived "<Affinity> <Class>" label above.
+    characterName: (c) => c.name || (c.aff === c.cls ? c.aff : `${c.aff} ${c.cls}`),
+    editorName: "Name",
+    nameMaxLength: 20,
+    renameButton: "Rename",
     slotOptionLabel: (name, manaCost) => `${name} (${manaCost ?? 0} mana)`,
     levelBadge: (n) => `Lv ${n}`,
     levelSectionLabel: (level) => `Level ${level}`,
@@ -287,7 +319,8 @@ const STRINGS = {
     ifLabel: "If",
     thenLabel: "then",
     percentSuffix: "%",
-    switchTargetLabel: (slot) => `Teammate in slot ${slot + 1}`,
+    switchTargetPlaceholder: "Choose a teammate…",
+    switchNoTeammates: "You have no other characters to switch to yet.",
     addRuleButton: "Add rule",
     removeRuleButton: "Remove",
     saveRulesButton: "Save rules",
@@ -300,6 +333,17 @@ const STRINGS = {
 
     // ---- Tactics screen (tacticsScreen.js) ----
     screenTitle: "TACTICS",
+    // Team slots: saved presets of a whole team plus each character's tactics for it.
+    teamsLabel: "Team slots",
+    teamSize: (n) => (n === 1 ? "1 fighter" : `${n} fighters`),
+    activeTeamTag: "active",
+    newTeamButton: "+ New team",
+    renameTeamButton: "Rename",
+    saveTeamNameButton: "Save",
+    deleteTeamLabel: (name) => `Delete ${name}`,
+    deleteTeamConfirm: (name) => `Delete "${name}"? Its saved team and tactics can't be recovered.`,
+    discardDraftsConfirm: "You have unsaved tactics. Switching teams will discard them. Switch anyway?",
+    teamActionFailed: (message) => `Couldn't update teams: ${message}`,
     screenSubtitle: (name) => `Rules for ${name}`,
     backLabel: "Back to dashboard",
     coinBalanceLabel: "Coin balance",
@@ -330,7 +374,8 @@ const STRINGS = {
     needUnlocksFirst: "Unlock at least one condition and one action from the palette first.",
     noEligibleCharacters: "None of your fighters have reached level 11 yet -- Tactics unlocks then, the same level Signature (Slot 2) does.",
     levelRequirement: (level) => `Lv ${level}`,
-    switchChip: (slot) => `Switch to teammate ${slot + 1}`,
+    switchChip: (name) => `Switch to ${name}`,
+    switchChipUnset: "Switch to… (pick a teammate)",
     // Short block text for a condition already placed on a rule (the palette uses conditionNames).
     conditionChips: {
       self_hp_below: (v) => `My HP < ${v}%`,
@@ -433,6 +478,7 @@ const STRINGS = {
       { title: "Your first nine fights", body: "Tier 1 doesn't throw a random opponent at you — it's a specific, curated run built entirely around the one fighter you picked at the very start. There are no boots yet at this stage either, so every one of these nine fights comes down purely to class, affinity, and your fighter's own base stats — nothing you've equipped changes the outcome. Along the way you'll pick up a small handful of free teammates (two for most starters, three if you started with Wark — one of them is deliberately redundant on a couple of tracks, just there so the shape of the run stays consistent) — when one shows up, it lands on your bench, not your active slot, so open your roster and activate it yourself before your next attempt. Most of these nine fights you can win with your starter alone, but a couple are only winnable once the right teammate is standing in for them — if a fight refuses to go your way no matter how many times you try, that's the signal to check whether someone else on your bench is the one built to take it." },
       { title: "The Tier 1 boss", body: "Win level 9 and level 10 opens up: your tier's boss, and it isn't random either — it's specifically the fighter type built to counter whichever one you started with, from a different class than yours entirely (not the same-class rival you may have already beaten during levels 1-9, the other one). Same rules as everywhere else in Tier 1: no boots, and you can field any fighter you've unlocked by now, starter or teammate, whoever actually wins it. Beat the boss and you move up a tier — your team size grows, and campaign opponents stop being a fixed script and start being freshly generated every attempt." },
       { title: "Farming the ladders", body: "Each of the three farming ladders is locked to one class, and a ladder drops the token of the class it counters -- not its own. Magic beats Melee, so the Magic ladder drops Melee tokens; Melee beats Ranged, so the Melee ladder drops Ranged tokens; Ranged beats Magic, so the Ranged ladder drops Magic tokens. Bringing the class that counters the ladder's is the efficient way to farm it — anything else still works, just less cleanly. Wark costs one token of every type to field, which is deliberate: if Wark becomes the strongest pick, demand for all three tokens rises, and the economy pulls itself back into balance." },
+      { title: "Coin ladders", body: "From Tier 2, three coin ladders turn tokens into coin -- the coin that pays for Tactics and Ladder Policy unlocks. Each is defended by a role team (Stall, Breaker or Speedster) whose members change every run, and each eats one kind of token: Stall eats Melee, Breaker eats Ranged, Speedster eats Magic. A run costs exactly as many tokens as one token-ladder win earns, and the tokens are spent the moment you start, win or lose. Coin is paid only on a win, so the more reliably your team wins, the more you earn. Every run also costs a tick, the same as any fight." },
       { title: "The token market", body: "Can't farm what you're short on fast enough? Trade for it. The market is a real order book — place a buy order naming the price you'll pay, or a sell order naming the price you'll accept, and it matches automatically against the best available offer the moment it can. Anything that doesn't fully fill just sits in the book until it does, or until you cancel it and get back whatever's left unfilled." },
       { title: "Replays", body: "Every battle you fight is saved. Open one from Recent Battles or your match history to watch it turn by turn — including, for most turns, a finer-grained view of each side's action resolving one at a time before the next begins." },
     ],

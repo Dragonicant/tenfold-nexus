@@ -31,11 +31,16 @@ const {
 } = GM["ladderStreaks.js"];
 const {
   CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
-  parseUnlocks, parseTactics, validateRuleList,
+  parseUnlocks, parseTactics, validateRuleList, upgradeLegacyTargets,
 } = GM["tactics.js"];
 const { AI_PRESETS } = GM["ai_presets.js"];
 const { TRACK: EARLY_TRACK, entryFor: earlyTrackEntryFor, bossOpponentFor: earlyTrackBossOpponentFor } = GM["earlyGameTrack.js"];
 const manualBattle = GM["manualBattle.js"];
+const { cleanCharacterName } = GM["characterNames.js"];
+const { snapshotMembers, loadMembers, nextTeamName, describeTeam } = GM["teams.js"];
+const { MAX_CHARACTER_LEVEL, teamSizeForTier, advanceCampaign } = GM["tiers.js"];
+const { bossTeamFor } = GM["bosses.js"];
+const { COIN_LADDER_MIN_TIER, COIN_LADDERS, coinPayout, tokenCost, generateCoinLadderTeam } = GM["coinLadders.js"];
 
 // Enemy level runs continuously across tiers, 10 levels per tier: Tier 1 Level 1 = 1, Tier 1 boss
 // (Level 10) = 10, Tier 2 Level 1 = 11 ... Tier 10 Level 10 = 100. Never resets to 1 on a tier-up.
@@ -59,6 +64,7 @@ const TICK_INTERVAL_MS = 60 * 1000;
 const MAX_CATCHUP_STEPS = Math.floor(MAX_CATCHUP_MS / TICK_INTERVAL_MS);
 
 const SAVE_KEY = "pbbg_singleplayer_save_v1";
+const MAX_STORED_BATTLES = 50; // the /battles list only shows this many; older replays aren't kept
 
 // SQLite's own datetime('now') format ("YYYY-MM-DD HH:MM:SS", UTC, no 'T'/'Z') -- index.html's
 // chat timestamp parser (`sqliteUtc.replace(" ", "T") + "Z"`) expects exactly this shape, so
@@ -96,8 +102,21 @@ function loadSave() {
     return null;
   }
 }
+// localStorage is capped (~5 MB per origin) and every battle's full replay lives in the save, so the
+// save can run out of room -- especially with idle-repeat firing a battle every ring. The battle
+// list only ever shows MAX_STORED_BATTLES anyway (see saveBattle), and if a write still doesn't
+// fit, the oldest stored battles are dropped (halving the history) until it does. Everything else
+// in the save (roster, tokens, progress) is tiny and never trimmed.
 function persistSave(save) {
-  localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+  for (;;) {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+      return;
+    } catch (e) {
+      if (save.battles.length <= 1) throw e;
+      save.battles.length = Math.floor(save.battles.length / 2);
+    }
+  }
 }
 function wipeSave() {
   localStorage.removeItem(SAVE_KEY);
@@ -141,6 +160,7 @@ function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
   // "always Slot 1", so the only switch that ever happens is the forced one after a faint.
   const tacticsRules = c.level >= 11 ? parseTactics(c.tactics_json) : { rules: [], fallback: { type: "slot1" } };
   return {
+    charId: c.id, // Tactics' switch rules point at a character, not a roster position
     cls: c.cls, aff: c.aff,
     boots: basicsOnly ? null : c.boots,
     slot3: basicsOnly ? null : c.slot3,
@@ -159,6 +179,8 @@ function saveBattle(save, opponentKind, opponentRef, leftName, rightName, result
     id: battleId, opponent_kind: opponentKind, opponent_ref: opponentRef, winner: result.winner,
     turn_log_json: JSON.stringify(record), created_at: nowSqlite(),
   });
+  // Newest first, so this drops the oldest. Matches the 50 the history list shows.
+  if (save.battles.length > MAX_STORED_BATTLES) save.battles.length = MAX_STORED_BATTLES;
   return { battleId, record };
 }
 function summarizeTeams(record) {
@@ -194,14 +216,16 @@ function startCooldown(save, atMs) {
 }
 function readyOrQueue(save, kind, cls) {
   save.user.queued_action_json = JSON.stringify({ kind, cls: cls || null, repeat: true });
+  save.user.repeat_notice = null; // starting anything clears an old "repeat stopped" notice
   if (isReady(save.user)) return { ready: true };
   return { ready: false, cooldownEndsAt: save.user.cooldown_ends_at };
 }
 function describeCooldown(save) {
   const queuedRow = save.user.queued_action_json ? JSON.parse(save.user.queued_action_json) : null;
   const repeat = queuedRow && queuedRow.repeat ? queuedRow : null;
-  if (save.ladderStreak) return { endsAt: save.ladderStreak.decision_deadline, queued: save.ladderStreak.pending_intent === "push" ? { kind: "push" } : null, repeat };
-  return { endsAt: save.user.cooldown_ends_at, queued: repeat ? null : queuedRow, repeat };
+  const notice = save.user.repeat_notice || null;
+  if (save.ladderStreak) return { endsAt: save.ladderStreak.decision_deadline, queued: save.ladderStreak.pending_intent === "push" ? { kind: "push" } : null, repeat, notice };
+  return { endsAt: save.user.cooldown_ends_at, queued: repeat ? null : queuedRow, repeat, notice };
 }
 function describeStreak(save) {
   const row = save.ladderStreak;
@@ -260,8 +284,7 @@ function buildTier1BossAttempt(save) {
 function campaignAttemptIllegality(save) {
   const roster = activeRoster(save);
   const user = save.user;
-  if (roster.length < user.tier) return `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires`;
-  if (user.level === 10 && user.tier !== 1) return `Tier ${user.tier} boss is hand-authored content, not implemented yet. Campaign progression stops here for now.`;
+  if (roster.length < teamSizeForTier(user.tier)) return `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires`;
   return null;
 }
 function runCampaignBattle(save, atMs) {
@@ -273,18 +296,17 @@ function runCampaignBattle(save, atMs) {
   } else if (user.tier === 1) {
     ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(save, user.level));
   } else {
-    teamL = roster.slice(0, user.tier).map((c) => toPlayerFighterSetup(c));
-    teamR = generateCampaignTeam(user.tier).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) })); // enemy level: see campaignEnemyLevel
+    teamL = roster.slice(0, teamSizeForTier(user.tier)).map((c) => toPlayerFighterSetup(c));
+    teamR = generateCampaignTeam(teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) })); // enemy level: see campaignEnemyLevel
   }
+  if (user.tier >= 2 && user.level === 10) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js) replaces the procedural team
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(save, "campaign", `tier${user.tier}_level${user.level}`, user.username, `Campaign T${user.tier} L${user.level}`, result);
 
   let newTier = user.tier, newLevel = user.level, coinAwarded = 0;
   if (result.winner === "L") {
     coinAwarded = user.tier * 10;
-    if (user.level < 9) newLevel = user.level + 1;
-    else if (user.level === 9) newLevel = 10;
-    else { newTier = user.tier + 1; newLevel = 1; }
+    ({ tier: newTier, level: newLevel } = advanceCampaign(user.tier, user.level));
     user.coin += coinAwarded; user.tier = newTier; user.level = newLevel; user.campaign_levels_beaten += 1;
   }
   startCooldown(save, atMs);
@@ -294,9 +316,9 @@ function runCampaignBattle(save, atMs) {
 // ---- Offline pacing catch-up (see index.js's settleAccount) ----
 function ladderRosterTeam(save, tier) {
   const roster = activeRoster(save);
-  if (roster.length < tier) return null;
+  if (roster.length < teamSizeForTier(tier)) return null;
   const basicsOnly = tier === 1;
-  return roster.slice(0, tier).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
+  return roster.slice(0, teamSizeForTier(tier)).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
 }
 function applyStreakDecision(save, action, atMs) {
   const row = save.ladderStreak;
@@ -306,7 +328,7 @@ function applyStreakDecision(save, action, atMs) {
   }
   const carriedTeamL = JSON.parse(row.team_state_json);
   const depth = row.depth + 1;
-  const teamR = instantiateSide(withLadderLevel(generateStreakOpponent(row.ladder_class, row.tier, depth), row.tier));
+  const teamR = instantiateSide(withLadderLevel(generateStreakOpponent(row.ladder_class, teamSizeForTier(row.tier), depth), row.tier));
   const result = runBattleFromTeams(carriedTeamL, row.active_l, teamR, 0);
   saveBattle(save, `ladder_${row.ladder_class.toLowerCase()}_streak`, `tier${row.tier}_depth${depth}`, save.user.username, `${row.ladder_class} Ladder Streak T${row.tier} D${depth}`, result);
   save.ladderStreak = null;
@@ -329,7 +351,7 @@ function bankPushUnlocked(save) {
 
 function runFreshLadderStreak(save, cls, teamL, atMs) {
   const user = save.user;
-  const teamR = withLadderLevel(generateStreakOpponent(cls, user.tier, 1), user.tier);
+  const teamR = withLadderLevel(generateStreakOpponent(cls, teamSizeForTier(user.tier), 1), user.tier);
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(save, `ladder_${cls.toLowerCase()}_streak`, `tier${user.tier}_depth1`, user.username, `${cls} Ladder Streak T${user.tier} D1`, result);
 
@@ -350,6 +372,37 @@ function runFreshLadderStreak(save, cls, teamL, atMs) {
   startCooldown(save, atMs);
   return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, tokensAwarded, tokenType: tokensAwarded ? LADDER_DROPS[cls] : null, streak };
 }
+// ---- Coin ladders (see game/coinLadders.js and coin-economy-spec.md): a run spends tokens on ENTRY
+// (win or lose), pays coin only on a WIN, and costs a tick like every other fight. Mirrors index.js. ----
+function coinRunIllegality(save, role) {
+  const def = COIN_LADDERS[role];
+  const user = save.user;
+  if (!def) return { reason: "invalid", error: "Coin ladder must be Stall, Breaker, or Speedster" };
+  if (user.tier < COIN_LADDER_MIN_TIER) return { reason: "tier", error: `Coin ladders unlock at Tier ${COIN_LADDER_MIN_TIER}` };
+  if (activeRoster(save).length < teamSizeForTier(user.tier)) return { reason: "roster", error: `Your active roster is smaller than your current tier (${user.tier}) requires` };
+  const need = tokenCost(user.tier);
+  const have = user[LADDER_TOKEN_COLUMN[def.token]];
+  if (have < need) return { reason: "tokens", role, token: def.token, need, have, error: `A ${role} coin run costs ${need} ${def.token} tokens -- you have ${have}` };
+  return null;
+}
+function spendCoinRunTokens(save, role) {
+  save.user[LADDER_TOKEN_COLUMN[COIN_LADDERS[role].token]] -= tokenCost(save.user.tier);
+}
+function runCoinLadder(save, role, teamL, atMs) {
+  const user = save.user;
+  spendCoinRunTokens(save, role); // consumed on entry -- a loss still costs them
+  const teamR = withLadderLevel(generateCoinLadderTeam(role, teamSizeForTier(user.tier)), user.tier);
+  const result = runBattle(teamL, teamR);
+  const { battleId, record } = saveBattle(save, `coin_${role.toLowerCase()}`, `tier${user.tier}`, user.username, `${role} Coin Ladder T${user.tier}`, result);
+  let coinAwarded = 0;
+  if (result.winner === "L") {
+    coinAwarded = coinPayout(role, user.tier); // coin is paid only on a win
+    user.coin += coinAwarded;
+  }
+  startCooldown(save, atMs);
+  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tokensSpent: tokenCost(user.tier), spentTokenType: COIN_LADDERS[role].token };
+}
+
 function fireQueuedFreshAction(save, queued, atMs) {
   if (queued.kind === "campaign" && !campaignAttemptIllegality(save)) {
     runCampaignBattle(save, atMs);
@@ -361,6 +414,18 @@ function fireQueuedFreshAction(save, queued, atMs) {
       runFreshLadderStreak(save, queued.cls, teamL, atMs);
       return;
     }
+  }
+  if (queued.kind === "coin") {
+    const illegal = coinRunIllegality(save, queued.cls);
+    if (!illegal) {
+      runCoinLadder(save, queued.cls, ladderRosterTeam(save, save.user.tier), atMs);
+      return;
+    }
+    // Can't fire (out of tokens, roster shrank...): the repeat stops itself and leaves a notice.
+    save.user.cooldown_ends_at = null;
+    save.user.queued_action_json = null;
+    save.user.repeat_notice = { reason: illegal.reason, role: queued.cls, token: illegal.token || null, need: illegal.need || null, have: illegal.have ?? null };
+    return;
   }
   save.user.cooldown_ends_at = null;
   save.user.queued_action_json = null;
@@ -446,7 +511,7 @@ route("POST", "/characters", ({ save, body }) => {
   const character = {
     id: save.nextCharacterId++, cls, aff, boots: boots || "Power",
     slot3: body.slot3 || null, slot4: body.slot4 || null, special: body.special || null,
-    slot_position: slotPosition, level: 1, tactics_json: null, created_at: nowSqlite(),
+    slot_position: slotPosition, level: 1, tactics_json: null, name: null, created_at: nowSqlite(),
   };
   save.characters.push(character);
   return { character };
@@ -486,8 +551,8 @@ route("POST", "/characters/:id/activate", ({ save, params, body }) => {
   const character = findCharacter(save, params.id);
   if (!character) throw new ApiError("Character not found");
   const { slotPosition } = body || {};
-  if (slotPosition !== null && (slotPosition < 0 || slotPosition >= save.user.tier)) {
-    throw new ApiError(`Slot position must be within your current tier (0-${save.user.tier - 1})`);
+  if (slotPosition !== null && (slotPosition < 0 || slotPosition >= teamSizeForTier(save.user.tier))) {
+    throw new ApiError(`Slot position must be within your current team size (0-${teamSizeForTier(save.user.tier) - 1})`);
   }
   if (slotPosition !== null) {
     const occupied = save.characters.find((c) => c.slot_position === slotPosition && c.id !== character.id);
@@ -501,7 +566,7 @@ route("POST", "/characters/:id/levelup", ({ save, params }) => {
   const character = findCharacter(save, params.id);
   if (!character) throw new ApiError("Character not found");
   const user = save.user;
-  const cap = user.campaign_levels_beaten + 1;
+  const cap = Math.min(MAX_CHARACTER_LEVEL, user.campaign_levels_beaten + 1);
   if (character.level >= cap) throw new ApiError(`This character is already at your account's level cap (${cap}). Beat more campaign levels to raise it.`);
   const cost = character.level;
   if (character.cls === "Wark") {
@@ -519,7 +584,69 @@ route("POST", "/characters/:id/levelup", ({ save, params }) => {
 route("GET", "/characters/:id/tactics", ({ save, params }) => {
   const character = findCharacter(save, params.id);
   if (!character) throw new ApiError("Character not found");
-  return { unlocked: character.level >= 11, tactics: parseTactics(character.tactics_json) };
+  return { unlocked: character.level >= 11, tactics: upgradeLegacyTargets(parseTactics(character.tactics_json), save.characters) };
+});
+
+// ---- Team slots (see game/teams.js): the same model as the server, against `save.teams`. The
+// active team's live state is the characters' own slot_position/tactics_json; a team is a
+// snapshot refreshed from it right before anything reads or switches it. Saves from before teams
+// existed get their first team lazily. ----
+function ensureTeams(save) {
+  if (!save.teams || !save.teams.length) { save.teams = [{ id: 1, name: "Team 1", active: true, members: [] }]; save.nextTeamId = 2; }
+}
+function syncActiveTeam(save) {
+  ensureTeams(save);
+  save.teams.find((t) => t.active).members = snapshotMembers(save.characters);
+}
+function teamsPayload(save) {
+  syncActiveTeam(save);
+  return { teams: save.teams.map((t) => describeTeam(t, t.members)) };
+}
+const findTeam = (save, id) => (save.teams || []).find((t) => String(t.id) === String(id)) || null;
+
+route("GET", "/teams", ({ save }) => teamsPayload(save));
+// A new team starts EMPTY (no fielded characters, blank tactics) and isn't activated.
+route("POST", "/teams", ({ save }) => {
+  syncActiveTeam(save);
+  save.teams.push({ id: save.nextTeamId++, name: nextTeamName(save.teams), active: false, members: [] });
+  return teamsPayload(save);
+});
+// Free, instant, any time: bank the outgoing team's live state, then load the incoming snapshot.
+route("POST", "/teams/:id/activate", ({ save, params }) => {
+  if (!findTeam(save, params.id)) throw new ApiError("Team not found");
+  syncActiveTeam(save);
+  const target = findTeam(save, params.id);
+  for (const l of loadMembers(save.characters, target.members)) {
+    const c = findCharacter(save, l.id);
+    c.slot_position = l.slot_position; c.tactics_json = l.tactics_json;
+  }
+  save.teams.forEach((t) => { t.active = t === target; });
+  return teamsPayload(save);
+});
+route("PUT", "/teams/:id/name", ({ save, params, body }) => {
+  const team = findTeam(save, params.id);
+  if (!team) throw new ApiError("Team not found");
+  const cleaned = cleanCharacterName((body || {}).name);
+  if (cleaned.error) throw new ApiError(cleaned.error);
+  team.name = cleaned.name || team.name;
+  return teamsPayload(save);
+});
+route("DELETE", "/teams/:id", ({ save, params }) => {
+  const team = findTeam(save, params.id);
+  if (!team) throw new ApiError("Team not found");
+  if (team.active) throw new ApiError("You can't delete the active team -- switch to another team first");
+  save.teams = save.teams.filter((t) => t !== team);
+  return teamsPayload(save);
+});
+
+// Rename a character (cosmetic; an empty name clears it back to the derived "<Affinity> <Class>").
+route("PUT", "/characters/:id/name", ({ save, params, body }) => {
+  const character = findCharacter(save, params.id);
+  if (!character) throw new ApiError("Character not found");
+  const cleaned = cleanCharacterName((body || {}).name);
+  if (cleaned.error) throw new ApiError(cleaned.error);
+  character.name = cleaned.name;
+  return { character };
 });
 route("PUT", "/characters/:id/tactics", ({ save, params, body }) => {
   const character = findCharacter(save, params.id);
@@ -529,6 +656,12 @@ route("PUT", "/characters/:id/tactics", ({ save, params, body }) => {
   const unlocks = parseUnlocks(save.user.tactics_unlocks_json);
   const err = validateRuleList(rules || [], fallback || { type: "slot1" }, unlocks);
   if (err) throw new ApiError(err);
+  // A switch rule must name one of the OTHER characters in the save.
+  for (const ref of [...(rules || []).map((r) => r.action), fallback]) {
+    if (!ref || ref.type !== "switch") continue;
+    const target = findCharacter(save, ref.targetCharacterId);
+    if (!target || target.id === character.id) throw new ApiError("Switch must target another one of your characters");
+  }
   const tactics = { rules: rules || [], fallback: fallback || { type: "slot1" } };
   character.tactics_json = JSON.stringify(tactics);
   return { tactics };
@@ -588,7 +721,19 @@ route("POST", "/ladder/streak/start", ({ save, body }) => {
 
 route("POST", "/repeat/stop", ({ save }) => {
   save.user.queued_action_json = null;
+  save.user.repeat_notice = null;
   return { ok: true };
+});
+
+route("POST", "/ladder/coin/start", ({ save, body }) => {
+  settleAccount(save);
+  const { role } = body || {};
+  if (save.ladderStreak) applyStreakDecision(save, "bank", Date.now());
+  const illegal = coinRunIllegality(save, role);
+  if (illegal) throw new ApiError(illegal.error);
+  const gate = readyOrQueue(save, "coin", role);
+  if (!gate.ready) return { queued: true, kind: "coin", cls: role, cooldownEndsAt: gate.cooldownEndsAt };
+  return runCoinLadder(save, role, ladderRosterTeam(save, save.user.tier), Date.now());
 });
 
 route("GET", "/ladder/streak/status", ({ save }) => {
@@ -684,18 +829,24 @@ route("POST", "/ladder/policies/active", ({ save, body }) => {
 // real server already accepts. ----
 route("POST", "/battle/manual/start", ({ save, body }) => {
   const { mode, cls } = body || {};
-  if (mode !== "campaign" && mode !== "ladder") throw new ApiError("mode must be 'campaign' or 'ladder'");
+  if (mode !== "campaign" && mode !== "ladder" && mode !== "coin") throw new ApiError("mode must be 'campaign', 'ladder', or 'coin'");
+  if (mode === "coin" && !COIN_LADDERS[cls]) throw new ApiError("Coin ladder must be Stall, Breaker, or Speedster");
   if (mode === "ladder" && !LADDER_TOKEN_COLUMN[cls]) throw new ApiError("Ladder class must be Magic, Melee, or Ranged");
   settleAccount(save);
   // Same as campaign/ladder: a different action while a decision is pending just banks it.
   if (save.ladderStreak) applyStreakDecision(save, "bank", Date.now());
   const user = save.user;
   const roster = activeRoster(save);
-  if (roster.length < user.tier) throw new ApiError(`Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires`);
-  if (mode === "campaign" && user.level === 10 && user.tier !== 1) throw new ApiError(`Tier ${user.tier} boss is hand-authored content, not implemented yet. Campaign progression stops here for now.`);
+  if (roster.length < teamSizeForTier(user.tier)) throw new ApiError(`Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires`);
+  if (mode === "coin") {
+    const illegal = coinRunIllegality(save, cls);
+    if (illegal) throw new ApiError(illegal.error);
+  }
   if (!isReady(user)) throw new ApiError("Still on cooldown -- manual battles can't be queued, wait for the ring to finish");
   startCooldown(save, Date.now());
   user.queued_action_json = null; // a hands-on battle ends any idle-game repeat
+  user.repeat_notice = null;
+  if (mode === "coin") spendCoinRunTokens(save, cls); // consumed on entry, even if the fight is forfeited or lost
 
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
   if (mode === "campaign" && user.tier === 1 && user.level === 10) {
@@ -704,15 +855,16 @@ route("POST", "/battle/manual/start", ({ save, body }) => {
     ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(save, user.level));
   } else {
     const basicsOnly = mode === "ladder" && user.tier === 1;
-    teamL = roster.slice(0, user.tier).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
-    teamR = mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, user.tier), user.tier) : generateCampaignTeam(user.tier).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+    teamL = roster.slice(0, teamSizeForTier(user.tier)).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
+    teamR = mode === "coin" ? withLadderLevel(generateCoinLadderTeam(cls, teamSizeForTier(user.tier)), user.tier) : mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, teamSizeForTier(user.tier)), user.tier) : generateCampaignTeam(teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+    if (mode === "campaign" && user.level === 10) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js)
   }
   const meta = {
     mode, ladderClass: cls || null,
     leftName: user.username,
-    rightName: mode === "ladder" ? `${cls} Ladder T${user.tier}` : `Campaign T${user.tier} L${user.level}`,
-    opponentKind: mode === "ladder" ? `ladder_${cls.toLowerCase()}` : "campaign",
-    opponentRef: mode === "ladder" ? `tier${user.tier}` : `tier${user.tier}_level${user.level}`,
+    rightName: mode === "coin" ? `${cls} Coin Ladder T${user.tier}` : mode === "ladder" ? `${cls} Ladder T${user.tier}` : `Campaign T${user.tier} L${user.level}`,
+    opponentKind: mode === "coin" ? `coin_${cls.toLowerCase()}` : mode === "ladder" ? `ladder_${cls.toLowerCase()}` : "campaign",
+    opponentRef: mode === "coin" || mode === "ladder" ? `tier${user.tier}` : `tier${user.tier}_level${user.level}`,
     opponentAff, teammatesGranted,
   };
   const state = manualBattle.startSession(LOCAL_USER_ID, teamL, teamR, meta);
@@ -737,18 +889,21 @@ route("POST", "/battle/manual/action", ({ save, body }) => {
   if (session.meta.mode === "campaign") {
     if (winner === "L") {
       coinAwarded = user.tier * 10;
-      if (user.level < 9) user.level += 1;
-      else if (user.level === 9) user.level = 10;
-      else { user.tier += 1; user.level = 1; }
+      ({ tier: user.tier, level: user.level } = advanceCampaign(user.tier, user.level));
       user.coin += coinAwarded;
       user.campaign_levels_beaten += 1;
+    }
+  } else if (session.meta.mode === "coin") {
+    if (winner === "L") { // coin only on a win (the tokens were already spent when the battle started)
+      coinAwarded = coinPayout(session.meta.ladderClass, user.tier);
+      user.coin += coinAwarded;
     }
   } else if (winner === "L") {
     tokensAwarded = user.tier;
     user[LADDER_TOKEN_COLUMN[LADDER_DROPS[session.meta.ladderClass]]] += tokensAwarded;
   }
   return {
-    finished: true, battleId, winner, record, coinAwarded, tokensAwarded, tokenType: tokensAwarded ? LADDER_DROPS[session.meta.ladderClass] : null,
+    finished: true, battleId, winner, record, coinAwarded, tokensAwarded, tokensSpent: session.meta.mode === "coin" ? tokenCost(user.tier) : 0, spentTokenType: session.meta.mode === "coin" ? COIN_LADDERS[session.meta.ladderClass].token : null, tokenType: tokensAwarded ? LADDER_DROPS[session.meta.ladderClass] : null,
     user: { coin: user.coin, magic_tokens: user.magic_tokens, melee_tokens: user.melee_tokens, ranged_tokens: user.ranged_tokens, tier: user.tier, level: user.level },
     opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [],
   };

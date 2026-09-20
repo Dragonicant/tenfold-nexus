@@ -8,6 +8,7 @@
 const { makeFighter, abilityOptions, scoreAiCandidates } = require("./harness.js");
 const { resolveTeamTurn, resolveActionId } = require("./scenario.js");
 const { chooseTacticsAction } = require("./tactics.js");
+const { kitLocked } = require("./tiers.js");
 
 // Same status-tag list and per-turn snapshot shape as capture_battle.js, so a real player's
 // battle can be replayed in battle-replay-viewer.html exactly like an AI-preset matchup can --
@@ -45,25 +46,28 @@ function computeFighterMoves(f) {
   // own basic only. Not just "no slot3/slot4 configured" -- Signature is otherwise always free
   // and unconditional, so it has to be excluded explicitly here, not by omission upstream.
   if (f.basicsOnly) return [opts.slot1];
-  const s3 = opts.slot3choices.find((a) => a.id === f.slot3Id);
-  const s4 = opts.slot4choices.find((a) => a.id === f.slot4Id);
+  const s3 = kitLocked(f, "slot3") ? null : opts.slot3choices.find((a) => a.id === f.slot3Id);
+  const s4 = kitLocked(f, "slot4") ? null : opts.slot4choices.find((a) => a.id === f.slot4Id);
   // Signature unlocks at level 11, the same level Tactics does (see tactics-system-spec.md) --
   // gated only for real player characters (`isPlayerCharacter`, set by index.js when building a
   // battle setup from an owned `characters` row). Procedurally generated NPC opponents never carry
   // that flag and never carry a meaningful `level` either (rosterGenerator.js doesn't set one, so
   // it defaults to makeFighter's `level = 1`) -- gating on level here unconditionally would have
   // silently stripped Signature from every NPC in the game instead of just under-11 players.
-  const signatureLocked = f.isPlayerCharacter && f.level < 11;
+  // The same gating covers Slot 3 (21), Slot 4 (31) and Special (41) -- see game/tiers.js.
+  const signatureLocked = kitLocked(f, "slot2");
   return [opts.slot1, signatureLocked ? null : opts.slot2, s3, s4].filter(Boolean);
 }
 function computeFighterSpecial(f) {
-  if (f.basicsOnly) return null;
+  if (f.basicsOnly || kitLocked(f, "special")) return null;
   const opts = abilityOptions({ cls: f.cls, aff: f.aff });
   return !f.specialUsed ? opts.specialChoices.find((a) => a.id === f.specialId) : null;
 }
 function computeSwitchTargets(team, activeIdx) {
   return team.map((tf, i) => ({ tf, i })).filter(({ i }) => i !== activeIdx).map(({ tf, i }) => ({
     id: `switch_${i}`, name: "switch", manaCost: 0, targetIndex: i, isSwitch: true, dead: tf.hp <= 0,
+    charId: tf.charId, // which CHARACTER this is (Tactics' switch rules point at a character, not a position)
+    cls: tf.cls, // lets designer-only boss rules ask "does this bench fighter counter the enemy?"
   }));
 }
 function perfectKnowledgeOf(trueBoots) {
@@ -96,7 +100,8 @@ function chooseAction(activeFighter, activeIdx, team, oppActiveFighter, oppTeam)
   // Only NPC opponents use the scorer below. See tactics-system-spec.md and game/tactics.js.
   if (activeFighter.tacticsRules) {
     const candidate = chooseTacticsAction(activeFighter, oppActiveFighter, special, switches, activeFighter.tacticsRules);
-    return resolveAiActionId(candidate.id, activeFighter);
+    if (candidate) return resolveAiActionId(candidate.id, activeFighter);
+    // null = a designer-only "ai" fallback (boss scripts): nothing scripted fired, use the scorer below.
   }
   const knowledge = perfectKnowledgeOf(oppActiveFighter.boots);
   const candidates = scoreAiCandidates(activeFighter, team, oppActiveFighter, knowledge, moves, special, switches, oppTeam);
@@ -123,6 +128,7 @@ function instantiateSide(setup) {
     // adding fields here avoids touching generated code for something that's purely about which
     // decision-making path chooseAction takes, not core combat resolution.
     if (s.isPlayerCharacter) f.isPlayerCharacter = true;
+    if (s.charId != null) f.charId = s.charId;
     if (s.tacticsRules) f.tacticsRules = s.tacticsRules;
     return f;
   });
