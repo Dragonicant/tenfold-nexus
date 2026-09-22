@@ -32,7 +32,23 @@ function freshBrowserGlobals(store = {}, quotaChars = Infinity) {
   vm.runInContext(stringsSrc, sandbox);
   vm.runInContext(bundleSrc, sandbox);
   vm.runInContext(localApiSrc, sandbox);
-  const api = sandbox.window.api;
+  const raw = sandbox.window.api;
+  // Test setup convenience: recruiting a second character now costs 1000 coin and needs Tier 2, and most
+  // tests just need a roster. So this wrapper funds a POST /characters (beyond the starter) for the call
+  // and puts tier/coin straight back afterwards. The recruiting rule itself is tested against `api.raw`.
+  const key = "pbbg_singleplayer_save_v1";
+  const api = async (p, o) => {
+    if (p === "/characters" && o && o.method === "POST" && key in store) {
+      const v = JSON.parse(store[key]);
+      if (v.characters && v.characters.length) {
+        const { tier, coin } = v.user;
+        v.user.tier = Math.max(tier, 2); v.user.coin = coin + 1000; store[key] = JSON.stringify(v);
+        try { return await raw(p, o); } finally { const w = JSON.parse(store[key]); w.user.tier = tier; w.user.coin = coin; store[key] = JSON.stringify(w); }
+      }
+    }
+    return raw(p, o);
+  };
+  api.raw = raw;
   api.modules = sandbox.window.GameModules;
   return api;
 }
@@ -85,6 +101,15 @@ async function main() {
       .catch((e) => check("placing a market order is rejected", /other players/.test(e.message), e.message));
     const book = await api("/market/book/Magic");
     check("market book is always empty (no counterparties)", book.buys.length === 0 && book.sells.length === 0 && book.lastTrade === null, JSON.stringify(book));
+
+    const duelChallenges = await api("/duel/challenges");
+    check("no one's challenged you and you haven't challenged anyone", duelChallenges.incoming.length === 0 && duelChallenges.outgoing.length === 0, JSON.stringify(duelChallenges));
+    await api("/duel/matchup/1")
+      .then(() => check("checking a duel matchup is rejected", false))
+      .catch((e) => check("checking a duel matchup is rejected", /real opponent/.test(e.message), e.message));
+    await api("/duel/challenges", { method: "POST", body: JSON.stringify({ targetUserId: 1, characterIds: [1] }) })
+      .then(() => check("sending a duel challenge is rejected", false))
+      .catch((e) => check("sending a duel challenge is rejected", /real opponent/.test(e.message), e.message));
 
     await api("/dev/reset-cooldown", { method: "POST" });
     const meReady = await api("/me");
@@ -212,7 +237,7 @@ async function main() {
     await api("/signup", { method: "POST", body: JSON.stringify({ username: "Switcher" }) });
     await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Ranged", aff: "Bow" }) });
     // Bank/Push decisions only open once a fighter is level 51 -- before that a ladder win just pays out.
-    const lockedWin = await (async () => { for (let i = 0; i < 8; i++) { await api("/dev/reset-cooldown", { method: "POST" }); const r = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) }); if (r.winner === "L") return r; } return null; })();
+    const lockedWin = await (async () => { for (let i = 0; i < 30; i++) { await api("/dev/reset-cooldown", { method: "POST" }); const r = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) }); if (r.winner === "L") return r; } return null; })();
     check("below level 51 a ladder win pays out but opens no Bank/Push decision", lockedWin && lockedWin.tokensAwarded > 0 && lockedWin.streak === null, JSON.stringify(lockedWin && lockedWin.streak));
     const meDrop = (await api("/me")).user;
     check("the Ranged ladder drops MAGIC tokens (the class it counters), not its own", meDrop.magic_tokens > 0 && meDrop.ranged_tokens === 0 && lockedWin.tokenType === "Magic", JSON.stringify({ m: meDrop.magic_tokens, r: meDrop.ranged_tokens, t: lockedWin.tokenType }));
@@ -513,6 +538,51 @@ async function main() {
     t = (await api(`/teams/${team2.id}`, { method: "DELETE" })).teams;
     check("an inactive team can be deleted", t.length === 1 && t[0].id === team1.id);
     await post("/teams/9999/activate").then(() => check("activating an unknown team is rejected", false)).catch((e) => check("activating an unknown team is rejected", /not found/i.test(e.message), e.message));
+  }
+
+  // ---- Recruiting a new fighter: free starter, then 1000 coin and Tier 2 ----
+  {
+    const key = "pbbg_singleplayer_save_v1";
+    const store = {};
+    const api = freshBrowserGlobals(store);
+    const raw = api.raw;
+    const create = (cls, aff) => raw("/characters", { method: "POST", body: JSON.stringify({ cls, aff }) });
+    const edit = (fn) => { const v = JSON.parse(store[key]); fn(v); store[key] = JSON.stringify(v); };
+    await raw("/signup", { method: "POST", body: JSON.stringify({ username: "Recruiter" }) });
+    const first = await create("Magic", "Fire");
+    check("the starter (first character) is free", first.character.slot_position === 0 && (await raw("/me")).user.coin === 100);
+    await create("Melee", "Smash").then(() => check("recruiting is locked before Tier 1's boss is beaten", false)).catch((e) => check("recruiting is locked before Tier 1's boss is beaten", /beat the Tier 1 boss/.test(e.message), e.message));
+    edit((v) => { v.user.tier = 2; });
+    await create("Melee", "Smash").then(() => check("recruiting needs 1000 coin", false)).catch((e) => check("recruiting needs 1000 coin", /costs 1000 coin/.test(e.message), e.message));
+    check("a refused recruit charged nothing and made nothing", (await raw("/me")).user.coin === 100 && (await raw("/characters")).characters.length === 1);
+    edit((v) => { v.user.coin = 1500; });
+    const second = await create("Melee", "Smash");
+    check("with Tier 2 and 1000 coin, a recruit is made (benched) and charged", second.character.slot_position === null && (await raw("/me")).user.coin === 500);
+    edit((v) => { v.user.coin = 2000; v.user.magic_tokens = 0; });
+    await create("Wark", "Wark").then(() => check("Wark still needs its tokens, and a refusal charges no coin", false)).catch((e) => check("Wark still needs its tokens, and a refusal charges no coin", /1 Magic \+ 1 Melee \+ 1 Ranged/.test(e.message), e.message));
+    check("...coin untouched after the Wark refusal", (await raw("/me")).user.coin === 2000);
+  }
+
+  // ---- A smaller team than the tier's max is allowed (you fight outnumbered) ----
+  {
+    const key = "pbbg_singleplayer_save_v1";
+    const store = {};
+    const api = freshBrowserGlobals(store);
+    await api("/signup", { method: "POST", body: JSON.stringify({ username: "SmallTeam" }) });
+    await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Melee", aff: "Smash" }) });
+    const v = JSON.parse(store[key]); v.user.tier = 4; v.user.level = 1; v.user.melee_tokens = 50; v.characters[0].level = 60; store[key] = JSON.stringify(v);
+    const camp = await api("/campaign/attempt", { method: "POST" });
+    check("a Tier 4 campaign attempt with ONE fighter runs, as 1v4", !camp.queued && camp.record.initial.left.bench.length === 1 && camp.record.initial.right.bench.length === 4, JSON.stringify(camp).slice(0, 160));
+    await api("/dev/reset-cooldown", { method: "POST" });
+    const lad = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) });
+    check("a Tier 4 ladder run with one fighter runs too", lad.winner === "L" || lad.winner === "R", JSON.stringify(lad).slice(0, 120));
+    await api("/dev/reset-cooldown", { method: "POST" });
+    const coin = await api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role: "Stall" }) });
+    check("...and so does a coin ladder run", coin.winner === "L" || coin.winner === "R", JSON.stringify(coin).slice(0, 120));
+    // Only a completely empty team is refused.
+    const w = JSON.parse(store[key]); w.characters[0].slot_position = null; store[key] = JSON.stringify(w);
+    await api("/dev/reset-cooldown", { method: "POST" });
+    await api("/campaign/attempt", { method: "POST" }).then(() => check("an EMPTY team is still refused", false)).catch((e) => check("an EMPTY team is still refused", /no active fighters/.test(e.message), e.message));
   }
 
   // ---- Tier bosses (tier-boss-design.md), 5v5 cap, kit-unlock schedule ----

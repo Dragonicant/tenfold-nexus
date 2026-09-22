@@ -20,7 +20,8 @@ async function account(tag, tier, level, nChars) {
   };
   const id = dbGet("SELECT id FROM users WHERE username = ?", [username]).id;
   const combos = [["Magic", "Fire"], ["Melee", "Smash"], ["Ranged", "Bow"], ["Magic", "Water"], ["Melee", "Slash"]];
-  for (let i = 0; i < nChars; i++) await call("POST", "/characters", { cls: combos[i][0], aff: combos[i][1] });
+  dbRun("UPDATE users SET coin = 100000 WHERE id = ?", [id]);
+  for (let i = 0; i < nChars; i++) { if (i === 1) dbRun("UPDATE users SET tier = 2 WHERE id = ?", [id]); await call("POST", "/characters", { cls: combos[i][0], aff: combos[i][1] }); }
   dbRun("UPDATE users SET tier = ?, level = ? WHERE id = ?", [tier, level, id]);
   dbRun("UPDATE characters SET level = 300 WHERE user_id = ?", [id]);
   dbRun("UPDATE characters SET slot_position = id - (SELECT MIN(id) FROM characters c2 WHERE c2.user_id = characters.user_id) WHERE user_id = ?", [id]);
@@ -48,6 +49,11 @@ async function main() {
   check("a Tier 6 level fights as 5v5 (no crash from a 6th slot)", r6 && r6.status === 200, JSON.stringify(r6 && r6.data));
   const slot5 = await t6.call("POST", `/characters/${dbGet("SELECT id FROM characters WHERE user_id = ? ORDER BY id LIMIT 1", [t6.id]).id}/activate`, { slotPosition: 5 });
   check("a 6th roster slot doesn't exist even at Tier 6", slot5.status === 400, JSON.stringify(slot5.data));
+
+  // A team smaller than the tier's max is allowed: Tier 4 with only 2 fighters fights outnumbered (2v4).
+  const small = await account("small", 4, 1, 2);
+  const rs = await fightToWin(small);
+  check("a Tier 4 campaign runs with only 2 fighters (no roster-size refusal)", rs && rs.status === 200, JSON.stringify(rs && rs.data).slice(0, 160));
 
   const t10 = await account("t10", 10, 10, 5);
   const r10 = await fightToWin(t10);

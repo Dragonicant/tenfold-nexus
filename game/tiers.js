@@ -8,7 +8,18 @@ const MAX_TEAM_SIZE = 5;
 // The campaign's last enemy level (Tier 10, level 10) -- and the highest a character can be raised.
 const MAX_CHARACTER_LEVEL = 100;
 
+// The largest team a tier fields (and the ENEMY team's size at that tier). A player may field fewer -- see
+// MIN_TEAM_SIZE -- and then just fights outnumbered; a tier never blocks you for lack of fighters.
 const teamSizeForTier = (tier) => Math.min(tier, MAX_TEAM_SIZE);
+const MIN_TEAM_SIZE = 1;
+
+// A duel's format is set by the LOWER of the two players' tiers -- so both can reasonably
+// participate in their own progression instead of a high-tier account steamrolling a newer one
+// with a bigger roster. teamSize follows from that tier the same way it does everywhere else.
+const duelFormat = (tierA, tierB) => {
+  const tier = Math.min(tierA, tierB);
+  return { tier, teamSize: teamSizeForTier(tier) };
+};
 
 // Where a campaign WIN moves you. Levels 1-9 step forward, 9 opens the level-10 boss, beating the boss
 // opens the next tier -- except the last one: winning the Tier 10 boss leaves you on it (complete).
@@ -17,6 +28,18 @@ function advanceCampaign(tier, level) {
   if (level === 9) return { tier, level: 10 };
   if (tier >= MAX_TIER) return { tier, level: 10, complete: true };
   return { tier: tier + 1, level: 1 };
+}
+
+// Recruiting a NEW fighter (a second character onward) costs coin, and only opens once the Tier 1
+// boss (level 10) is beaten -- i.e. once you're on Tier 2. An account's very first character (the
+// starter you pick when you sign up) is always free. (Wark also still costs its 1-of-each-token toll.)
+const NEW_FIGHTER_COST = 1000;
+const NEW_FIGHTER_MIN_TIER = 2;
+// null when this account may recruit now; otherwise { status, error } for the route to return.
+function newFighterIllegality(user) {
+  if (user.tier < NEW_FIGHTER_MIN_TIER) return { status: 403, error: "Recruiting a new fighter unlocks after you beat the Tier 1 boss (level 10)" };
+  if (user.coin < NEW_FIGHTER_COST) return { status: 402, error: `Recruiting a new fighter costs ${NEW_FIGHTER_COST} coin` };
+  return null;
 }
 
 // Character level at which each kit layer opens up for a PLAYER's fighter (NPCs and bosses are
@@ -30,4 +53,4 @@ function kitLocked(fighter, slot) {
   return !!fighter.isPlayerCharacter && fighter.level < KIT_UNLOCK_LEVELS[slot];
 }
 
-module.exports = { MAX_TIER, MAX_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, teamSizeForTier, advanceCampaign, kitLocked };
+module.exports = { MAX_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality, kitLocked };

@@ -48,11 +48,11 @@ bundle += "(function () {\n\"use strict\";\nvar __modules = {};\n";
 
 for (const name of MODULES) {
   let src = fs.readFileSync(path.join(GAME_DIR, name), "utf8");
-  src = src.replace(/^#!.*\n/, ""); // scenario.js has a `#!/usr/bin/env node` shebang
+  src = src.replace(/^#!.*(\r\n|\r|\n)/, ""); // scenario.js has a `#!/usr/bin/env node` shebang (CRLF-safe: game/*.js is checked out with CRLF line endings on this machine, and a bare \n here silently fails to match, leaving the shebang embedded mid-bundle -- a syntax error the moment anything actually parses the whole file, e.g. a browser loading docs/game/bundle.js)
   if (name === "scenario.js") {
-    src = src.replace(/^const fs = require\("fs"\);\n/m, "");
-    src = src.replace(/^const path = require\("path"\);\n/m, "");
-    src = src.replace(/if \(require\.main === module\) \{[\s\S]*?\n\}\n/, "");
+    src = src.replace(/^const fs = require\("fs"\);\r?\n/m, "");
+    src = src.replace(/^const path = require\("path"\);\r?\n/m, "");
+    src = src.replace(/if \(require\.main === module\) \{[\s\S]*?\n\}\r?\n/, "");
   }
   src = rewriteRequires(src);
   bundle += `\n// ---- game/${name} ----\n`;

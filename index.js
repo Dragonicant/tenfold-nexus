@@ -1,7 +1,8 @@
 const express = require("express");
-const { run, get, all, transaction } = require("./db.js");
+const compression = require("compression");
+const { run, get, all, transaction, db } = require("./db.js");
 const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth.js");
-const { runBattle, runBattleFromTeams, instantiateSide } = require("./game/battleEngine.js");
+const { runBattle, runBattleFromTeams, replayBattleFromLog, instantiateSide, mirrorBattleResult } = require("./game/battleEngine.js");
 const { generateCampaignTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
 const { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
 const {
@@ -10,7 +11,8 @@ const {
 } = require("./game/tactics.js");
 const { cleanCharacterName } = require("./game/characterNames.js");
 const { snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
-const { MAX_CHARACTER_LEVEL, teamSizeForTier, advanceCampaign } = require("./game/tiers.js");
+const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality } = require("./game/tiers.js");
+const duelChallenges = require("./duelChallenges.js");
 const { bossTeamFor } = require("./game/bosses.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
 const { abilityOptions, classOfAffinity } = require("./game/harness.js");
@@ -19,8 +21,253 @@ const manualBattle = require("./game/manualBattle.js");
 const { COIN_LADDER_MIN_TIER, COIN_LADDERS, coinPayout, tokenCost, generateCoinLadderTeam } = require("./game/coinLadders.js");
 
 const app = express();
+// Cloudflare (a Tunnel or a plain proxy) terminates the real client connection -- without this,
+// every request arrives from the tunnel's own local endpoint, so req.ip would be the same value
+// for every visitor and rateLimiter below would rate-limit the whole site as one client instead
+// of one per real visitor. "1" trusts exactly one hop in front of this process (the tunnel/proxy
+// itself), matching a single-Cloudflare-hop deployment -- raise it only if another proxy sits
+// between Cloudflare and this process too.
+app.set("trust proxy", 1);
+// Express computes a weak ETag (a hash of the response body) for every res.json()/res.send() by
+// default -- real, if small, CPU work paid on EVERY API response, for a cache mechanism nothing
+// here actually uses (this app's own client just calls fetch() plain, no If-None-Match). Static
+// files still get their own ETag below -- express.static/serve-static owns that independently of
+// this app-level setting, and DOES benefit (the Cache-Control: no-cache above means the browser
+// revalidates via it on every load).
+app.set("etag", false);
+// gzip/deflate every response over ~1KB (compression's own default threshold) -- JSON API
+// responses and the static JS/HTML below all compress well (repetitive keys, plain text), and
+// this is the origin-to-Cloudflare-Tunnel leg specifically, which Cloudflare's own automatic
+// edge compression doesn't help with (that's the edge-to-browser leg, a separate hop).
+app.use(compression());
 app.use(express.json());
-app.use(express.static(require("path").join(__dirname, "public")));
+app.use(express.static(require("path").join(__dirname, "public"), {
+  // Conditional caching (ETag/Last-Modified) is already on by default -- this just adds an
+  // explicit Cache-Control so browsers actually revalidate instead of possibly using a stale
+  // disk copy under their own heuristics, which matters more than usual right now since these
+  // files (especially strings.js/index.html) change on every deploy during active development.
+  // A 304 on an unchanged file still costs far less than resending it, so this loses nothing.
+  setHeaders(res, filePath) {
+    res.setHeader("Cache-Control", filePath.endsWith(".svg") ? "public, max-age=86400" : "no-cache");
+  },
+}));
+
+// Liveness check for Cloudflare/an uptime monitor/pm2 -- deliberately does no DB work, so it
+// keeps answering even in the unlikely event the database itself is the thing that's stuck.
+app.get("/health", (req, res) => res.json({ ok: true }));
+
+// ---- Rate limiting: in-memory, per-process, fixed window, keyed by client IP -- CF-Connecting-IP
+// when Cloudflare is in front (the header its edge sets on every request, more reliable than
+// X-Forwarded-For for that specific deployment shape). This is a single-instance deployment, so
+// an in-memory Map is fine; a clustered/multi-instance deployment would need a shared store
+// (Redis etc.) instead, same tradeoff db.js's own top-of-file comment already flags for SQLite
+// itself. This blunts a script hammering the server or brute-forcing a login -- it is NOT a
+// defense against a determined attacker with many IPs; that's what Cloudflare's own WAF/rate-
+// limiting rules (set at the edge, in front of this entirely) are for.
+//
+// Requests with no cf-connecting-ip header AND a loopback source (127.0.0.1/::1) are exempt
+// entirely, rather than keyed and counted -- real internet traffic arriving through a Cloudflare
+// Tunnel always carries that header (the tunnel daemon relays it unchanged from Cloudflare's
+// edge; only the TCP hop from tunnel-to-this-process is loopback, the header is what identifies
+// the actual visitor), so this exemption can only ever match genuinely local callers: this
+// project's own test suite (tests/*.js hit a live localhost:3001 over real HTTP) and anyone with
+// shell access to this machine already. Without it, the test suite -- which signs up dozens of
+// accounts and fires hundreds of requests per run, all from localhost -- would trip this itself.
+function isExemptLocalCaller(req) {
+  if (req.headers["cf-connecting-ip"]) return false;
+  return req.ip === "127.0.0.1" || req.ip === "::1" || req.ip === "::ffff:127.0.0.1";
+}
+function rateLimiter({ windowMs, max, message }) {
+  const hits = new Map(); // key -> { count, resetAt }
+  setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of hits) if (entry.resetAt <= now) hits.delete(key);
+  }, windowMs).unref(); // unref: this timer alone should never keep the process alive
+  return (req, res, next) => {
+    if (isExemptLocalCaller(req)) return next();
+    const key = req.headers["cf-connecting-ip"] || req.ip;
+    const now = Date.now();
+    let entry = hits.get(key);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + windowMs };
+      hits.set(key, entry);
+    }
+    entry.count += 1;
+    if (entry.count > max) return res.status(429).json({ error: message || "Too many requests -- try again in a bit" });
+    next();
+  };
+}
+// Generous -- sized to comfortably clear the client's own steady-state polling (chat every 3s,
+// the ladder-streak decision box every 5s, each firing 1-3 requests) even across a few open tabs,
+// while still catching a runaway script or scraper. Applied to everything.
+app.use(rateLimiter({ windowMs: 60_000, max: 300 }));
+// Much stricter, and only on signup/login: scrypt is deliberately slow (see auth.js), so these
+// are the most expensive requests in the app to let someone spam, and a real player has no
+// reason to hit either more than a handful of times a minute.
+const authLimiter = rateLimiter({ windowMs: 15 * 60_000, max: 20, message: "Too many attempts -- wait a few minutes before trying again" });
+
+// ---- Operational metrics + the /admin dashboard -- server-only (there's no process to monitor
+// in the single-player build, same reasoning as the market/chat routes docs/js/localApi.js
+// deliberately doesn't implement). In-memory and per-process, like the rate limiter above; a
+// restart resets it, which is fine for a live "is it healthy right now" view, not meant to be a
+// durable metrics store.
+const serverStartedAt = Date.now();
+const metrics = {
+  requestCount: 0,
+  statusCounts: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0 },
+  rateLimited: 0,
+  errors: [], // most recent MAX_ERROR_LOG unhandled route errors, newest first
+  history: [], // one point per SNAPSHOT_INTERVAL_MS, oldest first, capped at MAX_HISTORY_POINTS
+};
+const MAX_HISTORY_POINTS = 180; // 180 * 20s = 1 hour of history at the default interval below
+const MAX_ERROR_LOG = 25;
+const SNAPSHOT_INTERVAL_MS = 20_000;
+let intervalReqCount = 0, intervalLatencyMs = 0, interval4xx = 0, interval5xx = 0;
+
+// Timed and counted on the way OUT (res.on("finish")), not the way in -- this is the only point
+// that knows both the final status code and the real elapsed time, and it still fires for a
+// response the rate limiter or an error handler sent early, so nothing observable is missed.
+app.use((req, res, next) => {
+  const startedAt = process.hrtime.bigint();
+  res.on("finish", () => {
+    const ms = Number(process.hrtime.bigint() - startedAt) / 1e6;
+    metrics.requestCount++;
+    intervalReqCount++;
+    intervalLatencyMs += ms;
+    const bucket = `${Math.floor(res.statusCode / 100)}xx`;
+    if (metrics.statusCounts[bucket] != null) metrics.statusCounts[bucket]++;
+    if (res.statusCode === 429) metrics.rateLimited++;
+    if (res.statusCode >= 400 && res.statusCode < 500) interval4xx++;
+    if (res.statusCode >= 500) interval5xx++;
+  });
+  next();
+});
+setInterval(() => {
+  metrics.history.push({
+    t: Date.now(),
+    reqCount: intervalReqCount,
+    avgLatencyMs: intervalReqCount ? +(intervalLatencyMs / intervalReqCount).toFixed(1) : 0,
+    rssMb: +(process.memoryUsage().rss / 1024 / 1024).toFixed(1),
+    err4xx: interval4xx,
+    err5xx: interval5xx,
+  });
+  if (metrics.history.length > MAX_HISTORY_POINTS) metrics.history.shift();
+  intervalReqCount = 0; intervalLatencyMs = 0; interval4xx = 0; interval5xx = 0;
+}, SNAPSHOT_INTERVAL_MS).unref();
+
+function recordError(err, req) {
+  metrics.errors.unshift({ t: Date.now(), method: req.method, path: req.path, message: String(err && err.message || err) });
+  if (metrics.errors.length > MAX_ERROR_LOG) metrics.errors.length = MAX_ERROR_LOG;
+}
+
+function collectDbStats() {
+  const path = require("path"), fs = require("fs");
+  const dbPath = path.join(__dirname, "game.db");
+  let dbSizeMb = null, walSizeMb = null;
+  try { dbSizeMb = +(fs.statSync(dbPath).size / 1024 / 1024).toFixed(2); } catch { /* not created yet */ }
+  try { walSizeMb = +(fs.statSync(dbPath + "-wal").size / 1024 / 1024).toFixed(2); } catch { /* WAL-mode sidecar, may not exist */ }
+  const counts = {};
+  // Fixed literal table list -- never interpolates anything request-controlled.
+  for (const table of ["users", "characters", "teams", "battles", "chat_messages", "market_orders", "market_trades"]) {
+    counts[table] = get(`SELECT COUNT(*) AS n FROM ${table}`).n;
+  }
+  return { dbSizeMb, walSizeMb, counts };
+}
+
+// A random token per boot if ADMIN_TOKEN isn't set -- printed once, to this process's own log
+// (which only someone with shell/log access to this machine can read), rather than falling back
+// to a hardcoded default the way that's explicitly wrong for TOKEN_SECRET above. Set ADMIN_TOKEN
+// yourself if you want the dashboard URL to survive a restart instead of needing the new token
+// each time.
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || require("crypto").randomBytes(24).toString("hex");
+if (!process.env.ADMIN_TOKEN) {
+  console.log(`[admin] No ADMIN_TOKEN set -- generated one for this run.`);
+  console.log(`[admin] Dashboard token: ${ADMIN_TOKEN}`);
+}
+function requireAdmin(req, res, next) {
+  const token = req.headers["x-admin-token"] || req.query.token;
+  if (token !== ADMIN_TOKEN) return res.status(403).json({ error: "Admin token required" });
+  next();
+}
+app.get("/admin", (req, res) => res.sendFile(require("path").join(__dirname, "admin.html")));
+app.get("/admin/metrics", requireAdmin, (req, res) => {
+  res.json({
+    uptimeSec: Math.floor((Date.now() - serverStartedAt) / 1000),
+    pid: process.pid,
+    nodeVersion: process.version,
+    memory: process.memoryUsage(),
+    requestCount: metrics.requestCount,
+    statusCounts: metrics.statusCounts,
+    rateLimited: metrics.rateLimited,
+    errors: metrics.errors,
+    history: metrics.history,
+    db: collectDbStats(),
+  });
+});
+
+// ---- GM/player-inspector routes (also /admin, gated by the same ADMIN_TOKEN) -- server-only,
+// same reasoning as the market/chat routes: there's no "other players" to look up in the
+// single-player build, so this has no docs/js/localApi.js counterpart. Every SELECT here lists
+// its columns explicitly rather than using * specifically to keep password_hash/password_salt
+// out of every response -- this is the one place in the app that can read ANY player's row, so
+// that guarantee matters more here than anywhere else.
+const PLAYER_LIST_FIELDS = "id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, cooldown_ends_at, created_at";
+const PLAYER_DETAIL_FIELDS = PLAYER_LIST_FIELDS + ", queued_action_json, repeat_notice, ladder_policy, ladder_policy_depth, unlocked_policy_tier";
+
+app.get("/admin/players", requireAdmin, (req, res) => {
+  const q = `%${(req.query.q || "").trim()}%`;
+  const rows = all(
+    `SELECT ${PLAYER_LIST_FIELDS},
+       (SELECT COUNT(*) FROM characters c WHERE c.user_id = u.id) AS characterCount,
+       (SELECT COUNT(*) FROM battles b WHERE b.user_id = u.id) AS battleCount
+     FROM users u WHERE u.username LIKE ? ORDER BY u.id DESC LIMIT 100`,
+    [q]
+  );
+  res.json({ players: rows });
+});
+
+app.get("/admin/players/:id", requireAdmin, (req, res) => {
+  const user = get(`SELECT ${PLAYER_DETAIL_FIELDS} FROM users WHERE id = ?`, [req.params.id]);
+  if (!user) return res.status(404).json({ error: "Player not found" });
+  const roster = all(
+    "SELECT id, cls, aff, boots, slot3, slot4, special, slot_position, level, name, created_at FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position",
+    [user.id]
+  );
+  const battles = all(
+    "SELECT id, opponent_kind, opponent_ref, winner, created_at FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 100",
+    [user.id]
+  );
+  const openOrders = all(
+    "SELECT id, side, token_type, price, quantity, remaining, status, created_at FROM market_orders WHERE user_id = ? ORDER BY created_at DESC",
+    [user.id]
+  );
+  // "Who they've traded with": buyer_id/seller_id are nullable (an account-deletion anonymizes
+  // its own trade history, see schema.sql's own comment on market_trades), hence the COALESCE --
+  // a trade whose other side has since deleted their account still shows as a real trade, just
+  // with an unknown counterparty instead of silently disappearing or erroring.
+  const trades = all(
+    `SELECT mt.id, mt.token_type, mt.price, mt.quantity, mt.created_at,
+       CASE WHEN mt.buyer_id = ? THEN 'bought' ELSE 'sold' END AS side,
+       COALESCE(CASE WHEN mt.buyer_id = ? THEN us.username ELSE ub.username END, 'deleted account') AS counterparty
+     FROM market_trades mt
+     LEFT JOIN users ub ON ub.id = mt.buyer_id
+     LEFT JOIN users us ON us.id = mt.seller_id
+     WHERE mt.buyer_id = ? OR mt.seller_id = ?
+     ORDER BY mt.id DESC LIMIT 100`,
+    [user.id, user.id, user.id, user.id]
+  );
+  const streak = get("SELECT ladder_class, tier, depth, decision_deadline, pending_intent FROM ladder_streaks WHERE user_id = ?", [user.id]);
+  res.json({ user, roster, battles, openOrders, trades, streak: streak || null });
+});
+
+// Same expansion GET /battles/:id does for the requesting player's own battles, just admin-scoped
+// (any player's battle, not only req.userId's) -- reuses replayBattleFromLog, so this is real,
+// not a summary.
+app.get("/admin/players/:playerId/battles/:battleId", requireAdmin, (req, res) => {
+  const battle = get("SELECT * FROM battles WHERE id = ? AND user_id = ?", [req.params.battleId, req.params.playerId]);
+  if (!battle) return res.status(404).json({ error: "Battle not found" });
+  res.json({ battle: { ...battle, record: expandLeanRecord(JSON.parse(battle.turn_log_json)) } });
+});
 
 // Enemy level runs continuously across tiers, 10 levels per tier: Tier 1 Level 1 = 1, Tier 1 boss
 // (Level 10) = 10, Tier 2 Level 1 = 11 ... Tier 10 Level 10 = 100. Never resets to 1 on a tier-up.
@@ -33,45 +280,84 @@ function withLadderLevel(team, tier) { return team.map((t) => ({ ...t, level: la
 const VALID_CLASSES = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
 const VALID_BOOTS = ["Fast", "Power", "Tank"];
 
-// Wraps a runBattle() result into the shape battle-replay-viewer.html expects (same shape
-// capture_battle.js produces), and persists it -- this is what schema.sql's turn_log_json
-// comment always said would happen ("matches the shape capture_battle.js already produces")
-// but wasn't actually true until now; earlier this stored only the flat log array.
+// Persists a runBattle()/runBattleFromTeams() result as a LEAN record -- the starting fighters
+// plus the per-turn actionLog (which action id each side took, who won any speed-tie coin flip,
+// which bench index a forced switch actually sent in), not the full per-turn HP/mana/status
+// snapshots. The engine has exactly one non-deterministic decision per turn (the tie coin flip,
+// forwarded here via actionLog's `first`) and NPC action selection is itself randomized but
+// captured as the id it resolved to, so this is everything battleEngine.js's
+// replayBattleFromLog needs to regenerate the full turn-by-turn record later, on demand, byte-
+// for-byte -- see that function's own comment. This is roughly 8x smaller than the full
+// snapshot form turn_log_json used to store (measured on this project's existing battle data).
+//
+// Returns `record` in the OLD full shape (battle-replay-viewer.html/replayFormat.js's expected
+// input) built straight from `result`'s own already-computed initial/turnRecords -- callers that
+// just resolved this battle live already have that in memory, so returning it costs nothing and
+// means nothing downstream of "a battle just finished" (the inline replay, reward text) needs to
+// change at all. Only /battles/:id (fetching a PAST battle later) needs to reconstruct it.
 function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, result) {
-  const record = { title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner, initial: result.initial, turns: result.turnRecords };
+  const leanRecord = {
+    title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner,
+    startTeamL: result.startTeamL, startActiveL: result.startActiveL,
+    startTeamR: result.startTeamR, startActiveR: result.startActiveR,
+    actionLog: result.actionLog,
+  };
   const saved = run(
     "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, ?, ?, ?, ?)",
-    [userId, opponentKind, opponentRef, result.winner, JSON.stringify(record)]
+    [userId, opponentKind, opponentRef, result.winner, JSON.stringify(leanRecord)]
   );
+  const record = { title: leanRecord.title, leftName, rightName, winner: result.winner, initial: result.initial, turns: result.turnRecords };
   return { battleId: Number(saved.lastInsertRowid), record };
 }
+// Persists one resolved real-PvP duel as TWO battle rows, one per participant, so each side's own
+// battle history (GET /battles, GET /battles/:id) and inline replay work completely unmodified --
+// see battleEngine.js's mirrorBattleResult for why the target's row can reuse saveBattle() as-is
+// just by feeding it a relabeled copy of the same result instead of a second simulation.
+function saveDuelBattle(challenger, target, opponentRef, result) {
+  const forChallenger = saveBattle(challenger.id, "pvp_user", opponentRef, challenger.username, target.username, result);
+  const forTarget = saveBattle(target.id, "pvp_user", opponentRef, target.username, challenger.username, mirrorBattleResult(result));
+  run("UPDATE battles SET opponent_user_id = ? WHERE id = ?", [target.id, forChallenger.battleId]);
+  run("UPDATE battles SET opponent_user_id = ? WHERE id = ?", [challenger.id, forTarget.battleId]);
+  return { targetBattleId: forTarget.battleId };
+}
+// Expands a stored lean record (see saveBattle above) back into the full {title, leftName,
+// rightName, winner, initial, turns} shape battle-replay-viewer.html/replayFormat.js already
+// expect, by re-running the deterministic engine over its actionLog. Used only when fetching a
+// single PAST battle (GET /battles/:id) -- the list view (GET /battles) never needs this, see
+// summarizeLeanTeams below.
+function expandLeanRecord(lean) {
+  const expanded = replayBattleFromLog(lean.startTeamL, lean.startActiveL, lean.startTeamR, lean.startActiveR, lean.actionLog);
+  return { title: lean.title, leftName: lean.leftName, rightName: lean.rightName, winner: expanded.winner, initial: expanded.initial, turns: expanded.turnRecords };
+}
 
-// Summarizes a stored battle record into what each side's team actually WAS, for the battle
-// history list -- L (the requesting user) always knows their own team; R (the opponent) only
-// reveals a bench slot's affinity if that fighter was actually sent out at some point (matches
-// the same sticky "revealed" rule the live battle UI already uses -- once shown, always shown,
-// even after switching out). A slot that never went active comes back as `null`, not a real
-// affinity -- the frontend decides how to render "unknown" (e.g. "???"), this just refuses to
-// leak information the player never actually saw during the fight.
-function summarizeTeams(record) {
-  // `initial` only exists on records captured after it was added (see flattenToSteps's own
-  // comment in battle-replay-viewer.html) -- an older stored battle falls back to its first real
-  // turn snapshot, which still has the same starting roster/bench shape.
-  const firstSnapshot = record.initial || record.turns[0];
-  if (!firstSnapshot) return { leftTeam: [], rightTeam: [] };
-  const revealedRight = new Array(firstSnapshot.right.bench.length).fill(false);
-  const snapshots = record.initial ? [record.initial] : [];
-  for (const turn of record.turns) {
-    if (turn.half) snapshots.push(turn.half);
-    snapshots.push(turn);
+// Summarizes a stored LEAN battle record (see saveBattle) into what each side's team actually
+// WAS, for the battle history list -- L (the requesting user) always knows their own team; R
+// (the opponent) only reveals a bench slot's affinity if that fighter was actually sent out at
+// some point (matches the same sticky "revealed" rule the live battle UI already uses -- once
+// shown, always shown, even after switching out). A slot that never went active comes back as
+// `null`, not a real affinity -- the frontend decides how to render "unknown" (e.g. "???").
+//
+// Deliberately does NOT call replayBattleFromLog/resolveTeamTurn -- which side was active when
+// is pure bookkeeping (switches are data, not combat math), fully recoverable by walking
+// actionLog's switch ids and switchR overrides alone, so this stays as cheap as the list route's
+// own comment already promises without needing to re-run the engine for every row.
+function summarizeLeanTeams(lean) {
+  const leftTeam = lean.startTeamL.map((f) => f.aff);
+  const rightAff = lean.startTeamR.map((f) => f.aff);
+  const revealedRight = new Array(rightAff.length).fill(false);
+  revealedRight[lean.startActiveR] = true;
+  let activeR = lean.startActiveR;
+  for (const entry of lean.actionLog) {
+    if (typeof entry.b === "string" && entry.b.startsWith("switch_")) {
+      activeR = parseInt(entry.b.slice("switch_".length), 10);
+      revealedRight[activeR] = true;
+    }
+    if (entry.switchR != null) {
+      activeR = entry.switchR;
+      revealedRight[activeR] = true;
+    }
   }
-  for (const snap of snapshots) {
-    snap.right.bench.forEach((b, i) => { if (b.isActive) revealedRight[i] = true; });
-  }
-  return {
-    leftTeam: firstSnapshot.left.bench.map((b) => b.aff),
-    rightTeam: firstSnapshot.right.bench.map((b, i) => (revealedRight[i] ? b.aff : null)),
-  };
+  return { leftTeam, rightTeam: rightAff.map((aff, i) => (revealedRight[i] ? aff : null)) };
 }
 
 // Builds one player-owned character's battle setup, carrying the two fields battleEngine.js needs
@@ -124,7 +410,7 @@ app.get("/ability-options/:cls/:aff", (req, res) => {
 });
 
 // ---- Accounts ----
-app.post("/signup", async (req, res) => {
+app.post("/signup", authLimiter, async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || typeof username !== "string" || username.length < 3) return res.status(400).json({ error: "Username must be at least 3 characters" });
   if (!password || typeof password !== "string" || password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters" });
@@ -137,7 +423,7 @@ app.post("/signup", async (req, res) => {
   res.status(201).json({ token, user: { id: userId, username, coin: 100, magic_tokens: 0, melee_tokens: 0, ranged_tokens: 0, tier: 1, level: 1 } });
 });
 
-app.post("/login", async (req, res) => {
+app.post("/login", authLimiter, async (req, res) => {
   const { username, password } = req.body || {};
   const user = get("SELECT * FROM users WHERE username = ?", [username || ""]);
   if (!user || !(await verifyPassword(password || "", user.password_hash, user.password_salt))) {
@@ -149,10 +435,25 @@ app.post("/login", async (req, res) => {
 
 app.get("/me", requireAuth, (req, res) => {
   settleAccount(req.userId);
-  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, cooldown_ends_at, queued_action_json, repeat_notice FROM users WHERE id = ?", [req.userId]);
+  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, repeat_notice, tutorials_seen FROM users WHERE id = ?", [req.userId]);
   if (!user) return res.status(404).json({ error: "User not found" });
   const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId]);
-  res.json({ user: { ...user, cooldown: describeCooldown(req.userId, user), devToolsEnabled: DEV_TOOLS_ENABLED }, roster });
+  res.json({ user: { ...user, tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: DEV_TOOLS_ENABLED }, roster });
+});
+
+// Marks one tutorial-popup key as permanently shown for this account (see STRINGS.tutorial and
+// the TUTORIAL_SCHEDULE in index.html) -- idempotent, so a client can call this the instant it
+// decides to show a popup without worrying about double-firing on a retried request.
+app.post("/tutorials/seen", requireAuth, (req, res) => {
+  const { key } = req.body || {};
+  if (!key || typeof key !== "string") return res.status(400).json({ error: "key is required" });
+  const user = get("SELECT tutorials_seen FROM users WHERE id = ?", [req.userId]);
+  const seen = JSON.parse(user.tutorials_seen || "[]");
+  if (!seen.includes(key)) {
+    seen.push(key);
+    run("UPDATE users SET tutorials_seen = ? WHERE id = ?", [JSON.stringify(seen), req.userId]);
+  }
+  res.json({ tutorials_seen: seen });
 });
 
 // ---- Roster ----
@@ -162,6 +463,13 @@ app.post("/characters", requireAuth, (req, res) => {
   if (!VALID_BOOTS.includes(boots || "Power")) return res.status(400).json({ error: "Invalid boots" });
 
   const hasAnyCharacter = get("SELECT id FROM characters WHERE user_id = ? LIMIT 1", [req.userId]);
+
+  // Every character after the free starter costs coin and needs Tier 2 (game/tiers.js). Checked before
+  // anything is spent, so a refusal never costs the Wark tokens below either.
+  if (hasAnyCharacter) {
+    const illegal = newFighterIllegality(get("SELECT tier, coin FROM users WHERE id = ?", [req.userId]));
+    if (illegal) return res.status(illegal.status).json({ error: illegal.error });
+  }
 
   // Wark toll: 1 of each class's ladder token per Wark fielded, spent (not just checked) on
   // creation -- this is the whole point of the token design, so it has to actually happen here,
@@ -175,6 +483,8 @@ app.post("/characters", requireAuth, (req, res) => {
     }
     run("UPDATE users SET magic_tokens = magic_tokens - 1, melee_tokens = melee_tokens - 1, ranged_tokens = ranged_tokens - 1 WHERE id = ?", [req.userId]);
   }
+
+  if (hasAnyCharacter) run("UPDATE users SET coin = coin - ? WHERE id = ?", [NEW_FIGHTER_COST, req.userId]);
 
   // A brand-new account's very first character goes straight into the party (slot 0), not the
   // bench -- an account with zero characters can only be at the mandatory first-fighter gate (see
@@ -505,7 +815,7 @@ function buildTier1BossAttempt(userId) {
 // queued one -- returns an {status, error} pair when illegal, or null when clear to fight.
 function campaignAttemptIllegality(userId, user) {
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [userId]);
-  if (roster.length < teamSizeForTier(user.tier)) return { status: 400, error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` };
+  if (roster.length < MIN_TEAM_SIZE) return { status: 400, error: "You have no active fighters -- put at least one character on your team" };
   return null;
 }
 
@@ -631,7 +941,7 @@ function describeCooldown(userId, user) {
 
 function ladderRosterTeam(userId, tier) {
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [userId]);
-  if (roster.length < teamSizeForTier(tier)) return null;
+  if (roster.length < MIN_TEAM_SIZE) return null;
   // Tier 1 ladders are basics-only for BOTH sides -- see generateLadderTeam/generateStreakOpponent
   // in rosterGenerator.js for the opponent half of this same rule.
   const basicsOnly = tier === 1;
@@ -761,7 +1071,7 @@ function coinRunIllegality(userId, user, role) {
   if (!def) return { status: 400, reason: "invalid", error: "Coin ladder must be Stall, Breaker, or Speedster" };
   if (user.tier < COIN_LADDER_MIN_TIER) return { status: 403, reason: "tier", error: `Coin ladders unlock at Tier ${COIN_LADDER_MIN_TIER}` };
   const rosterCount = get("SELECT COUNT(*) AS n FROM characters WHERE user_id = ? AND slot_position IS NOT NULL", [userId]).n;
-  if (rosterCount < teamSizeForTier(user.tier)) return { status: 400, reason: "roster", error: `Your active roster is smaller than your current tier (${user.tier}) requires` };
+  if (rosterCount < MIN_TEAM_SIZE) return { status: 400, reason: "roster", error: "You have no active fighters -- put at least one character on your team" };
   const need = tokenCost(user.tier);
   const have = user[LADDER_TOKEN_COLUMN[def.token]];
   if (have < need) return { status: 402, reason: "tokens", role, token: def.token, need, have, error: `A ${role} coin run costs ${need} ${def.token} tokens -- you have ${have}` };
@@ -827,7 +1137,7 @@ app.post("/ladder/streak/start", requireAuth, (req, res) => {
 
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   const teamL = ladderRosterTeam(req.userId, user.tier);
-  if (!teamL) return res.status(400).json({ error: `Your active roster is smaller than your current tier (${user.tier}) requires` });
+  if (!teamL) return res.status(400).json({ error: "You have no active fighters -- put at least one character on your team" });
 
   const gate = readyOrQueue(req.userId, user, "ladder", cls);
   if (!gate.ready) return res.json({ queued: true, kind: "ladder", cls, cooldownEndsAt: gate.cooldownEndsAt });
@@ -994,7 +1304,7 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
 
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [req.userId]);
-  if (roster.length < teamSizeForTier(user.tier)) return res.status(400).json({ error: `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires` });
+  if (roster.length < MIN_TEAM_SIZE) return res.status(400).json({ error: "You have no active fighters -- put at least one character on your team" });
 
   if (mode === "coin") {
     const illegal = coinRunIllegality(req.userId, user, cls);
@@ -1050,7 +1360,10 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
 
     const { session, winner } = outcome;
     const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
-    const result = { winner, initial: session.initial, turnRecords: session.turnRecords };
+    const result = {
+      winner, initial: session.initial, turnRecords: session.turnRecords, actionLog: session.actionLog,
+      startTeamL: session.startTeamL, startActiveL: session.startActiveL, startTeamR: session.startTeamR, startActiveR: session.startActiveR,
+    };
     const { battleId, record } = saveBattle(req.userId, session.meta.opponentKind, session.meta.opponentRef, session.meta.leftName, session.meta.rightName, result);
 
     let coinAwarded = 0, tokensAwarded = 0, newTier = user.tier, newLevel = user.level;
@@ -1093,20 +1406,128 @@ app.post("/battle/manual/forfeit", requireAuth, (req, res) => {
 // full replayable record for battle-replay-viewer.html. ----
 app.get("/battles", requireAuth, (req, res) => {
   const rows = all(
-    "SELECT id, opponent_kind, opponent_ref, winner, created_at, turn_log_json FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 50",
+    "SELECT id, opponent_kind, opponent_ref, opponent_user_id, winner, created_at, turn_log_json FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 50",
     [req.userId]
   );
   // turn_log_json itself is deliberately NOT sent to the client here (that's what /battles/:id
   // is for) -- summarizeTeams reduces it to just the two team compositions, keeping this list
   // endpoint cheap the way its own comment above promises.
-  const battles = rows.map(({ turn_log_json, ...b }) => ({ ...b, ...summarizeTeams(JSON.parse(turn_log_json)) }));
+  const battles = rows.map(({ turn_log_json, ...b }) => ({ ...b, ...summarizeLeanTeams(JSON.parse(turn_log_json)) }));
   res.json({ battles });
 });
 
 app.get("/battles/:id", requireAuth, (req, res) => {
   const battle = get("SELECT * FROM battles WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
   if (!battle) return res.status(404).json({ error: "Battle not found" });
-  res.json({ battle: { ...battle, record: JSON.parse(battle.turn_log_json) } });
+  res.json({ battle: { ...battle, record: expandLeanRecord(JSON.parse(battle.turn_log_json)) } });
+});
+
+// ---- Duels: real PvP, challenged from chat (see duelChallenges.js for the pending-challenge
+// store). Format is set by the LOWER of the two players' tiers (game/tiers.js's duelFormat) so a
+// high-tier account can't steamroll a newcomer with a bigger roster; each side picks their own
+// team for the duel from their FULL owned roster (not just their current PvE active slots) via
+// characterIds, same validation shape as every other "does this id belong to me" check above.
+// No reward for winning -- purely a battles-table entry and bragging rights, so two cooperating
+// accounts can't farm coin by dueling each other on repeat. ----
+function ownedCharacterSetup(userId, characterIds) {
+  const rows = all(
+    `SELECT * FROM characters WHERE user_id = ? AND id IN (${characterIds.map(() => "?").join(",")})`,
+    [userId, ...characterIds]
+  );
+  if (rows.length !== characterIds.length) throw new Error("One or more selected characters aren't yours");
+  const byId = new Map(rows.map((c) => [c.id, c]));
+  return characterIds.map((id) => toPlayerFighterSetup(byId.get(id)));
+}
+
+app.get("/duel/matchup/:userId", requireAuth, (req, res) => {
+  const targetId = parseInt(req.params.userId, 10);
+  if (targetId === req.userId) return res.status(400).json({ error: "You can't duel yourself" });
+  const me = get("SELECT tier FROM users WHERE id = ?", [req.userId]);
+  const target = get("SELECT id, username, tier FROM users WHERE id = ?", [targetId]);
+  if (!target) return res.status(404).json({ error: "Player not found" });
+  const { tier, teamSize } = duelFormat(me.tier, target.tier);
+  res.json({ targetUserId: target.id, targetUsername: target.username, tier, teamSize });
+});
+
+app.get("/duel/challenges", requireAuth, (req, res) => {
+  res.json({ incoming: duelChallenges.incomingFor(req.userId), outgoing: duelChallenges.outgoingFor(req.userId) });
+});
+
+app.post("/duel/challenges", requireAuth, (req, res) => {
+  const { targetUserId, characterIds } = req.body || {};
+  if (targetUserId === req.userId) return res.status(400).json({ error: "You can't duel yourself" });
+  const me = get("SELECT id, username, tier FROM users WHERE id = ?", [req.userId]);
+  const target = get("SELECT id, username, tier FROM users WHERE id = ?", [targetUserId]);
+  if (!target) return res.status(404).json({ error: "Player not found" });
+  const { tier, teamSize } = duelFormat(me.tier, target.tier);
+  if (!Array.isArray(characterIds) || characterIds.length < 1 || characterIds.length > teamSize) {
+    return res.status(400).json({ error: `Pick 1-${teamSize} characters for this Tier ${tier} ${teamSize}v${teamSize} duel` });
+  }
+  try {
+    ownedCharacterSetup(req.userId, characterIds); // just validates ownership -- team is rebuilt fresh at accept time
+    const challenge = duelChallenges.create({
+      challengerId: me.id, challengerName: me.username, challengerCharacterIds: characterIds,
+      targetId: target.id, targetName: target.username, tier, teamSize,
+    });
+    res.status(201).json({ challenge });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post("/duel/challenges/:id/accept", requireAuth, (req, res) => {
+  const challenge = duelChallenges.get(parseInt(req.params.id, 10));
+  if (!challenge || challenge.targetId !== req.userId) return res.status(404).json({ error: "Challenge not found" });
+  const { characterIds } = req.body || {};
+  if (!Array.isArray(characterIds) || characterIds.length < 1 || characterIds.length > challenge.teamSize) {
+    return res.status(400).json({ error: `Pick 1-${challenge.teamSize} characters for this Tier ${challenge.tier} ${challenge.teamSize}v${challenge.teamSize} duel` });
+  }
+  const challenger = get("SELECT * FROM users WHERE id = ?", [challenge.challengerId]);
+  const target = get("SELECT * FROM users WHERE id = ?", [challenge.targetId]);
+  if (!challenger) { duelChallenges.remove(challenge.id); return res.status(404).json({ error: "That player no longer exists" }); }
+  // Same gate every other battle-starting action already applies (isReady/startCooldown above) --
+  // a duel is no exception just because it was scheduled a moment (or minutes) earlier by a
+  // challenge. The challenge stays pending (not consumed) on a cooldown refusal, so accepting can
+  // just be retried once whichever side is busy frees up, instead of the challenge being silently
+  // lost.
+  if (!isReady(challenger)) return res.status(409).json({ error: `${challenger.username} is still on cooldown -- try accepting again in a moment` });
+  if (!isReady(target)) return res.status(409).json({ error: "You're still on cooldown -- wait for your ring to finish" });
+
+  let teamL, teamR;
+  try {
+    teamL = ownedCharacterSetup(challenger.id, challenge.challengerCharacterIds);
+    teamR = ownedCharacterSetup(target.id, characterIds);
+  } catch (e) {
+    duelChallenges.remove(challenge.id);
+    return res.status(400).json({ error: e.message });
+  }
+
+  const result = runBattle(teamL, teamR);
+  // Two rows, one per participant (see saveDuelBattle) -- each already stores L/R from that row's
+  // own user's perspective, exactly like every other opponent_kind, so the challenger discovers
+  // their own battleId the same way they'd discover any battle that resolved while they weren't
+  // watching: polling GET /battles and finding a new opponent_kind: 'pvp_user' row (same
+  // "battles that fired while away" pattern the cooldown ring already uses), not a value pushed
+  // to them here -- this response only goes to the accepter (the target).
+  const { targetBattleId } = saveDuelBattle(challenger, target, `tier${challenge.tier}`, result);
+  startCooldown(challenger.id, Date.now());
+  startCooldown(target.id, Date.now());
+  duelChallenges.remove(challenge.id);
+  res.json({ battleId: targetBattleId });
+});
+
+app.post("/duel/challenges/:id/decline", requireAuth, (req, res) => {
+  const challenge = duelChallenges.get(parseInt(req.params.id, 10));
+  if (!challenge || challenge.targetId !== req.userId) return res.status(404).json({ error: "Challenge not found" });
+  duelChallenges.remove(challenge.id);
+  res.json({ ok: true });
+});
+
+app.post("/duel/challenges/:id/cancel", requireAuth, (req, res) => {
+  const challenge = duelChallenges.get(parseInt(req.params.id, 10));
+  if (!challenge || challenge.challengerId !== req.userId) return res.status(404).json({ error: "Challenge not found" });
+  duelChallenges.remove(challenge.id);
+  res.json({ ok: true });
 });
 
 // ---- Chat: one global room, polled rather than pushed (no websocket infra here yet). ----
@@ -1327,8 +1748,38 @@ app.post("/dev/reset-cooldown", requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+// Catches anything a route didn't handle itself -- a synchronous throw, or (Express 5, unlike 4,
+// does this automatically) a rejected promise from an async handler. Must be registered after
+// every other app.use/app.get/app.post. Without this, an unexpected error's default handling
+// depends on Express's own defaults rather than a choice made here; with it, the client always
+// gets a clean JSON 500 (never a raw stack trace) and the /admin dashboard gets a record of it.
+app.use((err, req, res, next) => {
+  console.error(`Unhandled error on ${req.method} ${req.path}:`, err);
+  recordError(err, req);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ error: "Something went wrong on our end" });
+});
+
 const PORT = process.env.PORT || 3001;
 if (require.main === module) {
-  app.listen(PORT, () => console.log(`Server listening on :${PORT}`));
+  const server = app.listen(PORT, () => console.log(`Server listening on :${PORT}`));
+  // Graceful shutdown: pm2 sends SIGTERM on `pm2 stop`/restart/reload, and SIGINT is plain
+  // Ctrl+C -- without handling these, a restart just kills whatever requests happen to be
+  // in-flight mid-response instead of letting them finish. server.close() stops accepting NEW
+  // connections and waits for in-flight ones; the timeout below is a backstop against an
+  // idle keep-alive connection holding the process open indefinitely and hanging a deploy.
+  function shutdown(signal) {
+    console.log(`${signal} received -- closing server`);
+    server.close(() => {
+      // Folds the WAL file back into game.db (see db.js's own PRAGMA journal_mode comment) so a
+      // clean stop always leaves one self-contained file on disk, not state split across two.
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      db.close();
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  }
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }
 module.exports = { app };

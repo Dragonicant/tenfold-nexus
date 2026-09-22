@@ -82,7 +82,11 @@ function perfectKnowledgeOf(trueBoots) {
   return { bootsBelief: belief, knownSlot3: true, knownSlot4: true, knownSpecial: true };
 }
 function resolveAiActionId(id, fighter) {
-  if (id.startsWith("switch_")) return { kind: "switch", targetIndex: parseInt(id.slice("switch_".length), 10) };
+  // `id` is kept on the returned object in both branches (resolveActionId already does this for
+  // real moves) -- battle replay reconstruction persists exactly this id per turn per side and
+  // re-resolves it later via resolveSubmittedActionId, so losing it here would make a switch
+  // turn unreplayable.
+  if (id.startsWith("switch_")) return { kind: "switch", targetIndex: parseInt(id.slice("switch_".length), 10), id };
   return resolveActionId(id, fighter.cls, fighter.aff);
 }
 // Same id resolution the AI path uses (resolveAiActionId), exposed under a name that doesn't
@@ -146,12 +150,27 @@ function instantiateTeams(teamLSetup, teamRSetup) {
 // Exposes finalTeamL/finalActiveL (and the R-side equivalents) in its return so a caller can
 // persist exactly that state for the next leg.
 function runBattleFromTeams(teamL, activeL, teamR, activeR, maxTurns = 60) {
+  // Captured before anything below reassigns the teamL/activeL etc. locals -- these references
+  // are never mutated in place (resolveTeamTurn always returns fresh team arrays), so they're
+  // exactly the starting state a later replayBattleFromLog(startTeamL, startActiveL, ...) needs
+  // to regenerate this same battle from actionLog alone.
+  const startTeamL = teamL, startActiveL = activeL, startTeamR = teamR, startActiveR = activeR;
   const initial = { left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) };
   const fullLog = [];
   const turnRecords = [];
+  // The lean record of what actually happened, turn by turn: which action id each side took
+  // (not the AI's live die-roll, so a non-deterministic NPC pick is captured as data, never
+  // re-rolled), which side actually won the speed-tie coin flip if it mattered, and which bench
+  // index a forced switch (fainted active fighter) actually sent in. Together with startTeamL/R,
+  // this is everything replayBattleFromLog needs to regenerate turnRecords byte-for-byte later --
+  // see its own comment for why that's possible for this engine. Storing this alongside
+  // turnRecords costs almost nothing (a few bytes/turn) but this is what a caller (index.js's
+  // saveBattle) should persist instead of turnRecords, since turnRecords itself is ~8x larger and
+  // fully re-derivable from this.
+  const actionLog = [];
   const finish = (winner, turn, halfEtc) => {
     turnRecords.push({ turnNum: turn, log: halfEtc.log, half: halfEtc.half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
-    return { winner, turns: turn, log: fullLog, initial, turnRecords, finalTeamL: teamL, finalActiveL: activeL, finalTeamR: teamR, finalActiveR: activeR };
+    return { winner, turns: turn, log: fullLog, initial, turnRecords, actionLog, startTeamL, startActiveL, startTeamR, startActiveR, finalTeamL: teamL, finalActiveL: activeL, finalTeamR: teamR, finalActiveR: activeR };
   };
 
   for (let turn = 1; turn <= maxTurns; turn++) {
@@ -160,6 +179,8 @@ function runBattleFromTeams(teamL, activeL, teamR, activeR, maxTurns = 60) {
     const B = chooseAction(teamR[activeR], activeR, teamR, teamL[activeL], teamL);
     let mid = null;
     const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn, (m) => { mid = m; });
+    const entry = { a: A.id, b: B.id, first: mid ? mid.firstSide : null, switchL: null, switchR: null };
+    actionLog.push(entry);
     const half = mid ? {
       firstSide: mid.firstSide, log: mid.logSoFar,
       left: snapshotSide(mid.teamL, mid.activeL), right: snapshotSide(mid.teamR, mid.activeR),
@@ -171,15 +192,81 @@ function runBattleFromTeams(teamL, activeL, teamR, activeR, maxTurns = 60) {
       const t = chooseForcedSwitch(teamL);
       if (t === null) return finish("R", turn, { log: result.turnLog, half });
       activeL = t;
+      entry.switchL = t;
     }
     if (teamR[activeR].hp <= 0 && teamR.some((f) => f.hp > 0)) {
       const t = chooseForcedSwitch(teamR);
       if (t === null) return finish("L", turn, { log: result.turnLog, half });
       activeR = t;
+      entry.switchR = t;
     }
     turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
   }
-  return { winner: "draw", turns: maxTurns, log: fullLog, initial, turnRecords, finalTeamL: teamL, finalActiveL: activeL, finalTeamR: teamR, finalActiveR: activeR };
+  return { winner: "draw", turns: maxTurns, log: fullLog, initial, turnRecords, actionLog, startTeamL, startActiveL, startTeamR, startActiveR, finalTeamL: teamL, finalActiveL: activeL, finalTeamR: teamR, finalActiveR: activeR };
+}
+
+// Regenerates a battle's full turnRecords (the shape battle-replay-viewer.html/replayFormat.js
+// expect) from the lean {initial fighters, actionLog} pair runBattleFromTeams produces -- this is
+// what makes storing only the lean form safe: the engine has exactly one non-deterministic
+// decision per turn (the speed-tie coin flip, see battle-prototype.jsx's resolveSinglePairTurn)
+// and actionLog already records its outcome, plus the action id each side actually took (so an
+// NPC's own randomized pick is replayed as the recorded id, never re-rolled). Everything else --
+// damage, statuses, mana, switches -- is pure arithmetic on those inputs, so this reproduces the
+// original turnRecords/log exactly, not an approximation of them.
+//
+// teamL/teamR must be the actual starting Fighter objects (instantiateTeams' output for a fresh
+// battle, or the carried-over finalTeamL/finalTeamR of a ladder-streak Push leg) -- NOT the
+// slimmed-down snapshotSide() shape, which drops fields (boots, slot ids, tacticsRules, ...)
+// this needs to resolve actions and speed correctly.
+function replayBattleFromLog(teamL, activeL, teamR, activeR, actionLog) {
+  const initial = { left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) };
+  const fullLog = [];
+  const turnRecords = [];
+  // Mirrors runBattleFromTeams's own finish()/loop structure exactly (same order of operations,
+  // same early-return points) so this stays easy to audit against it -- the only real
+  // differences are the two lines marked below.
+  const finish = (winner) => ({ winner, turns: turnRecords.length, log: fullLog, initial, turnRecords });
+
+  for (let i = 0; i < actionLog.length; i++) {
+    const turn = i + 1;
+    const { a, b, first, switchL, switchR } = actionLog[i];
+    const A = resolveSubmittedActionId(a, teamL[activeL]); // was chooseAction(...) in a live battle
+    const B = resolveSubmittedActionId(b, teamR[activeR]); // was chooseAction(...) in a live battle
+    let mid = null;
+    const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn, (m) => { mid = m; }, first || undefined); // forcedFirstSide added
+    const half = mid ? {
+      firstSide: mid.firstSide, log: mid.logSoFar,
+      left: snapshotSide(mid.teamL, mid.activeL), right: snapshotSide(mid.teamR, mid.activeR),
+    } : null;
+    fullLog.push(...result.turnLog);
+    teamL = result.teamL; teamR = result.teamR; activeL = result.activeL; activeR = result.activeR;
+    if (result.winner) {
+      turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+      return finish(result.winner);
+    }
+    if (teamL[activeL].hp <= 0 && teamL.some((f) => f.hp > 0)) {
+      // Prefer the recorded index over chooseForcedSwitch's "first alive" default -- for a
+      // manual battle this is the actual living teammate the PLAYER chose, which can differ from
+      // "first alive"; recording it for every battle (not just manual ones) keeps this one code
+      // path correct for both instead of needing to know which kind of battle it's replaying.
+      const t = switchL != null ? switchL : chooseForcedSwitch(teamL);
+      if (t === null) {
+        turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+        return finish("R");
+      }
+      activeL = t;
+    }
+    if (teamR[activeR].hp <= 0 && teamR.some((f) => f.hp > 0)) {
+      const t = switchR != null ? switchR : chooseForcedSwitch(teamR);
+      if (t === null) {
+        turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+        return finish("L");
+      }
+      activeR = t;
+    }
+    turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+  }
+  return finish("draw");
 }
 
 // setup: [{cls, aff, boots, slot3, slot4, special}, ...] -- the plain shape already used
@@ -190,8 +277,42 @@ function runBattle(teamLSetup, teamRSetup, maxTurns = 60) {
   return runBattleFromTeams(teamL, 0, teamR, 0, maxTurns);
 }
 
+// A real PvP duel (see index.js's saveDuelBattle) runs ONCE via runBattle -- teamL is the
+// challenger, teamR is the target -- but schema.sql's `battles` table hard-assumes "L is always
+// the requesting user's side" (see its comment on `winner`), and every existing reader
+// (expandLeanRecord/summarizeLeanTeams, battle-replay-viewer.html, the inline replay) is built on
+// that assumption. Rather than teaching all of that code a second "which side is 'mine'" case,
+// this produces a relabeled COPY of a finished result with every L/R-tagged field swapped, so the
+// target's own battle-history row can be saved via the exact same saveBattle() call the
+// challenger's row uses, just fed this instead of the original result. This is pure relabeling,
+// never a re-simulation -- the fight only ever actually runs once, so both participants' stored
+// rows always agree on what happened, byte for byte, just from opposite sides.
+function flipSide(side) {
+  return side === "L" ? "R" : side === "R" ? "L" : side;
+}
+function mirrorBattleResult(result) {
+  return {
+    winner: flipSide(result.winner),
+    turns: result.turns,
+    log: result.log, // flavor text describes moves/names, never "L"/"R" -- nothing to swap
+    initial: { left: result.initial.right, right: result.initial.left },
+    turnRecords: result.turnRecords.map((r) => ({
+      turnNum: r.turnNum,
+      log: r.log,
+      half: r.half && { firstSide: flipSide(r.half.firstSide), log: r.half.log, left: r.half.right, right: r.half.left },
+      left: r.right,
+      right: r.left,
+    })),
+    actionLog: result.actionLog.map((e) => ({ a: e.b, b: e.a, first: flipSide(e.first), switchL: e.switchR, switchR: e.switchL })),
+    startTeamL: result.startTeamR, startActiveL: result.startActiveR,
+    startTeamR: result.startTeamL, startActiveR: result.startActiveL,
+    finalTeamL: result.finalTeamR, finalActiveL: result.finalActiveR,
+    finalTeamR: result.finalTeamL, finalActiveR: result.finalActiveL,
+  };
+}
+
 module.exports = {
-  runBattle, runBattleFromTeams, instantiateTeams, instantiateSide, snapshotSide,
+  runBattle, runBattleFromTeams, replayBattleFromLog, instantiateTeams, instantiateSide, snapshotSide,
   computeFighterMoves, computeFighterSpecial, computeSwitchTargets,
-  chooseAction, chooseForcedSwitch, resolveSubmittedActionId,
+  chooseAction, chooseForcedSwitch, resolveSubmittedActionId, mirrorBattleResult,
 };

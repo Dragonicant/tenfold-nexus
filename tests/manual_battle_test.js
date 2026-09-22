@@ -83,8 +83,15 @@ async function main() {
     const savedBattle = get("SELECT * FROM battles WHERE id = ?", [result1.finished.battleId]);
     check("The finished manual battle is actually persisted to the battles table", !!savedBattle);
     if (savedBattle) {
-      const record = JSON.parse(savedBattle.turn_log_json);
-      check("The saved record has an `initial` snapshot and turnRecords, same shape capture_battle.js/auto-resolve produce", !!record.initial && Array.isArray(record.turns) && record.turns.length > 0);
+      // turn_log_json itself is the LEAN stored form now (starting fighters + actionLog, see
+      // index.js's saveBattle) -- what capture_battle.js/auto-resolve actually promise is the
+      // shape GET /battles/:id hands back (it reconstructs via replayBattleFromLog), so that's
+      // what this checks, not the raw storage column.
+      const lean = JSON.parse(savedBattle.turn_log_json);
+      check("The saved lean record has a startTeamL/startTeamR and a non-empty actionLog", Array.isArray(lean.startTeamL) && Array.isArray(lean.startTeamR) && Array.isArray(lean.actionLog) && lean.actionLog.length > 0);
+      const detail = await api(token1, `/battles/${result1.finished.battleId}`);
+      const record = detail.data.battle.record;
+      check("GET /battles/:id reconstructs an `initial` snapshot and turnRecords, same shape capture_battle.js/auto-resolve produce", detail.status === 200 && !!record.initial && Array.isArray(record.turns) && record.turns.length > 0);
     }
     const userAfter = get("SELECT coin, level FROM users WHERE username = ?", [name1]);
     if (result1.finished.winner === "L") {

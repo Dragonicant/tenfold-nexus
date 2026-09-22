@@ -25,22 +25,31 @@
     "test:singleplayer": "node tools/build_singleplayer_bundle.js && node tests/singleplayer_test.js",
     "test:coin": "node tests/coin_ladder_test.js",
     "test:teams": "node tests/teams_test.js",
-    "test:boss": "node tests/boss_test.js"
+    "test:duel": "node tests/duel_test.js",
+    "test:boss": "node tests/boss_test.js",
+    "playbot": "node tools/playbot.js",
+    "test:playbot": "node tests/playbot_test.js",
+    "loadtest": "node tools/loadtest.js",
+    "deploy:start": "pm2 start ecosystem.config.js --env production",
+    "deploy:stop": "pm2 stop ecosystem.config.js",
+    "deploy:restart": "pm2 restart ecosystem.config.js --env production",
+    "deploy:logs": "pm2 logs thessslop-server"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "compression": "^1.8.2",
     "express": "^5.2.1"
   },
   "devDependencies": {
-    "jsdom": "^25.0.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "lucide-react": "^0.441.0",
-    "@babel/core": "^7.25.0",
     "@babel/cli": "^7.25.0",
+    "@babel/core": "^7.25.0",
     "@babel/preset-env": "^7.25.0",
-    "@babel/preset-react": "^7.24.0"
+    "@babel/preset-react": "^7.24.0",
+    "jsdom": "^25.0.0",
+    "lucide-react": "^0.441.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   }
 }

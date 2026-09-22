@@ -19,8 +19,9 @@ async function main() {
     return { status: res.status, data: await res.json().catch(() => ({})) };
   };
   const a = (await call("POST", "/characters", { cls: "Magic", aff: "Fire" })).data.character;
-  const b = (await call("POST", "/characters", { cls: "Melee", aff: "Smash" })).data.character;
   const userId = (await call("GET", "/me")).data.user.id;
+  dbRun("UPDATE users SET tier = 2, coin = 5000 WHERE id = ?", [userId]); // recruiting needs Tier 2 + 1000 coin
+  const b = (await call("POST", "/characters", { cls: "Melee", aff: "Smash" })).data.character;
   dbRun("UPDATE users SET tier = 2, tactics_unlocks_json = ? WHERE id = ?", [JSON.stringify({ conditions: ["self_hp_below"], actions: ["switch"], ruleSlots: 1, fallbackConfigurable: false }), userId]);
   dbRun("UPDATE characters SET level = 11 WHERE user_id = ?", [userId]);
   await call("POST", `/characters/${b.id}/activate`, { slotPosition: 1 });

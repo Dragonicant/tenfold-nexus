@@ -114,14 +114,47 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   }
 })();
 
+// One-time migration adding users.tutorials_seen (see schema.sql) -- a new nullable column,
+// plain ADD COLUMN is safe here.
+(function migrateTutorialsSeenColumn() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  if (!cols.some((c) => c.name === "tutorials_seen")) {
+    db.exec("ALTER TABLE users ADD COLUMN tutorials_seen TEXT");
+  }
+})();
+
+// One-time migration adding battles.opponent_user_id (see schema.sql) -- a new nullable column,
+// plain ADD COLUMN is safe here, same as every other migration above.
+(function migrateBattlesOpponentUserIdColumn() {
+  const cols = db.prepare("PRAGMA table_info(battles)").all();
+  if (!cols.some((c) => c.name === "opponent_user_id")) {
+    db.exec("ALTER TABLE battles ADD COLUMN opponent_user_id INTEGER REFERENCES users(id)");
+  }
+})();
+
+// db.prepare(sql) parses and query-plans the SQL text -- real CPU work, not just a lookup.
+// Every call site in this project uses a small, fixed set of literal SQL strings (parameterized
+// with `?`, never string-built from request data -- the closest thing to an exception is a
+// column name interpolated from a fixed lookup table, e.g. LADDER_TOKEN_COLUMN, never from user
+// input), so caching the compiled statement per exact SQL string is safe and bounded: the cache
+// can only ever grow to the number of distinct queries this codebase actually contains, not
+// anything request-controllable. Without this, index.js's hottest routes (settleAccount alone
+// runs "SELECT * FROM users WHERE id = ?" on every call) were re-parsing the same handful of
+// queries from scratch on every single request instead of reusing the compiled plan.
+const stmtCache = new Map();
+function stmt(sql) {
+  let s = stmtCache.get(sql);
+  if (!s) { s = db.prepare(sql); stmtCache.set(sql, s); }
+  return s;
+}
 function run(sql, params = []) {
-  return db.prepare(sql).run(...params);
+  return stmt(sql).run(...params);
 }
 function get(sql, params = []) {
-  return db.prepare(sql).get(...params);
+  return stmt(sql).get(...params);
 }
 function all(sql, params = []) {
-  return db.prepare(sql).all(...params);
+  return stmt(sql).all(...params);
 }
 
 // Wraps fn in a real SQL transaction -- needed for anything that touches more than one row as

@@ -10,6 +10,7 @@
 // deadline, live or not. Requires the server to already be running on :3001 (node index.js).
 // Run: node tests/ladder_streak_test.js
 const { run: dbRun, get: dbGet } = require("../db.js");
+const { TICK_INTERVAL_MS } = require("../game/ladderStreaks.js");
 
 // Backdated timestamps for simulating elapsed time must be proper Z-suffixed ISO strings, matching
 // exactly what the app itself writes (`new Date(...).toISOString()`) -- SQLite's own datetime('now',
@@ -80,14 +81,21 @@ async function main() {
 
   // --- Fast-forwarding the decision's own deadline fires the queued push, scaling the reward
   // with depth (superlinear curve) -- this is settleAccount's job, exercised via a plain status call ---
-  dbRun("UPDATE ladder_streaks SET decision_deadline = ? WHERE user_id = ?", [isoMinutesAgo(1), user.id]);
+  // Backdated by (one tick minus 20s), not a fixed "1 minute ago" -- so the arithmetic below stays
+  // correct regardless of TICK_INTERVAL_MS's actual value (currently 1 minute; was 3) instead of
+  // silently breaking the next time that constant changes.
+  const backdateMs = Math.max(5000, TICK_INTERVAL_MS - 20_000);
+  dbRun("UPDATE ladder_streaks SET decision_deadline = ? WHERE user_id = ?", [new Date(Date.now() - backdateMs).toISOString(), user.id]);
   const afterDeadline = await api(token, "/ladder/streak/status");
   check("Depth-2 win fires automatically once the deadline passes (tier=1, depth=2 -> 2^2=4)", afterDeadline.data.streak && afterDeadline.data.streak.depth === 2, JSON.stringify(afterDeadline.data));
   const tokensAfterPush2 = dbGet("SELECT magic_tokens FROM users WHERE id = ?", [user.id]).magic_tokens;
   check("Magic tokens (what the Ranged ladder drops) reflect both wins so far (1+4=5)", tokensAfterPush2 === 5, `magic_tokens=${tokensAfterPush2}`);
-  // Chained from the (backdated, 1-minute-ago) decision deadline, not from "now" -- so the new
-  // cooldown lands ~2 minutes out (deadline + 3min interval), not a full 3 minutes from this check.
-  check("A fresh cooldown started from the push, chained off its own deadline", Date.parse(afterDeadline.data.cooldown.endsAt) > Date.now() + 1.5 * 60 * 1000, afterDeadline.data.cooldown.endsAt);
+  // Chained from the (backdated) decision deadline, not from "now" -- so the new cooldown lands
+  // ~20s out (deadline + one tick), not a full tick from this check. A cooldown chained off
+  // "now" instead (the bug this guards against) would land a whole TICK_INTERVAL_MS later, so
+  // asserting it's well under that is what actually distinguishes the two.
+  const cooldownOffsetMs = Date.parse(afterDeadline.data.cooldown.endsAt) - Date.now();
+  check("A fresh cooldown started from the push, chained off its own deadline (not off 'now')", cooldownOffsetMs > 5000 && cooldownOffsetMs < TICK_INTERVAL_MS - 5000, `offset=${cooldownOffsetMs}ms, tick=${TICK_INTERVAL_MS}ms`);
 
   // --- Banking ends the streak cleanly and keeps everything already earned ---
   const bank = await api(token, "/ladder/streak/decide", { method: "POST", body: JSON.stringify({ action: "bank" }) });
@@ -116,7 +124,12 @@ async function main() {
   const nearDeath = JSON.parse(streakRow.team_state_json).map((f) => ({ ...f, hp: 1 }));
   // Default policy is still auto_bank at this point in the test, so pending_intent has to be set
   // explicitly to force the push (rather than a timeout bank) that this check needs.
-  dbRun("UPDATE ladder_streaks SET team_state_json = ?, pending_intent = 'push', decision_deadline = ? WHERE user_id = ?", [JSON.stringify(nearDeath), isoMinutesAgo(1), user.id]);
+  // Reuses the same `backdateMs` margin as the earlier push (one tick minus a buffer), not a flat
+  // "1 minute ago" -- this account still has a repeating ladder queued (see /ladder/streak/start's
+  // own idle-repeat behavior), so backdating by a FULL tick would make the fresh post-loss cooldown
+  // land at ~now too, and this same settleAccount call would immediately fire that queued repeat
+  // (an extra, unwanted win) instead of stopping right after the loss like this check expects.
+  dbRun("UPDATE ladder_streaks SET team_state_json = ?, pending_intent = 'push', decision_deadline = ? WHERE user_id = ?", [JSON.stringify(nearDeath), new Date(Date.now() - backdateMs).toISOString(), user.id]);
 
   const forcedLossStatus = await api(token, "/ladder/streak/status");
   check("The crafted near-death push results in a loss -- streak clears", forcedLossStatus.data.streak === null, JSON.stringify(forcedLossStatus.data));

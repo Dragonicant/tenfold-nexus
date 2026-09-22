@@ -1066,7 +1066,12 @@ export default function BattlePrototype() {
   // boundary. Purely observational (nothing here changes resolution), added so a replay viewer
   // can show "first action, then second action" as its finest level of detail instead of only
   // whole turns. Every existing call site omits it and is unaffected.
-  function resolveSinglePairTurn(leftFighter, rightFighter, A, B, turnNum, onMidTurn) {
+  // forcedFirstSide ("L" | "R" | undefined) overrides ONLY the coin-flip tie branch below --
+  // replay reconstruction passes the historically-recorded winner of that flip so a battle with
+  // a genuine speed tie regenerates the exact same turn order (and thus exact same log/HP) it
+  // did live, instead of re-flipping a fresh coin. Every other ordering rule (priority, unequal
+  // Speed) is already fully deterministic from the same inputs and needs no override.
+  function resolveSinglePairTurn(leftFighter, rightFighter, A, B, turnNum, onMidTurn, forcedFirstSide) {
     A._silenced = false;
     B._silenced = false;
 
@@ -1110,7 +1115,7 @@ export default function BattlePrototype() {
       leftFirst = false;
       turnLog.push(`Right's ${B.name} has priority — acts first regardless of Speed.`);
     } else if (spL === spR) {
-      leftFirst = Math.random() < 0.5;
+      leftFirst = forcedFirstSide != null ? forcedFirstSide === "L" : Math.random() < 0.5;
     } else {
       leftFirst = spL > spR;
     }

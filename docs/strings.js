@@ -252,6 +252,9 @@ const STRINGS = {
     benched: "Benched",
     activeSlot: (slot) => `Active (slot ${slot})`,
     createCharacter: "Create Character",
+    // Recruiting a new fighter: free for the starter, then coin-priced and locked until Tier 2.
+    recruitFighter: (coin) => `Recruit Fighter (${coin} coin)`,
+    recruitNeedCoin: (coin) => `Costs ${coin} coin`,
     editorLoading: "Loading ability options…",
     editorBoots: "Boots",
     editorAutoSlots: "Slot 1 & 2 — automatic",
@@ -285,7 +288,6 @@ const STRINGS = {
   // CONDITIONS/ACTIONS catalogs use, so the UI never hardcodes a duplicate id list of its own.
   tactics: {
     sectionLabel: "Tactics",
-    lockedTitle: "Unlocks when one of your fighters reaches level 11.",
     editorHint: "Rules are checked top to bottom; the first one whose condition holds fires. If none fire, the fallback below runs.",
     conditionNames: {
       self_hp_below: "My HP below",
@@ -481,6 +483,10 @@ const STRINGS = {
       { title: "Coin ladders", body: "From Tier 2, three coin ladders turn tokens into coin -- the coin that pays for Tactics and Ladder Policy unlocks. Each is defended by a role team (Stall, Breaker or Speedster) whose members change every run, and each eats one kind of token: Stall eats Melee, Breaker eats Ranged, Speedster eats Magic. A run costs exactly as many tokens as one token-ladder win earns, and the tokens are spent the moment you start, win or lose. Coin is paid only on a win, so the more reliably your team wins, the more you earn. Every run also costs a tick, the same as any fight." },
       { title: "The token market", body: "Can't farm what you're short on fast enough? Trade for it. The market is a real order book — place a buy order naming the price you'll pay, or a sell order naming the price you'll accept, and it matches automatically against the best available offer the moment it can. Anything that doesn't fully fill just sits in the book until it does, or until you cancel it and get back whatever's left unfilled." },
       { title: "Replays", body: "Every battle you fight is saved. Open one from Recent Battles or your match history to watch it turn by turn — including, for most turns, a finer-grained view of each side's action resolving one at a time before the next begins." },
+      { title: "Tactics: automating a fighter", body: "At level 11, a fighter can carry a set of Tactics rules — one simple if-this-then-that decision per rule (a condition like \"self HP below 30%\" paired with an action like \"use Slot 2\"), evaluated in order every turn, falling back to a hardcoded \"always Slot 1\" if nothing matches or nothing's been set up. Every account starts with one free rule slot and zero unlocked conditions/actions, so that slot can't hold anything meaningful until you buy at least one of each from the Tactics screen — conditions run 100-250 coin, actions 150-300, and up to four more rule slots (200, 400, 700, then 1100 coin) stack on top of the first free one. A custom fallback action (instead of the hardcoded Slot 1) is its own 300-coin unlock. None of it applies below level 11 — an unconfigured or too-low-level fighter just always opens with Slot 1." },
+      { title: "Bank/Push and Ladder Policy", body: "Once any fighter you own reaches level 51, winning a farming-ladder run stops ending automatically — you're asked to bank what you've earned or push for one more leg at the risk of losing the whole streak. Below level 51, every win is banked immediately, same as the default auto_bank policy would do anyway. If you'd rather not make that call every time, Ladder Policy automates it: push_to_fixed_depth (200 coin) always pushes to a depth you set, then banks; push_until_loss (500 coin) keeps pushing until you actually lose. Both are one-time purchases, unlocked in order — you can't buy the second without the first." },
+      { title: "Team slots and recruiting", body: "Your account's tier doubles as your team size, from a 1v1 at Tier 1 up to a full 5v5 from Tier 5 on, capped there through Tier 10 — five is the most fighters you'll ever field at once. Your very first character is free, picked the moment you sign up; every one after that costs 1000 coin from the roster panel and only becomes available once you've beaten the Tier 1 boss (Tier 2). Wark carries its own toll on top of that coin, win or first-pick: one Magic, one Melee and one Ranged token, spent the instant it's fielded." },
+      { title: "Character names", body: "Naming a fighter is entirely cosmetic — up to 20 characters, purely for your own roster to read easier. Leave one unnamed and it just displays as its Affinity and Class (e.g. \"Water Magic\") instead." },
     ],
   },
 
@@ -510,6 +516,30 @@ const STRINGS = {
     sendButton: "Send",
     collapseButtonTitle: "Collapse chat",
     expandButtonTitle: "Expand chat",
+  },
+
+  duel: {
+    navLabel: "Duel",
+    sectionLabel: "Duel",
+    intro: "Challenge another player from chat — the format is set by whichever of you is the lower tier, so you both field a team that matches your own progression.",
+    challengeButton: "Challenge to a duel",
+    loadingMatchup: "Working out the format…",
+    noTargetHint: "Click ⚔ next to a name in chat to challenge them.",
+    formatBanner: (tier, teamSize) => `Tier ${tier} ${teamSize}v${teamSize}`,
+    challengingHint: (name) => `Pick your team to challenge ${name}.`,
+    respondingHint: (name) => `Pick your team to fight ${name}.`,
+    sendButton: "Send Challenge",
+    acceptButton: "Accept",
+    declineButton: "Decline",
+    cancelButton: "Cancel",
+    cancelSelectButton: "Back",
+    incomingHeading: "Incoming Challenges",
+    outgoingHeading: "Sent Challenges",
+    noIncoming: "No one's challenged you.",
+    noOutgoing: "You haven't sent a challenge.",
+    incomingFrom: (name) => `${name} challenged you:`,
+    outgoingTo: (name) => `Waiting on ${name}:`,
+    replayIntro: "Duel resolved — here's how it went.",
   },
 
   sidebar: {
@@ -567,6 +597,47 @@ const STRINGS = {
       "Along the way you'll pick up a free teammate or two. When one shows up, it lands on your bench, not your active spot — open your roster and activate it yourself before your next attempt. If a fight refuses to go your way no matter how many times you try, that's usually the sign someone else on your bench is the one built to take it.",
       "Win level 9 and you'll unlock a boss built specifically to counter your starter. Beat it, and you move up a tier for good.",
     ],
+    teammateGrantedTitle: "Someone joined your bench",
+    teammateGrantedBody: [
+      "That's a free teammate, not a swap — your starter is still your active fighter. Open your roster and activate the new one yourself before your next attempt.",
+      "A couple of the fights ahead in Tier 1 are only winnable with the right one of you two standing in — if a fight refuses to go your way no matter how many tries, that's usually the sign.",
+    ],
+    bossUnlockedTitle: "The boss is up",
+    bossUnlockedBody: [
+      "Level 10 isn't a random fight — it's built specifically to counter whichever fighter you started with, from a different class entirely.",
+      "Same rules as the rest of Tier 1: no boots yet, and you can field anyone you've unlocked, starter or teammate, whoever actually wins it. Beat it and you move up a tier for good.",
+    ],
+    tierTwoUnlockedTitle: "Tier 2: recruiting opens up",
+    tierTwoUnlockedBody: [
+      "You can bring on a second fighter now — 1000 coin, from the roster panel. They start at level 1 with no kit built out, so give them a moment before you lean on them.",
+      "Wark costs a toll on top of the coin: one Magic, one Melee and one Ranged token, spent the instant you field it.",
+    ],
+    coinLaddersUnlockedTitle: "Coin ladders: tokens into coin",
+    coinLaddersUnlockedBody: [
+      "Three coin ladders just opened — Stall, Breaker and Speedster — each defended by a role team that eats one kind of token (Melee, Ranged and Magic respectively) and pays coin on a win.",
+      "A run costs exactly as many tokens as one token-ladder win earns, spent the moment you start, win or lose — so the more reliably your team wins, the more you actually come out ahead.",
+    ],
+    tacticsUnlockedTitle: "Tactics: fight without your thumbs",
+    tacticsUnlockedBody: [
+      "Level 11 does two things at once: your Signature move (Slot 2) becomes usable, and Tactics opens up — a set of if-this-then-that rules you hand a fighter so they can play a ladder run on their own.",
+      "You get one rule slot free. More conditions, actions and slots are for sale from the Tactics screen if you want deeper control later.",
+    ],
+    kitSlot3UnlockedTitle: "Slot 3 is open",
+    kitSlot3UnlockedBody: [
+      "This fighter just hit level 21 and unlocked Slot 3 — a move from their own class's ability pool, or one of the class's other two basics if you'd rather diversify damage type. Head to the team editor to fill it in.",
+      "Nothing already equipped changed — this is a new option, not a reset.",
+    ],
+    kitSlot4UnlockedTitle: "Slot 4 is open",
+    kitSlot4UnlockedBody: "Level 31, and Slot 4 opens — the generic slot. Protect, Cleanse, Haste, Slow, Purge or Toxin, the same six options no matter what you're playing. Head to the team editor whenever you're ready to pick one.",
+    kitSpecialUnlockedTitle: "Special is open",
+    kitSpecialUnlockedBody: "Level 41 unlocks Special — one pick from a shared pool of five (Insanity, Invincible, Revival Chant, Mystic, Fierce). Whichever you choose, it only fires once per battle, total, so treat it like a single big decision each fight rather than a move you spend freely.",
+    bankPushUnlockedTitle: "Bank/Push: deciding when to stop",
+    bankPushUnlockedBody: [
+      "Past level 51 on any fighter, winning a ladder run asks you a real question: bank what you've got, or push one more leg at the risk of losing it all.",
+      "If you'd rather not make that call every single time, Ladder Policy (in the shop) can automate it — push to a fixed depth for 200 coin, or push until you actually lose for 500.",
+    ],
+    recruitedFighterTitle: "A new face on the roster",
+    recruitedFighterBody: "They start at level 1 with a bare kit — Slot 1 and their basic boots, nothing else chosen yet. Open the team editor to build them out, and don't expect them to carry a fight until they've caught up a bit.",
   },
 
   // Copy used only by the offline single-player build (docs/js/localApi.js) -- for the two
@@ -578,5 +649,7 @@ const STRINGS = {
     marketOfflineNotice: "The token market needs other players' orders to trade against, so it's turned off in this offline single-player build.",
     marketOfflineHint: "Offline build: the token market needs other players online, so trading is disabled here.",
     leaderboardSoloHint: "Offline build: this leaderboard has just your own save on it -- there's no one else online to rank against.",
+    duelOfflineNotice: "Dueling needs a real opponent, so it's turned off in this offline single-player build.",
+    duelOfflineHint: "Offline build: there's no one else online to duel here.",
   },
 };

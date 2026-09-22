@@ -27,7 +27,7 @@ const { classOfAffinity, abilityOptions } = GM["harness.js"];
 const { runBattle, runBattleFromTeams, instantiateSide } = GM["battleEngine.js"];
 const { generateCampaignTeam, generateLadderTeam, generateStreakOpponent } = GM["rosterGenerator.js"];
 const {
-  LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, MAX_CATCHUP_MS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction,
+  LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction,
 } = GM["ladderStreaks.js"];
 const {
   CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
@@ -38,7 +38,7 @@ const { TRACK: EARLY_TRACK, entryFor: earlyTrackEntryFor, bossOpponentFor: early
 const manualBattle = GM["manualBattle.js"];
 const { cleanCharacterName } = GM["characterNames.js"];
 const { snapshotMembers, loadMembers, nextTeamName, describeTeam } = GM["teams.js"];
-const { MAX_CHARACTER_LEVEL, teamSizeForTier, advanceCampaign } = GM["tiers.js"];
+const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, teamSizeForTier, advanceCampaign, newFighterIllegality } = GM["tiers.js"];
 const { bossTeamFor } = GM["bosses.js"];
 const { COIN_LADDER_MIN_TIER, COIN_LADDERS, coinPayout, tokenCost, generateCoinLadderTeam } = GM["coinLadders.js"];
 
@@ -55,13 +55,6 @@ const VALID_BOOTS = ["Fast", "Power", "Tank"];
 const LADDER_TOKEN_COLUMN = { Magic: "magic_tokens", Melee: "melee_tokens", Ranged: "ranged_tokens" };
 const LOCAL_USER_ID = 1; // exactly one save, one "user" -- this ID only exists so manualBattle.js's
 // Map-keyed-by-userId sessions work unmodified, same as every other game/*.js module here.
-
-// Beta-only pacing override: the real game (game/ladderStreaks.js) uses a 3-minute ring; playtesters
-// get 1 minute so they can see more of the game per sitting. Deliberately defined here rather than
-// changing the shared game/ file, which would also change the real server build. The catch-up
-// step cap is re-derived from it so offline catch-up still covers the same ~26h window.
-const TICK_INTERVAL_MS = 60 * 1000;
-const MAX_CATCHUP_STEPS = Math.floor(MAX_CATCHUP_MS / TICK_INTERVAL_MS);
 
 const SAVE_KEY = "pbbg_singleplayer_save_v1";
 const MAX_STORED_BATTLES = 50; // the /battles list only shows this many; older replays aren't kept
@@ -84,6 +77,7 @@ function freshSave(username) {
       cooldown_ends_at: null, queued_action_json: null,
       ladder_policy: "auto_bank", ladder_policy_depth: null, unlocked_policy_tier: 0,
       tactics_unlocks_json: null,
+      tutorials_seen: [],
       created_at: nowSqlite(),
     },
     characters: [],
@@ -172,33 +166,52 @@ function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
     tacticsRules,
   };
 }
+// Persists a battle as a LEAN record (starting fighters + per-turn actionLog), not full per-turn
+// snapshots -- see index.js's saveBattle for the full rationale (same format, same reasoning;
+// the engine this runs against is the exact same game/*.js code, bundled). This matters even
+// more here than on the server: localStorage has a per-origin quota (commonly ~5-10MB), and
+// MAX_STORED_BATTLES's own "drop the oldest if a write doesn't fit" fallback exists specifically
+// because full snapshots could exhaust it -- storing ~8x less per battle means that fallback
+// should now be rare instead of routine for an active save.
 function saveBattle(save, opponentKind, opponentRef, leftName, rightName, result) {
-  const record = { title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner, initial: result.initial, turns: result.turnRecords };
+  const leanRecord = {
+    title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner,
+    startTeamL: result.startTeamL, startActiveL: result.startActiveL,
+    startTeamR: result.startTeamR, startActiveR: result.startActiveR,
+    actionLog: result.actionLog,
+  };
   const battleId = save.nextBattleId++;
   save.battles.unshift({
     id: battleId, opponent_kind: opponentKind, opponent_ref: opponentRef, winner: result.winner,
-    turn_log_json: JSON.stringify(record), created_at: nowSqlite(),
+    turn_log_json: JSON.stringify(leanRecord), created_at: nowSqlite(),
   });
   // Newest first, so this drops the oldest. Matches the 50 the history list shows.
   if (save.battles.length > MAX_STORED_BATTLES) save.battles.length = MAX_STORED_BATTLES;
+  const record = { title: leanRecord.title, leftName, rightName, winner: result.winner, initial: result.initial, turns: result.turnRecords };
   return { battleId, record };
 }
-function summarizeTeams(record) {
-  const firstSnapshot = record.initial || record.turns[0];
-  if (!firstSnapshot) return { leftTeam: [], rightTeam: [] };
-  const revealedRight = new Array(firstSnapshot.right.bench.length).fill(false);
-  const snapshots = record.initial ? [record.initial] : [];
-  for (const turn of record.turns) {
-    if (turn.half) snapshots.push(turn.half);
-    snapshots.push(turn);
+// See index.js's expandLeanRecord/summarizeLeanTeams -- identical logic, against the bundled engine.
+function expandLeanRecord(lean) {
+  const expanded = GM["battleEngine.js"].replayBattleFromLog(lean.startTeamL, lean.startActiveL, lean.startTeamR, lean.startActiveR, lean.actionLog);
+  return { title: lean.title, leftName: lean.leftName, rightName: lean.rightName, winner: expanded.winner, initial: expanded.initial, turns: expanded.turnRecords };
+}
+function summarizeLeanTeams(lean) {
+  const leftTeam = lean.startTeamL.map((f) => f.aff);
+  const rightAff = lean.startTeamR.map((f) => f.aff);
+  const revealedRight = new Array(rightAff.length).fill(false);
+  revealedRight[lean.startActiveR] = true;
+  let activeR = lean.startActiveR;
+  for (const entry of lean.actionLog) {
+    if (typeof entry.b === "string" && entry.b.startsWith("switch_")) {
+      activeR = parseInt(entry.b.slice("switch_".length), 10);
+      revealedRight[activeR] = true;
+    }
+    if (entry.switchR != null) {
+      activeR = entry.switchR;
+      revealedRight[activeR] = true;
+    }
   }
-  for (const snap of snapshots) {
-    snap.right.bench.forEach((b, i) => { if (b.isActive) revealedRight[i] = true; });
-  }
-  return {
-    leftTeam: firstSnapshot.left.bench.map((b) => b.aff),
-    rightTeam: firstSnapshot.right.bench.map((b, i) => (revealedRight[i] ? b.aff : null)),
-  };
+  return { leftTeam, rightTeam: rightAff.map((aff, i) => (revealedRight[i] ? aff : null)) };
 }
 
 // ---- Battle pacing (see game/ladderStreaks.js / index.js's own copy of this system) ----
@@ -284,7 +297,7 @@ function buildTier1BossAttempt(save) {
 function campaignAttemptIllegality(save) {
   const roster = activeRoster(save);
   const user = save.user;
-  if (roster.length < teamSizeForTier(user.tier)) return `Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires`;
+  if (roster.length < MIN_TEAM_SIZE) return "You have no active fighters -- put at least one character on your team";
   return null;
 }
 function runCampaignBattle(save, atMs) {
@@ -316,7 +329,7 @@ function runCampaignBattle(save, atMs) {
 // ---- Offline pacing catch-up (see index.js's settleAccount) ----
 function ladderRosterTeam(save, tier) {
   const roster = activeRoster(save);
-  if (roster.length < teamSizeForTier(tier)) return null;
+  if (roster.length < MIN_TEAM_SIZE) return null;
   const basicsOnly = tier === 1;
   return roster.slice(0, teamSizeForTier(tier)).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
 }
@@ -379,7 +392,7 @@ function coinRunIllegality(save, role) {
   const user = save.user;
   if (!def) return { reason: "invalid", error: "Coin ladder must be Stall, Breaker, or Speedster" };
   if (user.tier < COIN_LADDER_MIN_TIER) return { reason: "tier", error: `Coin ladders unlock at Tier ${COIN_LADDER_MIN_TIER}` };
-  if (activeRoster(save).length < teamSizeForTier(user.tier)) return { reason: "roster", error: `Your active roster is smaller than your current tier (${user.tier}) requires` };
+  if (activeRoster(save).length < MIN_TEAM_SIZE) return { reason: "roster", error: "You have no active fighters -- put at least one character on your team" };
   const need = tokenCost(user.tier);
   const have = user[LADDER_TOKEN_COLUMN[def.token]];
   if (have < need) return { reason: "tokens", role, token: def.token, need, have, error: `A ${role} coin run costs ${need} ${def.token} tokens -- you have ${have}` };
@@ -485,11 +498,21 @@ route("POST", "/login", ({ save }) => {
 
 route("GET", "/me", ({ save }) => {
   settleAccount(save);
-  const { id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, cooldown_ends_at, queued_action_json } = save.user;
+  const { id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, tutorials_seen } = save.user;
   return {
-    user: { id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, cooldown_ends_at, queued_action_json, cooldown: describeCooldown(save), devToolsEnabled: true },
+    user: { id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, tutorials_seen: tutorials_seen || [], cooldown: describeCooldown(save), devToolsEnabled: true },
     roster: save.characters.slice().sort((a, b) => (a.slot_position === null) - (b.slot_position === null) || (a.slot_position || 0) - (b.slot_position || 0)),
   };
+});
+
+// Mirrors POST /tutorials/seen in index.js -- idempotent add of one tutorial-popup key to this
+// save's permanent seen-list.
+route("POST", "/tutorials/seen", ({ save, body }) => {
+  const { key } = body || {};
+  if (!key || typeof key !== "string") throw new ApiError("key is required");
+  if (!save.user.tutorials_seen) save.user.tutorials_seen = [];
+  if (!save.user.tutorials_seen.includes(key)) save.user.tutorials_seen.push(key);
+  return { tutorials_seen: save.user.tutorials_seen };
 });
 
 // ---- Roster ----
@@ -499,6 +522,11 @@ route("POST", "/characters", ({ save, body }) => {
   if (!VALID_BOOTS.includes(boots || "Power")) throw new ApiError("Invalid boots");
 
   const hasAnyCharacter = save.characters.length > 0;
+  // Every character after the free starter costs coin and needs Tier 2 (game/tiers.js).
+  if (hasAnyCharacter) {
+    const illegal = newFighterIllegality(save.user);
+    if (illegal) throw new ApiError(illegal.error);
+  }
   if (cls === "Wark" && hasAnyCharacter) {
     const u = save.user;
     if (u.magic_tokens < 1 || u.melee_tokens < 1 || u.ranged_tokens < 1) {
@@ -506,6 +534,7 @@ route("POST", "/characters", ({ save, body }) => {
     }
     u.magic_tokens -= 1; u.melee_tokens -= 1; u.ranged_tokens -= 1;
   }
+  if (hasAnyCharacter) save.user.coin -= NEW_FIGHTER_COST;
 
   const slotPosition = hasAnyCharacter ? null : 0;
   const character = {
@@ -713,7 +742,7 @@ route("POST", "/ladder/streak/start", ({ save, body }) => {
   // hunt down the streak panel to change what they're doing.
   if (save.ladderStreak) applyStreakDecision(save, "bank", Date.now());
   const teamL = ladderRosterTeam(save, save.user.tier);
-  if (!teamL) throw new ApiError(`Your active roster is smaller than your current tier (${save.user.tier}) requires`);
+  if (!teamL) throw new ApiError("You have no active fighters -- put at least one character on your team");
   const gate = readyOrQueue(save, "ladder", cls);
   if (!gate.ready) return { queued: true, kind: "ladder", cls, cooldownEndsAt: gate.cooldownEndsAt };
   return runFreshLadderStreak(save, cls, teamL, Date.now());
@@ -837,7 +866,7 @@ route("POST", "/battle/manual/start", ({ save, body }) => {
   if (save.ladderStreak) applyStreakDecision(save, "bank", Date.now());
   const user = save.user;
   const roster = activeRoster(save);
-  if (roster.length < teamSizeForTier(user.tier)) throw new ApiError(`Your active roster (${roster.length}) is smaller than your current tier (${user.tier}) requires`);
+  if (roster.length < MIN_TEAM_SIZE) throw new ApiError("You have no active fighters -- put at least one character on your team");
   if (mode === "coin") {
     const illegal = coinRunIllegality(save, cls);
     if (illegal) throw new ApiError(illegal.error);
@@ -882,7 +911,10 @@ route("POST", "/battle/manual/action", ({ save, body }) => {
 
   const { session, winner } = outcome;
   const user = save.user;
-  const result = { winner, initial: session.initial, turnRecords: session.turnRecords };
+  const result = {
+    winner, initial: session.initial, turnRecords: session.turnRecords, actionLog: session.actionLog,
+    startTeamL: session.startTeamL, startActiveL: session.startActiveL, startTeamR: session.startTeamR, startActiveR: session.startActiveR,
+  };
   const { battleId, record } = saveBattle(save, session.meta.opponentKind, session.meta.opponentRef, session.meta.leftName, session.meta.rightName, result);
 
   let coinAwarded = 0, tokensAwarded = 0;
@@ -915,12 +947,12 @@ route("POST", "/battle/manual/forfeit", () => {
 
 route("GET", "/battles", ({ save }) => {
   const rows = save.battles.slice(0, 50);
-  return { battles: rows.map(({ turn_log_json, ...b }) => ({ ...b, ...summarizeTeams(JSON.parse(turn_log_json)) })) };
+  return { battles: rows.map(({ turn_log_json, ...b }) => ({ ...b, ...summarizeLeanTeams(JSON.parse(turn_log_json)) })) };
 });
 route("GET", "/battles/:id", ({ save, params }) => {
   const battle = save.battles.find((b) => String(b.id) === String(params.id));
   if (!battle) throw new ApiError("Battle not found");
-  return { battle: { ...battle, record: JSON.parse(battle.turn_log_json) } };
+  return { battle: { ...battle, record: expandLeanRecord(JSON.parse(battle.turn_log_json)) } };
 });
 
 // ---- Chat: needs other players to mean anything -- this build shows one fixed system notice
@@ -933,6 +965,27 @@ route("GET", "/chat/messages", ({ query }) => {
 });
 route("POST", "/chat/messages", () => {
   throw new ApiError(STRINGS.singleplayer.chatOfflineNotice);
+});
+
+// ---- Duels: challenged from chat -- same reasoning as chat itself, there's no other real
+// player in this build to duel. GET endpoints answer honestly (nobody's challenged you, you
+// haven't challenged anyone); anything that would actually start a duel refuses with the same
+// "needs a live server" shape chat/market already use. ----
+route("GET", "/duel/matchup/:userId", () => {
+  throw new ApiError(STRINGS.singleplayer.duelOfflineNotice);
+});
+route("GET", "/duel/challenges", () => ({ incoming: [], outgoing: [] }));
+route("POST", "/duel/challenges", () => {
+  throw new ApiError(STRINGS.singleplayer.duelOfflineNotice);
+});
+route("POST", "/duel/challenges/:id/accept", () => {
+  throw new ApiError(STRINGS.singleplayer.duelOfflineNotice);
+});
+route("POST", "/duel/challenges/:id/decline", () => {
+  throw new ApiError("Challenge not found");
+});
+route("POST", "/duel/challenges/:id/cancel", () => {
+  throw new ApiError("Challenge not found");
 });
 
 // ---- Token market: same reasoning as chat -- a real order book needs real counterparties. ----

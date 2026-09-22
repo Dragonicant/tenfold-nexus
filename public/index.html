@@ -209,11 +209,18 @@
   .teams-summary-vs { grid-column: 2; color: var(--amber); font-weight: 700; font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em; }
 
   .char-row {
-    display: flex; justify-content: space-between; align-items: center; padding: 10px 14px 10px 11px;
-    font-size: 0.85rem; border-bottom: 1px solid var(--border-soft); border-left: 3px solid transparent;
-    cursor: pointer; transition: background-color 0.15s;
+    display: flex; flex-wrap: wrap; row-gap: 6px; justify-content: space-between; align-items: center;
+    padding: 10px 14px 10px 11px; font-size: 0.85rem; border-bottom: 1px solid var(--border-soft);
+    border-left: 3px solid transparent; cursor: pointer; transition: background-color 0.15s;
   }
-  .char-row .name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .char-row .name { display: flex; align-items: center; gap: 8px; font-weight: 500; min-width: 0; flex: 1 1 auto; }
+  /* Unlike .roster-row .actions (a simpler list elsewhere), this group -- status badge, Activate/
+     Bench button, expand chevron -- was never actually given its own flex rule, so at the sidebar's
+     narrower widths it fell back to block layout and wrapped its own children messily mid-badge/
+     mid-button instead of as a clean unit. flex-wrap above on .char-row lets this whole group drop
+     to its own line as ONE piece (margin-left: auto keeps it right-aligned there) rather than each
+     child wrapping independently. */
+  .char-row .actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; }
   .aff-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; box-shadow: 0 0 5px 0 var(--dot-glow, transparent); }
   .level-badge {
     font-size: 0.66rem; font-weight: 600; color: var(--amber); background: var(--amber-dim);
@@ -355,6 +362,11 @@
   .chat-msg .who { color: var(--amber); font-weight: 600; flex-shrink: 0; }
   .chat-msg .body { min-width: 0; overflow-wrap: break-word; }
   .chat-msg.mine .who { color: #6ee7b7; }
+  .chat-duel-btn {
+    display: inline-flex; align-items: center; margin-left: 4px; padding: 1px 3px; background: transparent;
+    border: 1px solid var(--border-soft); border-radius: 4px; color: var(--muted); cursor: pointer; vertical-align: middle;
+  }
+  .chat-duel-btn:hover { border-color: var(--amber); color: var(--amber); }
   .chat-empty, .empty-note { color: var(--muted); font-size: 0.8rem; font-style: italic; padding: 8px 0; }
   .chat-input-row { flex-shrink: 0; display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border-soft); }
   .chat-input-row input[type="text"] { flex: 1; margin: 0; }
@@ -372,6 +384,20 @@
   .nav-btn + .nav-btn { margin-top: 8px; }
   .sidebar-panel-column { display: flex; flex-direction: column; }
   .settings-nav-btn { margin-top: auto; flex-shrink: 0; }
+  .nav-badge {
+    margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex-shrink: 0;
+  }
+
+  /* ---------------- Duels ---------------- */
+  .duel-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px;
+    border: 1px solid var(--border-soft); border-radius: 6px; margin-bottom: 8px;
+  }
+  .duel-card .format { color: var(--amber); font-weight: 600; }
+  .duel-roster-picker { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+  .duel-roster-row { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }
+  .duel-roster-row input[type="checkbox"] { width: auto; margin: 0; }
+  .duel-roster-row.disabled { opacity: 0.4; cursor: not-allowed; }
 
   .guide-section { margin-bottom: 18px; }
   .guide-section:last-child { margin-bottom: 0; }
@@ -680,6 +706,9 @@ const ICONS = {
   leaderboard: '<rect x="4" y="12" width="4" height="8"/><rect x="10" y="7" width="4" height="13"/><rect x="16" y="3" width="4" height="17"/>',
   guide: '<rect x="4" y="4" width="16" height="16" rx="1"/><line x1="12" y1="4" x2="12" y2="20"/>',
   ladder: '<line x1="8" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="16" y2="21"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="18" x2="16" y2="18"/>',
+  // A shield, not another crossed-swords mark (Tactics already owns "swords") -- reads as
+  // "challenge/combat-readiness" for the Duel nav button.
+  duel: '<path d="M12 3l7 3v6c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V6l7-3z"/>',
 };
 function icon(name, size = 16) {
   return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
@@ -827,6 +856,9 @@ const LADDER_CLASSES = ["Magic", "Melee", "Ranged"];
 // the server decides what's actually awarded.
 // Ladder Policy / Bank-Push unlock level (mirrors BANK_PUSH_UNLOCK_LEVEL in game/ladderStreaks.js).
 const POLICY_UNLOCK_LEVEL = 51;
+// Tactics (and Slot 2/Signature) unlock level -- mirrors the level >= 11 check in
+// game/tactics.js's own top-of-file comment and index.js's toPlayerFighterSetup.
+const TACTICS_UNLOCK_LEVEL = 11;
 const LADDER_DROPS = { Magic: "Melee", Melee: "Ranged", Ranged: "Magic" };
 const LADDER_AFFINITY_TEXT = { Magic: "Water, Fire and Nature", Melee: "Slash, Stab and Smash", Ranged: "Bow, Light Crossbow and Heavy Crossbow" };
 // Mirrors the server's ladder enemy level: Tier 1 = 1, then (tier - 1) * 10.
@@ -835,6 +867,7 @@ const ladderEnemyLevel = (tier) => (tier === 1 ? 1 : (tier - 1) * 10);
 const teamSizeForTier = (tier) => Math.min(tier, 5);
 const MAX_CHARACTER_LEVEL = 100;
 const KIT_UNLOCK_LEVELS = { slot3: 21, slot4: 31, special: 41 };
+const NEW_FIGHTER_COST = 1000, NEW_FIGHTER_MIN_TIER = 2; // mirrors game/tiers.js
 // Coin ladders (game/coinLadders.js) -- display mirrors only; the server decides what a run costs/pays.
 const COIN_LADDER_MIN_TIER = 2;
 const COIN_LADDERS_UI = {
@@ -849,7 +882,7 @@ const coinRunPayout = (tier) => 10 * tier; // mirrors COIN_PAYOUT_PER_TIER (10 p
 // ladder streak, manual battle) shares this one tick economy server-side; this client-side copy
 // is only used to render an accurate "next tick in mm:ss" countdown, never to decide whether an
 // action is actually allowed (the server is always the real gate).
-const TICK_INTERVAL_MS = 3 * 60 * 1000;
+const TICK_INTERVAL_MS = 1 * 60 * 1000;
 // Set up once at page scope, not inside renderDashboard -- initFormulaTooltip guards against
 // double-attaching its document-level click/keydown/resize listeners, but there's still only
 // ever one #formula-tooltip element on this page, so there's nothing to gain from calling this
@@ -1119,6 +1152,74 @@ function showTutorialPopup({ title, body, buttonLabel, onClose, anchorTo, placem
   return overlay;
 }
 
+// ---------------- Tutorial schedule: every level/tier threshold that should explain itself the
+// first time a player crosses it (feature unlocks, server-granted teammates), beyond the one
+// mandatory first-fighter gate above. Each entry's `when` is checked against the LATEST /me
+// response every refreshAll() poll; conditions are written to stay true forever once met (tier and
+// character level never decrease, and early_track_teammates_granted/campaign_levels_beaten are
+// lifetime counters), specifically so an idle player's account catching up several thresholds at
+// once between polls (see MAX_CATCHUP_STEPS server-side) can never cause one to be silently
+// skipped. `key` doubles as the STRINGS.tutorial.<key>Title/<key>Body naming convention and the
+// value persisted forever via POST /tutorials/seen (see markTutorialSeen), so a shown popup can
+// never re-fire in a later session either. ----
+const TUTORIAL_SCHEDULE = [
+  { key: "teammateGranted", when: (u) => (u.early_track_teammates_granted || 0) >= 1 },
+  { key: "bossUnlocked", when: (u) => (u.campaign_levels_beaten || 0) >= 9 },
+  { key: "tierTwoUnlocked", when: (u) => u.tier >= NEW_FIGHTER_MIN_TIER },
+  { key: "coinLaddersUnlocked", when: (u) => u.tier >= COIN_LADDER_MIN_TIER },
+  { key: "tacticsUnlocked", when: (u, roster) => roster.some((c) => c.level >= TACTICS_UNLOCK_LEVEL) },
+  { key: "kitSlot3Unlocked", when: (u, roster) => roster.some((c) => c.level >= KIT_UNLOCK_LEVELS.slot3) },
+  { key: "kitSlot4Unlocked", when: (u, roster) => roster.some((c) => c.level >= KIT_UNLOCK_LEVELS.slot4) },
+  { key: "kitSpecialUnlocked", when: (u, roster) => roster.some((c) => c.level >= KIT_UNLOCK_LEVELS.special) },
+  { key: "bankPushUnlocked", when: (u, roster) => roster.some((c) => c.level >= POLICY_UNLOCK_LEVEL) },
+];
+
+// Persists one tutorial key as permanently shown (see POST /tutorials/seen in index.js) -- fire-
+// and-forget from the caller's point of view (the popup is already showing/queued client-side
+// regardless of when, or whether, this particular request lands), but awaited internally so a
+// failure doesn't throw somewhere the caller isn't expecting to handle it.
+async function markTutorialSeen(key) {
+  try { await api("/tutorials/seen", { method: "POST", body: JSON.stringify({ key }) }); } catch { /* best-effort -- worst case this one re-shows next session */ }
+}
+
+// Checks the current account/roster against TUTORIAL_SCHEDULE and queues (via queueTutorial) every
+// popup whose condition just became true and isn't in user.tutorials_seen yet. Marks each as seen
+// immediately (not after the popup is actually shown/closed) so a second poll arriving before the
+// queue drains never double-queues the same key.
+function checkTutorials(user, roster) {
+  const seen = user.tutorials_seen || [];
+  for (const { key, when } of TUTORIAL_SCHEDULE) {
+    if (seen.includes(key)) continue;
+    if (!when(user, roster)) continue;
+    seen.push(key); // local optimistic mark -- user is the live state.user object, not a copy
+    markTutorialSeen(key);
+    queueTutorial(key, { title: STRINGS.tutorial[`${key}Title`], body: STRINGS.tutorial[`${key}Body`] });
+  }
+}
+
+// TODO(human): implement the tutorial popup queue.
+//
+// checkTutorials above can enqueue several popups from a single poll (e.g. an idle player's
+// account jumps from level 8 to level 45 in one settle, crossing tacticsUnlocked, kitSlot3Unlocked
+// AND kitSlot4Unlocked all at once) -- showTutorialPopup itself only ever renders one modal, with
+// no built-in queueing, so calling it twice in a row today would just clobber the first overlay
+// with the second before anyone could read it.
+//
+// Implement queueTutorial(key, opts) so that:
+//   - Popups queued while one is already showing wait their turn instead of overlapping.
+//   - They display one at a time, each waiting for its own "Got it" click before the next appears.
+//   - Calling queueTutorial for a key already queued or currently showing doesn't duplicate it
+//     (checkTutorials already guards against re-queueing an already-*seen* key across separate
+//     polls, but nothing yet stops the SAME poll's loop, or two overlapping polls, from queueing
+//     the same not-yet-seen key twice before the first showing marks it seen).
+//
+// opts is exactly showTutorialPopup's own { title, body } shape (both already resolved strings/
+// arrays from STRINGS.tutorial) -- you're building the queue around it, not replacing it.
+function queueTutorial(key, opts) {
+  // your implementation here
+  showTutorialPopup(opts);
+}
+
 // ---------------- Type-chart character picker: wraps public/typechart.js's diagram with this
 // app's API call + navigation, since typechart.js itself knows nothing about POST /characters or
 // this app's screen-swap convention. Used both for the mandatory first-fighter gate below (no
@@ -1144,6 +1245,11 @@ function showCharacterPicker({ user, heading, cancelable, onCancel }) {
       // (fixed fights, teammates on the bench, the boss) actually needs explaining.
       if (!cancelable) {
         showTutorialPopup({ title: STRINGS.tutorial.firstCampaignTitle, body: STRINGS.tutorial.firstCampaignBody });
+      } else if (!(fresh.user.tutorials_seen || []).includes("recruitedFighter")) {
+        // The paid "Create Character" path (as opposed to the free mandatory first pick above) --
+        // shown once, the first time ever, not on every subsequent recruit.
+        markTutorialSeen("recruitedFighter");
+        queueTutorial("recruitedFighter", { title: STRINGS.tutorial.recruitedFighterTitle, body: STRINGS.tutorial.recruitedFighterBody });
       }
     },
   });
@@ -1257,7 +1363,18 @@ function renderDashboard(user) {
 
   // Character creation always goes through the type-chart picker (see showCharacterPicker) --
   // this button just opens it, cancelable back to the dashboard as it stood.
-  const createBtn = el("button", { class: "secondary" }, STRINGS.roster.createCharacter);
+  const createBtn = el("button", { class: "secondary" }, STRINGS.roster.recruitFighter(NEW_FIGHTER_COST));
+  // Recruiting opens at Tier 2 -- hidden entirely below that (not just disabled) so the roster
+  // panel doesn't show a permanently-grayed button for however long it takes to get there; it
+  // appears the moment Tier 2 does, the same moment STRINGS.tutorial.tierTwoUnlockedBody explains
+  // it exists. Once visible, still disables (with a tooltip) for the ordinary "can't afford it
+  // right now" case, which isn't a locked feature, just a temporary balance state.
+  function updateCreateBtn(u) {
+    const tierLocked = u.tier < NEW_FIGHTER_MIN_TIER;
+    createBtn.style.display = tierLocked ? "none" : "";
+    createBtn.disabled = u.coin < NEW_FIGHTER_COST;
+    createBtn.title = u.coin < NEW_FIGHTER_COST ? STRINGS.roster.recruitNeedCoin(NEW_FIGHTER_COST) : "";
+  }
   createBtn.addEventListener("click", () => {
     showCharacterPicker({
       user: state.user,
@@ -1361,6 +1478,11 @@ function renderDashboard(user) {
     );
   }
 
+  // Set for real once the Duel panel builds below (it needs the roster/nav machinery that's
+  // defined later in this same closure) -- chat itself is built first, so this starts as a no-op
+  // rather than reordering two otherwise-unrelated panels just to satisfy definition order.
+  let requestDuel = () => {};
+
   const chatLog = el("div", { class: "chat-log" }, [el("div", { class: "chat-empty" }, STRINGS.chat.emptyState)]);
   const chatInput = el("input", {
     type: "text", placeholder: STRINGS.chat.inputPlaceholder, maxlength: "500",
@@ -1388,9 +1510,22 @@ function renderDashboard(user) {
     const atBottom = chatLog.scrollTop + chatLog.clientHeight >= chatLog.scrollHeight - 12;
     for (const m of messages) {
       const ts = chatTimestamp(m.created_at);
+      const whoParts = [m.username];
+      // user_id > 0 excludes the docs (single-player) build's fixed system notice (user_id: 0) --
+      // this same chat-rendering code is shared verbatim by docs/index.html, where it's otherwise
+      // harmless dead code (there's never a second real player to challenge there).
+      if (m.user_id > 0 && m.user_id !== state.user.id) {
+        // html (not a child span) so the <svg> lands as a DIRECT flex child of the button --
+        // flexbox ignores vertical-align on its own items, but not on a plain inline descendant,
+        // so wrapping it one level deeper let .icon's global `vertical-align: -3px` (meant for
+        // icons sitting inline next to text elsewhere) drag it down off-center in here.
+        const duelBtn = el("button", { class: "chat-duel-btn", title: STRINGS.duel.challengeButton, html: icon("duel", 12) });
+        duelBtn.addEventListener("click", () => requestDuel(m.user_id, m.username));
+        whoParts.push(duelBtn);
+      }
       chatLog.appendChild(el("div", { class: `chat-msg ${m.user_id === state.user.id ? "mine" : ""}` }, [
         el("span", { class: "when", title: ts.full }, ts.short),
-        el("span", { class: "who" }, m.username),
+        el("span", { class: "who" }, whoParts),
         el("span", { class: "body", html: formatChatBody(m.body) }),
       ]));
       lastMessageId = Math.max(lastMessageId, m.id);
@@ -1738,7 +1873,7 @@ function renderDashboard(user) {
   });
 
   // ---- Dev tools: a local convenience for testing the cooldown ring without waiting out the
-  // real 3 minutes or hand-editing the DB (see /dev/reset-cooldown in index.js, off by default in
+  // real minute or hand-editing the DB (see /dev/reset-cooldown in index.js, off by default in
   // production). A toggle checkbox reveals the actual reset button -- persisted per-browser via
   // localStorage, same convention the session token itself already uses, purely so it doesn't
   // have to be re-shown every reload while testing. The server's own NODE_ENV gate is the real
@@ -1862,7 +1997,7 @@ function renderDashboard(user) {
   // replay that started on its own (the ring ending) may only when the player is already on the
   // home (activity) view -- if they're in a submenu (Ladders, Market, Tactics, a manual battle...)
   // it plays into the activity panel quietly and is there when they come back.
-  async function playAutoReplay(battleId, extraText, pendingStreak, intro = STRINGS.battle.autoReplayIntro, snap = true) {
+  async function playAutoReplay(battleId, extraText, pendingStreak, intro = STRINGS.battle.autoReplayIntro, snap = true, opponentName = STRINGS.manualBattle.opponentLabel) {
     const generation = ++autoReplayGeneration;
     let record;
     try {
@@ -1911,7 +2046,7 @@ function renderDashboard(user) {
       turnCounterEl.textContent = s.turnNum === 0 ? STRINGS.replay.beforeTurn1 : STRINGS.replay.turnCounter(s.turnNum, lastTurnNum);
       fightersBox.innerHTML = "";
       fightersBox.appendChild(manualFighterCard(user.username, s.left, true, manualSideTookDamage(prevStep && prevStep.left, s.left)));
-      fightersBox.appendChild(manualFighterCard(STRINGS.manualBattle.opponentLabel, s.right, false, manualSideTookDamage(prevStep && prevStep.right, s.right)));
+      fightersBox.appendChild(manualFighterCard(opponentName, s.right, false, manualSideTookDamage(prevStep && prevStep.right, s.right)));
       // formatLogLine (replayFormat.js, shared with battle-replay-viewer.html) collapses a
       // damage line to "Side: Move: N dmg" with the full formula one click away, instead of
       // showing the whole raw expression inline -- same treatment the standalone viewer gets.
@@ -2342,8 +2477,173 @@ function renderDashboard(user) {
   laddersPanel.style.display = "none";
   renderLadderCards();
 
-  const CENTER_VIEWS = { activity: activityView, ladders: laddersPanel, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, tactics: tacticsPanel, settings: settingsPanel, manual: manualPanel, streak: streakPanel };
-  const NAV_BUTTONS = { ladders: laddersNavBtn, market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, tactics: tacticsNavBtn, settings: settingsNavBtn };
+  // ---- Duel: real PvP, challenged from chat (see index.js's /duel/* routes and
+  // duelChallenges.js). One "compose" box handles both sending a fresh challenge and accepting an
+  // incoming one -- both need the same "pick your team for this format" step, just aimed at a
+  // different endpoint on confirm. ----
+  let duelCompose = null; // { mode: 'challenge', targetUserId, targetUsername, tier, teamSize } | { mode: 'accept', challengeId, opponentName, tier, teamSize }
+  let duelSelectedIds = [];
+  let duelIncoming = [];
+  let duelOutgoing = [];
+  let duelKnownIncomingIds = new Set();
+  let duelOutgoingChallengeId = null;
+  let duelOutgoingOpponentName = null;
+  let duelBattleBaselineId = 0; // highest battle id seen right before sending a challenge -- lets refreshDuels find the fresh pvp_user row once it resolves
+
+  const duelComposeBox = el("div", { class: "duel-compose" });
+  const duelIncomingBox = el("div", { class: "duel-list" });
+  const duelOutgoingBox = el("div", { class: "duel-list" });
+  const duelNavBadge = el("span", { class: "nav-badge" });
+  duelNavBadge.style.display = "none";
+  const duelNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("duel", 15) }), STRINGS.duel.navLabel, duelNavBadge]);
+
+  function renderDuelCompose() {
+    duelComposeBox.innerHTML = "";
+    if (!duelCompose) {
+      duelComposeBox.appendChild(el("p", { class: "hint" }, STRINGS.duel.noTargetHint));
+      return;
+    }
+    const { tier, teamSize } = duelCompose;
+    duelComposeBox.appendChild(el("h4", {}, STRINGS.duel.formatBanner(tier, teamSize)));
+    duelComposeBox.appendChild(el("p", { class: "hint" }, duelCompose.mode === "challenge"
+      ? STRINGS.duel.challengingHint(duelCompose.targetUsername)
+      : STRINGS.duel.respondingHint(duelCompose.opponentName)));
+
+    const picker = el("div", { class: "duel-roster-picker" });
+    for (const c of state.roster) {
+      const cb = el("input", { type: "checkbox" });
+      cb.checked = duelSelectedIds.includes(c.id);
+      cb.addEventListener("change", () => toggleDuelSelection(c.id, cb));
+      picker.appendChild(el("label", { class: "duel-roster-row" }, [cb, el("span", {}, STRINGS.roster.characterName(c))]));
+    }
+    duelComposeBox.appendChild(picker);
+
+    const confirmBtn = el("button", { class: "primary" }, duelCompose.mode === "challenge" ? STRINGS.duel.sendButton : STRINGS.duel.acceptButton);
+    confirmBtn.disabled = duelSelectedIds.length < 1;
+    confirmBtn.addEventListener("click", confirmDuelCompose);
+    const backBtn = el("button", { class: "secondary" }, STRINGS.duel.cancelSelectButton);
+    backBtn.addEventListener("click", () => { duelCompose = null; duelSelectedIds = []; renderDuelCompose(); });
+    duelComposeBox.appendChild(el("div", { class: "duel-compose-actions" }, [confirmBtn, backBtn]));
+  }
+
+  // TODO(human): implement toggleDuelSelection(charId, checkboxEl). It should add/remove charId
+  // from duelSelectedIds when the checkbox is (un)checked, but this duel's format caps the team at
+  // duelCompose.teamSize characters -- decide what happens when the player tries to check one more
+  // box than the format allows (e.g. refuse it and revert the checkbox, or bump the oldest pick).
+  // Call renderDuelCompose() afterward if the other rows' enabled/checked state needs to change to
+  // reflect that.
+
+  requestDuel = async function (targetUserId, targetUsername) {
+    setCenterView("duel");
+    duelComposeBox.innerHTML = "";
+    duelComposeBox.appendChild(el("p", { class: "hint" }, STRINGS.duel.loadingMatchup));
+    try {
+      const data = await api(`/duel/matchup/${targetUserId}`);
+      duelCompose = { mode: "challenge", targetUserId, targetUsername: data.targetUsername, tier: data.tier, teamSize: data.teamSize };
+      duelSelectedIds = [];
+      renderDuelCompose();
+    } catch (e) {
+      duelCompose = null;
+      renderDuelCompose();
+      duelComposeBox.appendChild(el("div", { class: "error-box show" }, e.message));
+    }
+  };
+
+  async function confirmDuelCompose() {
+    if (!duelCompose) return;
+    try {
+      if (duelCompose.mode === "challenge") {
+        const before = await api("/battles");
+        duelBattleBaselineId = before.battles.length ? before.battles[0].id : 0;
+        const created = await api("/duel/challenges", { method: "POST", body: JSON.stringify({ targetUserId: duelCompose.targetUserId, characterIds: duelSelectedIds }) });
+        duelOutgoingChallengeId = created.challenge.id;
+        duelOutgoingOpponentName = duelCompose.targetUsername;
+        duelCompose = null; duelSelectedIds = [];
+        renderDuelCompose();
+        await refreshDuels();
+      } else {
+        const opponentName = duelCompose.opponentName;
+        const data = await api(`/duel/challenges/${duelCompose.challengeId}/accept`, { method: "POST", body: JSON.stringify({ characterIds: duelSelectedIds }) });
+        duelCompose = null; duelSelectedIds = [];
+        renderDuelCompose();
+        await refreshDuels();
+        await playAutoReplay(data.battleId, STRINGS.duel.replayIntro, null, STRINGS.duel.replayIntro, true, opponentName);
+      }
+    } catch (e) {
+      renderDuelCompose();
+      duelComposeBox.appendChild(el("div", { class: "error-box show" }, e.message));
+    }
+  }
+
+  function renderDuelLists() {
+    duelIncomingBox.innerHTML = "";
+    if (!duelIncoming.length) duelIncomingBox.appendChild(el("p", { class: "hint" }, STRINGS.duel.noIncoming));
+    for (const c of duelIncoming) {
+      const acceptBtn = el("button", { class: "primary" }, STRINGS.duel.acceptButton);
+      acceptBtn.addEventListener("click", () => {
+        duelCompose = { mode: "accept", challengeId: c.id, opponentName: c.challengerName, tier: c.tier, teamSize: c.teamSize };
+        duelSelectedIds = [];
+        renderDuelCompose();
+      });
+      const declineBtn = el("button", { class: "secondary" }, STRINGS.duel.declineButton);
+      declineBtn.addEventListener("click", async () => { await api(`/duel/challenges/${c.id}/decline`, { method: "POST" }); await refreshDuels(); });
+      duelIncomingBox.appendChild(el("div", { class: "duel-card" }, [
+        el("span", {}, [`${STRINGS.duel.incomingFrom(c.challengerName)} `, el("span", { class: "format" }, STRINGS.duel.formatBanner(c.tier, c.teamSize))]),
+        el("div", {}, [acceptBtn, declineBtn]),
+      ]));
+    }
+    duelOutgoingBox.innerHTML = "";
+    if (!duelOutgoing.length) duelOutgoingBox.appendChild(el("p", { class: "hint" }, STRINGS.duel.noOutgoing));
+    for (const c of duelOutgoing) {
+      const cancelBtn = el("button", { class: "secondary" }, STRINGS.duel.cancelButton);
+      cancelBtn.addEventListener("click", async () => { await api(`/duel/challenges/${c.id}/cancel`, { method: "POST" }); duelOutgoingChallengeId = null; await refreshDuels(); });
+      duelOutgoingBox.appendChild(el("div", { class: "duel-card" }, [
+        el("span", {}, [`${STRINGS.duel.outgoingTo(c.targetName)} `, el("span", { class: "format" }, STRINGS.duel.formatBanner(c.tier, c.teamSize))]),
+        cancelBtn,
+      ]));
+    }
+  }
+
+  async function refreshDuels() {
+    try {
+      const data = await api("/duel/challenges");
+      duelOutgoing = data.outgoing;
+      // My own outgoing challenge vanished (accepted, declined, or expired) -- if it resolved into
+      // a battle, a fresh 'pvp_user' row will exist above the baseline captured when it was sent;
+      // if it was just declined/expired, there's nothing new to find and this is a no-op.
+      if (duelOutgoingChallengeId && !duelOutgoing.some((c) => c.id === duelOutgoingChallengeId)) {
+        const resolvedName = duelOutgoingOpponentName;
+        duelOutgoingChallengeId = null;
+        duelOutgoingOpponentName = null;
+        const after = await api("/battles");
+        const fresh = after.battles.find((b) => b.opponent_kind === "pvp_user" && b.id > duelBattleBaselineId);
+        if (fresh) await playAutoReplay(fresh.id, STRINGS.duel.replayIntro, null, STRINGS.duel.replayIntro, true, resolvedName);
+      }
+      duelIncoming = data.incoming;
+      duelKnownIncomingIds = new Set(duelIncoming.map((c) => c.id));
+      duelNavBadge.style.display = duelIncoming.length ? "" : "none";
+      renderDuelLists();
+    } catch (e) { /* transient poll failure -- try again next tick, same as pollChat */ }
+  }
+  refreshDuels();
+  if (window.__pbbgDuelPoll) clearInterval(window.__pbbgDuelPoll);
+  window.__pbbgDuelPoll = setInterval(refreshDuels, 3000);
+
+  const duelPanel = el("div", { class: "panel" }, [
+    sectionLabel("duel", STRINGS.duel.sectionLabel),
+    el("p", { class: "hint" }, STRINGS.duel.intro),
+    duelComposeBox,
+    el("h4", {}, STRINGS.duel.incomingHeading),
+    duelIncomingBox,
+    el("h4", {}, STRINGS.duel.outgoingHeading),
+    duelOutgoingBox,
+  ]);
+  duelPanel.style.display = "none";
+  renderDuelCompose();
+  renderDuelLists();
+
+  const CENTER_VIEWS = { activity: activityView, ladders: laddersPanel, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, tactics: tacticsPanel, settings: settingsPanel, manual: manualPanel, streak: streakPanel, duel: duelPanel };
+  const NAV_BUTTONS = { ladders: laddersNavBtn, market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, tactics: tacticsNavBtn, settings: settingsNavBtn, duel: duelNavBtn };
   let currentCenterView = "activity";
   function setCenterView(view) {
     if (currentCenterView === "streak" && view !== "streak") stopStreakTimers(); // no point polling a screen nobody's looking at
@@ -2354,9 +2654,11 @@ function renderDashboard(user) {
     if (view === "leaderboard") refreshLeaderboard().catch(() => {});
     if (view === "ladders") refreshPolicies().catch(() => {});
     if (view === "tactics") tacticsScreen.refresh().catch(() => {});
+    if (view === "duel") refreshDuels().catch(() => {});
   }
   function toggleCenterView(view) { setCenterView(currentCenterView === view ? "activity" : view); }
   laddersNavBtn.addEventListener("click", () => toggleCenterView("ladders"));
+  duelNavBtn.addEventListener("click", () => toggleCenterView("duel"));
   marketNavBtn.addEventListener("click", () => toggleCenterView("market"));
   leaderboardNavBtn.addEventListener("click", () => toggleCenterView("leaderboard"));
   guideNavBtn.addEventListener("click", () => toggleCenterView("guide"));
@@ -2368,8 +2670,7 @@ function renderDashboard(user) {
   const TACTICS_UNLOCK_LEVEL = 11;
   function updateTacticsNavLock() {
     const unlocked = state.roster.some((c) => c.level >= TACTICS_UNLOCK_LEVEL);
-    tacticsNavBtn.disabled = !unlocked;
-    tacticsNavBtn.title = unlocked ? "" : STRINGS.tactics.lockedTitle;
+    tacticsNavBtn.style.display = unlocked ? "" : "none"; // hidden, not just disabled, until level 11 -- same moment STRINGS.tutorial.tacticsUnlockedBody explains it
     const policyUnlocked = state.roster.some((c) => c.level >= POLICY_UNLOCK_LEVEL);
     policyPanel.style.display = policyUnlocked ? "" : "none"; // Ladder Policy subsection appears at level 51
     if (!unlocked && currentCenterView === "tactics") setCenterView("activity");
@@ -2393,6 +2694,7 @@ function renderDashboard(user) {
         leaderboardNavBtn,
         guideNavBtn,
         tacticsNavBtn,
+        duelNavBtn,
       ]),
       // Pinned to the bottom of the sidebar regardless of how much sits above it -- Settings
       // belongs at the end of the left nav, not floated in the header where it reads as a
@@ -2446,6 +2748,7 @@ function renderDashboard(user) {
           settingsPanel,
           manualPanel,
           streakPanel,
+          duelPanel,
         ]),
         chatPanel,
       ]),
@@ -2706,10 +3009,18 @@ function renderDashboard(user) {
     // action error shouldn't linger on screen.
     if (opts.detectAutoFired !== undefined) battleError.classList.remove("show");
     const prevUser = state.user;
-    const [me, historyData, streakStatus] = await Promise.all([
-      api("/me"), api("/battles").catch(() => ({ battles: [] })), api("/ladder/streak/status").catch(() => null),
-    ]);
+    // /me and /ladder/streak/status both settle the account server-side (an auto-fired queued
+    // action or streak leg gets written THERE); /battles deliberately never does (see the pre-
+    // boot baseline trick a bit further down, which depends on it staying a pure read). Firing
+    // /battles in the same Promise.all as those two is a race: if its request gets dispatched
+    // and answered before settleAccount's write commits, this poll silently returns the list from
+    // BEFORE whatever just auto-fired -- the exact "doesn't show up until I click something"
+    // symptom, since the NEXT poll (or next live action) finally sees it. Awaiting /battles only
+    // after settling has actually happened removes the race instead of just narrowing it.
+    const [me, streakStatus] = await Promise.all([api("/me"), api("/ladder/streak/status").catch(() => null)]);
+    const historyData = await api("/battles").catch(() => ({ battles: [] }));
     state = { user: me.user, roster: me.roster };
+    checkTutorials(state.user, state.roster);
     updateTacticsNavLock();
     renderLadderCards();
     statCoin.textContent = String(me.user.coin);
@@ -2728,6 +3039,7 @@ function renderDashboard(user) {
 
     renderCooldown(streakStatus ? streakStatus.cooldown : me.user.cooldown);
     renderRepeatNotice((streakStatus ? streakStatus.cooldown : me.user.cooldown).notice);
+    updateCreateBtn(me.user);
     renderTeamStrip(me.roster, teamSizeForTier(me.user.tier));
     renderRoster(me.roster, teamSizeForTier(me.user.tier));
     renderHistory(historyData.battles);

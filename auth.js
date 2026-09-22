@@ -12,6 +12,12 @@ const crypto = require("crypto");
 const { promisify } = require("util");
 const scrypt = promisify(crypto.scrypt);
 
+// Refuse to even start with the dev default once NODE_ENV=production -- every login token is
+// signed with this, so shipping the hardcoded fallback to a real deployment would let anyone who
+// has ever seen this source (it's right there in the repo) forge a valid token for any user id.
+if (process.env.NODE_ENV === "production" && !process.env.TOKEN_SECRET) {
+  throw new Error("TOKEN_SECRET must be set when NODE_ENV=production -- refusing to start with the dev-only default secret.");
+}
 const TOKEN_SECRET = process.env.TOKEN_SECRET || "dev-secret-CHANGE-THIS-BEFORE-REAL-HOSTING";
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 

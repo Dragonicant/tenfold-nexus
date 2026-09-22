@@ -80,9 +80,14 @@ function startSession(userId, teamLSetup, teamRSetup, meta) {
   const session = {
     userId, meta,
     teamL, teamR, activeL: 0, activeR: 0,
+    // Kept alongside the evolving teamL/teamR above -- these never change, so a finished
+    // session's saveBattle call can persist them as the lean replay's starting point (see
+    // battleEngine.js's replayBattleFromLog).
+    startTeamL: teamL, startActiveL: 0, startTeamR: teamR, startActiveR: 0,
     turnNum: 1,
     initial: { left: snapshotSide(teamL, 0), right: snapshotSide(teamR, 0) },
     turnRecords: [],
+    actionLog: [],
     fullLog: [],
     awaitingForcedSwitch: null,
     lastTurn: null,
@@ -117,6 +122,12 @@ function submitAction(userId, actionId) {
     session.teamL[match.targetIndex].revealed = true;
     session.awaitingForcedSwitch = null;
     session.lastTurn = { log: [`You send in ${session.teamL[match.targetIndex].aff} ${session.teamL[match.targetIndex].cls}.`], half: null };
+    // This is the PLAYER's own choice of which living teammate to send in, which can differ from
+    // chooseForcedSwitch's "first alive" default an AI/replay would otherwise assume -- recorded
+    // onto the actionLog entry for the turn that caused the faint (the one just pushed below,
+    // before this forced-switch request came in) so replayBattleFromLog reconstructs the same pick.
+    const last = session.actionLog[session.actionLog.length - 1];
+    if (last) last.switchL = match.targetIndex;
     return { finished: false, state: describeState(session) };
   }
 
@@ -126,7 +137,7 @@ function submitAction(userId, actionId) {
   if (actionId.startsWith("switch_")) {
     const match = legal.switches.find((s) => s.id === actionId);
     if (!match) throw new ManualBattleError("That switch isn't legal right now", 400);
-    playerAction = { kind: "switch", targetIndex: match.targetIndex };
+    playerAction = { kind: "switch", targetIndex: match.targetIndex, id: actionId };
   } else {
     const candidate = [...legal.moves, legal.special].filter(Boolean).find((a) => a.id === actionId);
     if (!candidate) throw new ManualBattleError("That action isn't available right now", 400);
@@ -155,6 +166,8 @@ function submitAction(userId, actionId) {
     turnNum: session.turnNum, log: result.turnLog, half,
     left: snapshotSide(session.teamL, session.activeL), right: snapshotSide(session.teamR, session.activeR),
   });
+  const actionEntry = { a: playerAction.id, b: aiAction.id, first: mid ? mid.firstSide : null, switchL: null, switchR: null };
+  session.actionLog.push(actionEntry);
   session.lastTurn = { log: result.turnLog, half };
 
   if (result.winner) {
@@ -163,12 +176,13 @@ function submitAction(userId, actionId) {
   }
 
   if (session.teamL[session.activeL].hp <= 0 && session.teamL.some((f) => f.hp > 0)) {
-    session.awaitingForcedSwitch = "L";
+    session.awaitingForcedSwitch = "L"; // actionEntry.switchL is filled in once the player picks (see the top of this function)
   }
   if (session.teamR[session.activeR].hp <= 0 && session.teamR.some((f) => f.hp > 0)) {
     const t = chooseForcedSwitch(session.teamR);
     session.activeR = t;
     session.teamR[t].revealed = true;
+    actionEntry.switchR = t;
   }
   session.turnNum += 1;
   return { finished: false, state: describeState(session) };

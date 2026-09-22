@@ -19,7 +19,7 @@ const BANK_PUSH_UNLOCK_LEVEL = 51;
 // from the Ranged ladder.
 const LADDER_DROPS = { Magic: "Melee", Melee: "Ranged", Ranged: "Magic" };
 
-const TICK_INTERVAL_MS = 3 * 60 * 1000;
+const TICK_INTERVAL_MS = 1 * 60 * 1000;
 const MAX_CATCHUP_MS = 26 * 60 * 60 * 1000;
 const MAX_CATCHUP_STEPS = Math.floor(MAX_CATCHUP_MS / TICK_INTERVAL_MS); // 520 -- also the hard
 // safety bound on settleAccount's catch-up loop, so a bug can never spin it forever.

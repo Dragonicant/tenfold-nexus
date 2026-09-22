@@ -916,7 +916,7 @@ const AI_PRESETS = [
   }},
 ];
 
-  function resolveTurnHarness(leftFighter, rightFighter, A, B, turnNum, onMidTurn) {
+  function resolveTurnHarness(leftFighter, rightFighter, A, B, turnNum, onMidTurn, forcedFirstSide) {
     A._silenced = false;
     B._silenced = false;
 
@@ -960,7 +960,7 @@ const AI_PRESETS = [
       leftFirst = false;
       turnLog.push(`Right's ${B.name} has priority — acts first regardless of Speed.`);
     } else if (spL === spR) {
-      leftFirst = Math.random() < 0.5;
+      leftFirst = forcedFirstSide != null ? forcedFirstSide === "L" : Math.random() < 0.5;
     } else {
       leftFirst = spL > spR;
     }

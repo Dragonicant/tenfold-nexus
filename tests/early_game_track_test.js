@@ -109,10 +109,12 @@ async function runStarter(starterAff) {
   const expectedTeammates = track.filter((e) => e.teammateGrant).length;
   check(`${starterAff}: final roster size is 1 starter + ${expectedTeammates} teammate(s)`, finalMe.data.roster.length === 1 + expectedTeammates, `got ${finalMe.data.roster.length}`);
   check(`${starterAff}: now Tier 2`, finalMe.data.user.tier === 2, JSON.stringify(finalMe.data.user));
-  // Tier 2 needs 2 active slots but only slot 0 has ever been filled -- confirms tier progression
-  // is real (the roster requirement actually grew) without needing to also fight a Tier 2 battle.
+  // Tier 2 fields a 2v2 but only slot 0 has ever been filled: a smaller team is allowed, it just fights
+  // outnumbered (1v2) -- confirms the tier really grew (the enemy team is 2 strong) without blocking the player.
+  clearCooldown(); // the boss fight just before started a ring; without this the attempt would just queue
   const tier2Attempt = await api(token, "/campaign/attempt", { method: "POST" });
-  check(`${starterAff}: Tier 2 attempt correctly rejected for too-small active roster`, tier2Attempt.status === 400, JSON.stringify(tier2Attempt.data));
+  const rec = tier2Attempt.data.record && tier2Attempt.data.record.initial;
+  check(`${starterAff}: a Tier 2 attempt with one fighter runs as 1v2`, tier2Attempt.status === 200 && rec && rec.left.bench.length === 1 && rec.right.bench.length === 2, JSON.stringify(tier2Attempt.data).slice(0, 200));
 }
 
 async function main() {

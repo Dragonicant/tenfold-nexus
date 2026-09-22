@@ -59,6 +59,7 @@ async function main() {
 
   // Wark: this account already has a character, so its usual creation toll (1 of each token
   // type -- waived only for an account's very first character) applies normally here.
+  dbRun("UPDATE users SET tier = 2, coin = 5000 WHERE username = ?", [`levelup_${suffix}`]); // recruiting needs Tier 2 + 1000 coin
   const warkBlocked = await api(token, "/characters", { method: "POST", body: JSON.stringify({ cls: "Wark", aff: "Wark" }) });
   check("Wark creation is refused with insufficient tokens (all zero right now)", warkBlocked.status === 402, JSON.stringify(warkBlocked.data));
 

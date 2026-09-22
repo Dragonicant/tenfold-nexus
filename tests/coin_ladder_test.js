@@ -33,8 +33,8 @@ async function tier2Account(tag, level, tokens) {
   const token = await signup(username);
   const user = dbGet("SELECT id FROM users WHERE username = ?", [username]);
   await post(token, "/characters", { cls: "Magic", aff: "Fire" });
+  dbRun("UPDATE users SET tier = 2, coin = 5000 WHERE id = ?", [user.id]); // recruiting needs Tier 2 + 1000 coin; slot 1 needs Tier 2 too
   const b = await post(token, "/characters", { cls: "Melee", aff: "Smash" });
-  dbRun("UPDATE users SET tier = 2 WHERE id = ?", [user.id]); // slot 1 only exists once the tier allows a 2nd fighter
   await post(token, `/characters/${b.data.character.id}/activate`, { slotPosition: 1 });
   dbRun("UPDATE characters SET level = ? WHERE user_id = ?", [level, user.id]);
   dbRun("UPDATE users SET magic_tokens = ?, melee_tokens = ?, ranged_tokens = ? WHERE id = ?", [tokens.Magic || 0, tokens.Melee || 0, tokens.Ranged || 0, user.id]);
@@ -118,10 +118,11 @@ async function main() {
   // --- Manual: tokens spent at the start (forfeit refunds nothing), no coin ---
   {
     const { token, id } = await tier2Account("manual", 200, { Melee: 4 });
+    const coinBefore = tokensOf(id).coin;
     const s = await post(token, "/battle/manual/start", { mode: "coin", cls: "Stall" });
     check("A manual coin run spends the tokens at the start", s.status === 201 && tokensOf(id).melee_tokens === 2, JSON.stringify(s.data));
     await post(token, "/battle/manual/forfeit", {});
-    check("Forfeiting refunds nothing and pays nothing", tokensOf(id).melee_tokens === 2 && tokensOf(id).coin === 100);
+    check("Forfeiting refunds nothing and pays nothing", tokensOf(id).melee_tokens === 2 && tokensOf(id).coin === coinBefore);
   }
 
   check("All three coin ladders exist with distinct tokens", Object.keys(COIN_LADDERS).length === 3 && new Set(Object.values(COIN_LADDERS).map((d) => d.token)).size === 3);

@@ -13,6 +13,10 @@
 //      before the player needs their first teammate.
 //   3. Teammate 1 is granted, then the matchups ONLY it newly covers.
 //   4. Teammate 2 is granted, then the matchups it covers (including any teammate 1 doesn't).
+// A Magic starter's FIRST teammate has to be able to farm the token it levels with: Magic tokens drop from
+// the Ranged ladder, which a Magic fighter can't beat but a Melee fighter (100%) or a Ranged one (~50%, a
+// mirror) can. So Water and Nature get a Ranged first partner, and Fire gets its Melee one (Stab) early --
+// all by level 4-5, before the enemy-level scaling makes the starter alone unwinnable.
 // `teammateGrant` on an entry means "grant this teammate (auto-added to the roster, unslotted)
 // before this level's fight" -- see /campaign/attempt in index.js for where that actually runs.
 //
@@ -25,9 +29,9 @@ const TRACK = {
     { opponent: "Fire" },
     { opponent: "Slash" },
     { opponent: "Smash" },
-    { opponent: "Wark" },
+    { opponent: "Wark", teammateGrant: "Bow" },
     { opponent: "Stab" },
-    { opponent: "Nature", teammateGrant: "Fire" },
+    { opponent: "Nature" },
     { opponent: "Bow", teammateGrant: "Slash" },
     { opponent: "HeavyCrossbow" },
     { opponent: "LightCrossbow" },
@@ -36,9 +40,9 @@ const TRACK = {
     { opponent: "Nature" },
     { opponent: "Stab" },
     { opponent: "Slash" },
-    { opponent: "Smash" },
+    { opponent: "Smash", teammateGrant: "Stab" },
     { opponent: "Wark" },
-    { opponent: "Water", teammateGrant: "Stab" },
+    { opponent: "Water" },
     { opponent: "Bow" },
     { opponent: "HeavyCrossbow", teammateGrant: "Water" },
     { opponent: "LightCrossbow" },
@@ -48,7 +52,7 @@ const TRACK = {
     { opponent: "Smash" },
     { opponent: "Stab" },
     { opponent: "Slash" },
-    { opponent: "Fire", teammateGrant: "Water" },
+    { opponent: "Fire", teammateGrant: "HeavyCrossbow" },
     { opponent: "Wark" },
     { opponent: "Bow", teammateGrant: "Slash" },
     { opponent: "HeavyCrossbow" },

@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS users (
   -- the small fixed set ladder_policy's own flat columns cover. NULL means nothing purchased yet
   -- (game/tactics.js's parseUnlocks treats NULL the same as an explicit empty/default blob).
   tactics_unlocks_json TEXT,
+  -- Which tutorial popups (see showTutorialPopup in index.html and STRINGS.tutorial) this account
+  -- has already been shown, as a JSON array of string keys, e.g. ["firstCampaign","tacticsUnlocked"].
+  -- Unlike firstCampaign's own mandatory-gate trigger (which is inherently one-shot -- once a
+  -- roster exists, that code path never runs again), every newer tutorial moment is tied to a
+  -- level/tier threshold that stays true forever once crossed, so without this list the popup
+  -- would refire on every dashboard poll after the threshold is met. NULL is treated as an empty
+  -- list (see index.js's /tutorials/seen).
+  tutorials_seen TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -99,6 +107,10 @@ CREATE TABLE IF NOT EXISTS characters (
   name TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Every character lookup in index.js filters by user_id (the roster, the active team, battle
+-- setup, ...) -- without this, each one is a full table scan that gets slower as the playerbase
+-- grows, not just as one player's own roster grows.
+CREATE INDEX IF NOT EXISTS idx_characters_user ON characters(user_id);
 
 -- Team slots (see game/teams.js): saved presets of a complete team + each character's tactics
 -- for it. `members_json` is the snapshot; for the ACTIVE team the live characters rows
@@ -111,6 +123,7 @@ CREATE TABLE IF NOT EXISTS teams (
   members_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE INDEX IF NOT EXISTS idx_teams_user ON teams(user_id);
 
 -- One row per resolved battle, for history/audit -- the full turn log is stored as JSON text
 -- (matches the shape capture_battle.js already produces) so a real client can replay it later
@@ -118,12 +131,21 @@ CREATE TABLE IF NOT EXISTS teams (
 CREATE TABLE IF NOT EXISTS battles (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id),
-  opponent_kind TEXT NOT NULL,   -- 'campaign' | 'ladder_magic' | 'ladder_melee' | 'ladder_ranged' | 'ladder_magic_streak' | 'ladder_melee_streak' | 'ladder_ranged_streak' | 'ai_preset' (legacy MVP spar); 'pvp_user' once real PvP exists
-  opponent_ref TEXT,             -- e.g. preset name/tier
+  opponent_kind TEXT NOT NULL,   -- 'campaign' | 'ladder_magic' | 'ladder_melee' | 'ladder_ranged' | 'ladder_magic_streak' | 'ladder_melee_streak' | 'ladder_ranged_streak' | 'ai_preset' (legacy MVP spar) | 'pvp_user' (a real duel, see duelChallenges.js)
+  opponent_ref TEXT,             -- e.g. preset name/tier; for 'pvp_user' the duel's format tag, e.g. "tier3"
+  -- Which real account was the OTHER side of a 'pvp_user' duel -- NULL for every other opponent_kind
+  -- (a bot has no users row). Two rows are written per duel, one per participant (see index.js's
+  -- saveDuelBattle and battleEngine.js's mirrorBattleResult) -- each row's own user_id is always
+  -- "L" in that row's turn_log_json, same convention as every other opponent_kind already follows.
+  opponent_user_id INTEGER REFERENCES users(id),
   winner TEXT NOT NULL,          -- 'L' | 'R' | 'draw' (L is always the requesting user's side)
   turn_log_json TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- The battle history list (GET /battles) and every single-battle fetch filter by user_id --
+-- this table grows without bound (a row per fight, forever), so this is the index that matters
+-- most as the playerbase and its play history grow.
+CREATE INDEX IF NOT EXISTS idx_battles_user ON battles(user_id);
 
 -- At most one active PvE ladder streak per account (user_id is the PK, not just a foreign key) --
 -- its existence at all IS "a bank/push decision is currently pending" (see index.js's
@@ -180,6 +202,13 @@ CREATE TABLE IF NOT EXISTS market_orders (
   status TEXT NOT NULL DEFAULT 'open',  -- 'open' | 'filled' | 'cancelled'
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Covers both hot paths against this table: the matching engine's own lookup (status + side +
+-- token_type + a price comparison) and the order-book GROUP BY price index.js builds for
+-- GET /market/book/:tokenType -- column order matters here (leftmost-prefix rule), so it's built
+-- exactly matching those WHERE clauses' own filter order, price last since it's a range/sort, not
+-- an equality filter.
+CREATE INDEX IF NOT EXISTS idx_market_orders_book ON market_orders(token_type, side, status, price);
+CREATE INDEX IF NOT EXISTS idx_market_orders_user ON market_orders(user_id);
 
 -- One row per match. Executes at the RESTING order's price (the one already in the book), the
 -- standard maker's-price rule -- see index.js's matching function for why that means a buyer

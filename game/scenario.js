@@ -113,7 +113,10 @@ function resolveTeamAction(spec, fighter) {
 // take a real, non-switching action -- a switch is atomic and Taunt's interception is already
 // its own mini-turn, so neither has a well-defined "half turn" to report. Receives the mid-turn
 // team snapshot in the same {teamL, activeL, teamR, activeR} shape resolveTeamTurn itself uses.
-function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway) {
+// forcedFirstSide ("L" | "R" | undefined): replay-only override for resolveTurnHarness's speed-tie
+// coin flip -- see its own comment in battle-prototype.jsx. Forwarded to every resolveTurnHarness
+// call in this function (including the taunt-intercept branches, which can tie exactly the same way).
+function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirstSide) {
   let { teamL, activeL, teamR, activeR } = state;
   teamL = teamL.map((f) => ({ ...f })); teamR = teamR.map((f) => ({ ...f }));
   const leftSwitching = actionL.kind === "switch";
@@ -134,7 +137,7 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway) {
   if (leftSwitching) {
     if (actionR.effect === "taunt") {
       const tauntRaw = { ...actionR, effect: undefined };
-      const hit = resolveTurnHarness(leftFighter, rightFighter, NO_OP, tauntRaw, turnNum);
+      const hit = resolveTurnHarness(leftFighter, rightFighter, NO_OP, tauntRaw, turnNum, undefined, forcedFirstSide);
       preLog.push(`[Taunt intercepts the switch]`, ...hit.turnLog.slice(1));
       teamL[activeL] = hit.left; teamR[activeR] = hit.right;
       newActiveL = actionL.targetIndex;
@@ -148,7 +151,7 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway) {
   } else if (rightSwitching) {
     if (actionL.effect === "taunt") {
       const tauntRaw = { ...actionL, effect: undefined };
-      const hit = resolveTurnHarness(leftFighter, rightFighter, tauntRaw, NO_OP, turnNum);
+      const hit = resolveTurnHarness(leftFighter, rightFighter, tauntRaw, NO_OP, turnNum, undefined, forcedFirstSide);
       preLog.push(`[Taunt intercepts the switch]`, ...hit.turnLog.slice(1));
       teamL[activeL] = hit.left; teamR[activeR] = hit.right;
       newActiveR = actionR.targetIndex;
@@ -168,7 +171,7 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway) {
         onHalfway({ firstSide: mid.firstSide, teamL: midTeamL, activeL, teamR: midTeamR, activeR, logSoFar: mid.logSoFar });
       }
     : undefined;
-  const result = resolveTurnHarness(leftFighter, rightFighter, effL, effR, turnNum, midTurnHandler);
+  const result = resolveTurnHarness(leftFighter, rightFighter, effL, effR, turnNum, midTurnHandler, forcedFirstSide);
   const fullLog = leftSwitching || rightSwitching ? [...preLog, ...result.turnLog.slice(1)] : result.turnLog;
   teamL[newActiveL] = result.left; teamR[newActiveR] = result.right;
   return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: fullLog, winner: teamWinner(teamL, teamR) };
