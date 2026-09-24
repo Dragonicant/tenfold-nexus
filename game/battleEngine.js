@@ -14,14 +14,18 @@ const { kitLocked } = require("./tiers.js");
 // battle can be replayed in battle-replay-viewer.html exactly like an AI-preset matchup can --
 // this is what schema.sql's turn_log_json comment already promises ("matches the shape
 // capture_battle.js already produces") but wasn't actually true until this was added.
+//
+// `persists`: non-volatile -- survives switching out (only Cleanse removes it). The rest are
+// volatile and clear on switch-out. replayFormat.js's PERSISTENT_STATUSES mirrors this for the
+// pages' status chips; tests/tests.js checks the two agree.
 const STATUS_FLAGS = [
-  { key: "frozen", label: "Frozen" },
-  { key: "stunnedActive", label: "Stunned" },
-  { key: "chilled", label: "Chilled" },
-  { key: "slowActive", label: "Slowed" },
-  { key: "hamstrungActive", label: "Hamstrung" },
-  { key: "grappleActive", label: "Grappled" },
-  { key: "toxinActive", label: "Toxin" },
+  { key: "frozen", label: "Frozen", persists: true },
+  { key: "stunnedActive", label: "Stunned", persists: true },
+  { key: "chilled", label: "Chilled", persists: false },
+  { key: "slowActive", label: "Slowed", persists: false },
+  { key: "hamstrungActive", label: "Hamstrung", persists: false },
+  { key: "grappleActive", label: "Grappled", persists: false },
+  { key: "toxinActive", label: "Toxin", persists: true },
 ];
 function statusTagsFor(fighter) {
   return STATUS_FLAGS.filter(({ key }) => fighter[key]).map(({ label }) => label);
@@ -46,20 +50,25 @@ function computeFighterMoves(f) {
   // own basic only. Not just "no slot3/slot4 configured" -- Signature is otherwise always free
   // and unconditional, so it has to be excluded explicitly here, not by omission upstream.
   if (f.basicsOnly) return [opts.slot1];
-  const s3 = kitLocked(f, "slot3") ? null : opts.slot3choices.find((a) => a.id === f.slot3Id);
-  const s4 = kitLocked(f, "slot4") ? null : opts.slot4choices.find((a) => a.id === f.slot4Id);
-  // Signature unlocks at level 11, the same level Tactics does (see tactics-system-spec.md) --
-  // gated only for real player characters (`isPlayerCharacter`, set by index.js when building a
-  // battle setup from an owned `characters` row). Procedurally generated NPC opponents never carry
-  // that flag and never carry a meaningful `level` either (rosterGenerator.js doesn't set one, so
-  // it defaults to makeFighter's `level = 1`) -- gating on level here unconditionally would have
-  // silently stripped Signature from every NPC in the game instead of just under-11 players.
-  // The same gating covers Slot 3 (21), Slot 4 (31) and Special (41) -- see game/tiers.js.
+  // Slot 3/4 aren't gated here at all -- f.slot3Id/f.slot4Id simply won't be set yet if the
+  // account's tier hasn't reached KIT_TIER_UNLOCKS.slot3/slot4 (see toPlayerFighterSetup in
+  // index.js/localApi.js for the player side, rosterGenerator.js's slotFor for NPCs), so an
+  // unlocked id just fails to .find() and drops out below. No account tier exists on a battle-time
+  // fighter object to check here even if it wanted to.
+  const s3 = opts.slot3choices.find((a) => a.id === f.slot3Id);
+  const s4 = opts.slot4choices.find((a) => a.id === f.slot4Id);
+  // Signature unlocks at level 11, the same level Tactics and Boots do (see tactics-system-spec.md
+  // and index.js's toPlayerFighterSetup) -- gated only for real player characters
+  // (`isPlayerCharacter`, set by index.js when building a battle setup from an owned `characters`
+  // row). Procedurally generated NPC opponents never carry that flag and never carry a meaningful
+  // `level` either (rosterGenerator.js doesn't set one, so it defaults to makeFighter's
+  // `level = 1`) -- gating on level here unconditionally would have silently stripped Signature
+  // from every NPC in the game instead of just under-11 players.
   const signatureLocked = kitLocked(f, "slot2");
   return [opts.slot1, signatureLocked ? null : opts.slot2, s3, s4].filter(Boolean);
 }
 function computeFighterSpecial(f) {
-  if (f.basicsOnly || kitLocked(f, "special")) return null;
+  if (f.basicsOnly) return null;
   const opts = abilityOptions({ cls: f.cls, aff: f.aff });
   return !f.specialUsed ? opts.specialChoices.find((a) => a.id === f.specialId) : null;
 }
@@ -308,11 +317,12 @@ function mirrorBattleResult(result) {
     startTeamR: result.startTeamL, startActiveR: result.startActiveL,
     finalTeamL: result.finalTeamR, finalActiveL: result.finalActiveR,
     finalTeamR: result.finalTeamL, finalActiveR: result.finalActiveL,
+    forfeit: result.forfeit, // a forfeited duel's winner isn't derivable from its actionLog (see index.js's expandLeanRecord)
   };
 }
 
 module.exports = {
   runBattle, runBattleFromTeams, replayBattleFromLog, instantiateTeams, instantiateSide, snapshotSide,
   computeFighterMoves, computeFighterSpecial, computeSwitchTargets,
-  chooseAction, chooseForcedSwitch, resolveSubmittedActionId, mirrorBattleResult,
+  chooseAction, chooseForcedSwitch, resolveSubmittedActionId, mirrorBattleResult, STATUS_FLAGS,
 };

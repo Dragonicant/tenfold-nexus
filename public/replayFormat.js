@@ -30,16 +30,19 @@ function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-const DAMAGE_LINE_RE = /^([LR]): (.+?): Power ([\d.]+) x 100\/Def\(([\d.]+)\)((?: x [A-Za-z]+ x[\d.]+)*) = (\d+) dmg$/;
+// "Power 120 (base 100, First strike x1.2, Power Boots x1.1)" -- the parenthetical is present only
+// when something adjusted the move's base Power (see resolveAttack's powerNotes in harness.js).
+const DAMAGE_LINE_RE = /^([LR]): (.+?): Power ([\d.]+)(?: \(base ([\d.]+), ([^)]*)\))? x 100\/Def\(([\d.]+)\)((?: x [A-Za-z]+ x[\d.]+)*) = (\d+) dmg$/;
 function parseDamageLine(line) {
   const m = line.match(DAMAGE_LINE_RE);
   if (!m) return null;
-  const [, side, actionName, power, defVal, multsRaw, dmg] = m;
+  const [, side, actionName, power, basePower, powerNotesRaw, defVal, multsRaw, dmg] = m;
   const mults = [];
   const multRe = /x ([A-Za-z]+) x([\d.]+)/g;
   let mm;
   while ((mm = multRe.exec(multsRaw))) mults.push({ label: mm[1], value: mm[2] });
-  return { side, actionName, power, defVal, mults, dmg };
+  const powerNotes = powerNotesRaw ? powerNotesRaw.split(", ") : [];
+  return { side, actionName, power, basePower: basePower || power, powerNotes, defVal, mults, dmg };
 }
 
 // Each entry is keyed to the formula term it explains (data-key in buildFormulaHtml below), so
@@ -54,7 +57,13 @@ const MULT_EXPLAIN = {
 // Always shown, not just for whichever multipliers happened to apply -- the "100" sitting right
 // next to "Power" looks like it could be related to it at a glance, when it's actually a flat
 // constant baked into every single hit in the game, completely unrelated to which move is used.
+//
+// DAMAGE_SCALE is the flat 2.0 resolveAttack (harness.js) multiplies every hit by. The engine's log
+// line leaves it out, so it's added back here -- without it the displayed terms didn't multiply out
+// to the displayed damage. tests/tests.js recomputes real engine hits from these terms to keep it so.
+const DAMAGE_SCALE = 2;
 const ALWAYS_EXPLAIN = [
+  { key: "scale", text: `The leading ${DAMAGE_SCALE} is a constant: every hit in the game is doubled.` },
   { key: "power", text: "Move Power: the attack's Power for this hit." },
   { key: "const", text: "The numerator, 100, is a constant." },
   { key: "def", text: "Def: the target's effective Defense (includes +1% for each level the target has over the attacker)." },
@@ -63,16 +72,22 @@ const ALWAYS_EXPLAIN = [
 function buildFormulaHtml(parsed) {
   const { actionName, power, defVal, mults, dmg } = parsed;
   const terms = [
+    `<span class="formula-constant">${DAMAGE_SCALE}</span>`,
     `<span class="formula-term-label">Move Power</span> <b>${power}</b>`,
     `<span class="formula-frac"><span class="formula-num formula-constant" data-key="const">100</span><span class="formula-den" data-key="def">Def <b>${defVal}</b></span></span>`,
     ...mults.map((m) => `${m.label} <b>${m.value}</b>`),
   ];
-  // Keys line up 1:1 with the legend entries below (power, const, def, then each multiplier's
-  // label) -- the fraction's two halves carry their own keys, since they're explained separately.
-  const termKeys = ["power", null, ...mults.map((m) => m.label)];
+  // Keys line up 1:1 with the legend entries below (scale, power, const, def, then each
+  // multiplier's label) -- the fraction's two halves carry their own keys, since they're explained separately.
+  const termKeys = ["scale", "power", null, ...mults.map((m) => m.label)];
   const expr = terms.map((t, i) => `<span class="formula-term"${termKeys[i] ? ` data-key="${termKeys[i]}"` : ""}>${t}</span>`).join('<span class="formula-op">&times;</span>')
     + `<span class="formula-op">=</span><span class="formula-result"><b>${dmg}</b> dmg</span>`;
-  const legend = [...ALWAYS_EXPLAIN, ...mults.map((m) => MULT_EXPLAIN[m.label] && { key: m.label, text: MULT_EXPLAIN[m.label] }).filter(Boolean)];
+  // When something adjusted the move's base Power, say what -- otherwise e.g. a first-strike bonus
+  // is indistinguishable from boots.
+  const powerLegend = parsed.powerNotes.length
+    ? { key: "power", text: `Move Power: base <b>${escapeHtml(parsed.basePower)}</b>, then ${parsed.powerNotes.map((n) => `<b>${escapeHtml(n)}</b>`).join(", ")} -- all folded into this hit's Power.` }
+    : ALWAYS_EXPLAIN.find((l) => l.key === "power");
+  const legend = [...ALWAYS_EXPLAIN.map((l) => (l.key === "power" ? powerLegend : l)), ...mults.map((m) => MULT_EXPLAIN[m.label] && { key: m.label, text: MULT_EXPLAIN[m.label] }).filter(Boolean)];
   return `<div class="formula-title">${escapeHtml(actionName)}</div><div class="formula-expr">${expr}</div>`
     + `<div class="formula-legend">${legend.map((l) => `<div data-key="${l.key}">${l.text}</div>`).join("")}</div>`;
 }
@@ -86,9 +101,51 @@ function formatLogLine(line) {
   return `<div class="line">${escapeHtml(parsed.side)}: ${escapeHtml(parsed.actionName)}: <button type="button" class="dmg-reveal" data-line="${escapeHtml(line)}">${parsed.dmg} dmg</button></div>`;
 }
 
+// Status chips, shared by every place a fighter's statuses show (the replay viewer, the inline
+// auto-replay, manual battles and duels). Volatile statuses (clear on switch-out) get a dashed
+// outline; non-volatile ones (survive switching, only Cleanse removes them) a solid outline and a
+// pin. Mirrors STATUS_FLAGS' `persists` in game/battleEngine.js -- tests/tests.js checks they agree.
+const PERSISTENT_STATUSES = new Set(["Frozen", "Stunned", "Toxin"]);
+function statusChipHtml(label) {
+  const persists = PERSISTENT_STATUSES.has(label);
+  const title = persists ? STRINGS.replay.statusPersistsTitle(label) : STRINGS.replay.statusVolatileTitle(label);
+  return `<span class="status-chip ${persists ? "persists" : "volatile"}" title="${escapeHtml(title)}">`
+    + `${persists ? '<span class="status-pin" aria-hidden="true">📌</span>' : ""}${escapeHtml(label)}</span>`;
+}
+
+// A second, "static" flavor of the same term/legend/highlight display -- for explaining a GENERAL
+// mechanic (e.g. the Guide's Speed formula) rather than one resolved hit's real numbers, so there's
+// no log line to parse. `def` is pre-built by the caller: { title, terms: [{key, text}], legend:
+// [{key, text}] }. Every real value quoted in a def's legend must trace back to game/harness.js
+// (same rule DESIGN.md's guide numbers already follow) -- see STATIC_FORMULAS below.
+function buildStaticFormulaHtml(def) {
+  const expr = def.terms.map((t) => `<span class="formula-term" data-key="${t.key}">${t.text}</span>`).join('<span class="formula-op">+</span>');
+  return `<div class="formula-title">${escapeHtml(def.title)}</div><div class="formula-expr">${expr}</div>`
+    + `<div class="formula-legend">${def.legend.map((l) => `<div data-key="${l.key}">${l.text}</div>`).join("")}</div>`;
+}
+
+// Speed for the turn (see computeTurnSpeed/getStatusSpeedMod in harness.js): status effects +
+// boots + whatever the chosen move itself nudges this turn. All three additive, no multipliers.
+const STATIC_FORMULAS = {
+  speed: {
+    title: "Speed for the turn",
+    terms: [
+      { key: "status", text: '<span class="formula-term-label">Status Effects</span>' },
+      { key: "boots", text: '<span class="formula-term-label">Boots</span>' },
+      { key: "move", text: '<span class="formula-term-label">Move</span>' },
+    ],
+    legend: [
+      { key: "status", text: "Status Effects: whichever are currently active, all added together -- Haste <b>+3</b>, Slow <b>-3</b>, Frozen <b>-3</b>, Stunned <b>-3</b>, Insanity <b>+3</b>." },
+      { key: "boots", text: "Boots: Fast <b>+3</b>, Power <b>+0</b>, Tank <b>-3</b>." },
+      { key: "move", text: "Move: only a handful of basics carry their own fixed nudge this turn (e.g. Bow <b>+2</b>, Water <b>+1</b>, Heavy Crossbow <b>-2</b>, Smash <b>-3</b>) -- everything else is <b>+0</b>. A few non-basic moves apply their own fixed penalty the same way (Impale <b>-1</b>, Nature's Callus/Riposte <b>-9</b>)." },
+    ],
+  },
+};
+
 // ---- Tooltip singleton: one #formula-tooltip element per page, positioned next to whichever
-// dmg-reveal button was clicked. initFormulaTooltip is idempotent -- safe to call more than once
-// (e.g. if a page re-renders its whole shell) since it guards against double-attaching listeners. ----
+// dmg-reveal/formula-reveal button was clicked. initFormulaTooltip is idempotent -- safe to call
+// more than once (e.g. if a page re-renders its whole shell) since it guards against double-
+// attaching listeners. ----
 let __formulaTooltipEl = null;
 let __formulaTooltipBtn = null;
 let __formulaTooltipInited = false;
@@ -96,10 +153,7 @@ function hideFormulaTooltip() {
   if (__formulaTooltipEl) __formulaTooltipEl.style.display = "none";
   __formulaTooltipBtn = null;
 }
-function showFormulaTooltip(btn) {
-  const parsed = parseDamageLine(btn.getAttribute("data-line"));
-  if (!parsed || !__formulaTooltipEl) return;
-  __formulaTooltipEl.innerHTML = buildFormulaHtml(parsed);
+function positionFormulaTooltip(btn) {
   __formulaTooltipEl.style.display = "block";
   __formulaTooltipBtn = btn;
   const r = btn.getBoundingClientRect();
@@ -108,6 +162,18 @@ function showFormulaTooltip(btn) {
   let top = r.bottom + 6 + th > window.innerHeight ? r.top - th - 6 : r.bottom + 6;
   __formulaTooltipEl.style.left = `${Math.max(12, left)}px`;
   __formulaTooltipEl.style.top = `${Math.max(12, top)}px`;
+}
+function showFormulaTooltip(btn) {
+  const parsed = parseDamageLine(btn.getAttribute("data-line"));
+  if (!parsed || !__formulaTooltipEl) return;
+  __formulaTooltipEl.innerHTML = buildFormulaHtml(parsed);
+  positionFormulaTooltip(btn);
+}
+function showStaticFormulaTooltip(btn) {
+  const def = STATIC_FORMULAS[btn.getAttribute("data-formula")];
+  if (!def || !__formulaTooltipEl) return;
+  __formulaTooltipEl.innerHTML = buildStaticFormulaHtml(def);
+  positionFormulaTooltip(btn);
 }
 function initFormulaTooltip(tooltipEl) {
   __formulaTooltipEl = tooltipEl;
@@ -126,11 +192,18 @@ function initFormulaTooltip(tooltipEl) {
   document.addEventListener("mouseover", (e) => setHighlight(e, true));
   document.addEventListener("mouseout", (e) => setHighlight(e, false));
   document.addEventListener("click", (e) => {
-    const btn = e.target.closest(".dmg-reveal");
-    if (btn) {
+    const dmgBtn = e.target.closest(".dmg-reveal");
+    if (dmgBtn) {
       e.stopPropagation();
-      if (__formulaTooltipEl.style.display === "block" && __formulaTooltipBtn === btn) { hideFormulaTooltip(); return; }
-      showFormulaTooltip(btn);
+      if (__formulaTooltipEl.style.display === "block" && __formulaTooltipBtn === dmgBtn) { hideFormulaTooltip(); return; }
+      showFormulaTooltip(dmgBtn);
+      return;
+    }
+    const staticBtn = e.target.closest(".formula-reveal");
+    if (staticBtn) {
+      e.stopPropagation();
+      if (__formulaTooltipEl.style.display === "block" && __formulaTooltipBtn === staticBtn) { hideFormulaTooltip(); return; }
+      showStaticFormulaTooltip(staticBtn);
       return;
     }
     if (!e.target.closest("#formula-tooltip")) hideFormulaTooltip();

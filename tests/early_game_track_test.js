@@ -2,6 +2,7 @@
 // 1-10, including the boss) early-game-track run for one starter, checking the fixed schedule,
 // teammate auto-grants, boss fight, and tier progression all behave as designed. Requires the
 // server to already be running on :3001 (node index.js). Run: node tests/early_game_track_test.js
+const { uid, testName } = require("./testNames.js");
 const { TRACK, TIER1_BOSS } = require("../game/earlyGameTrack.js");
 const { run: dbRun, get: dbGet } = require("../db.js");
 const STARTER_CLASS = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
@@ -25,8 +26,8 @@ async function api(token, path, options = {}) {
 }
 
 async function runStarter(starterAff) {
-  const suffix = `${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
-  const username = `track_${starterAff.toLowerCase()}_${suffix}`;
+  const suffix = uid();
+  const username = `tr_${starterAff.toLowerCase().slice(0, 4)}_${suffix}`;
   const token = await signup(username);
   const userId = dbGet("SELECT id FROM users WHERE username = ?", [username]).id;
   // Every campaign attempt now starts a 3-minute cooldown (see ladder-streak-system-spec.md) --

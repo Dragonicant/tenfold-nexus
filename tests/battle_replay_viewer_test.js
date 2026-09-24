@@ -19,6 +19,8 @@ async function main() {
   // without a real fetch behind it, so inline the same file's content directly instead.
   const stringsJs = fs.readFileSync(path.join(__dirname, "..", "public", "strings.js"), "utf8");
   html = html.replace('<script src="strings.js"></script>', `<script>${stringsJs}</script>`);
+  const replayFormatJs = fs.readFileSync(path.join(__dirname, "..", "public", "replayFormat.js"), "utf8");
+  html = html.replace('<script src="replayFormat.js"></script>', () => `<script>${replayFormatJs}</script>`);
   const dom = new JSDOM(html, { runScripts: "dangerously", url: "http://localhost/" });
   const { window } = dom;
 

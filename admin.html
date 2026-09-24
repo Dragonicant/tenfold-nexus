@@ -83,10 +83,8 @@
 <body>
 
 <div id="gate">
-  <h2 style="margin:0">Server Health</h2>
   <input id="token-input" type="password" placeholder="Admin token" autocomplete="off">
   <button id="token-submit">Unlock</button>
-  <p>Find your token in the server's own console/log output on startup (or wherever <code>ADMIN_TOKEN</code> is set). Stored only in this browser's localStorage.</p>
   <p id="gate-error" style="color:#f87171"></p>
 </div>
 
@@ -354,14 +352,24 @@ async function selectPlayer(id) {
 }
 
 function renderPlayerDetail(data) {
-  const { user, roster, battles, openOrders, trades, streak } = data;
+  const { user, roster, battles, openOrders, trades, streak, bossClears } = data;
   const detail = document.getElementById("player-detail");
+
+  // Time-to-clear is cumulative from account creation; the "since previous" column is the gap from
+  // the prior tier's clear (or from creation for the first row), i.e. how long that tier itself took.
+  const bossRows = bossClears.length ? bossClears.map((b, i) => `
+    <tr>
+      <td>Tier ${b.tier}</td>
+      <td>${new Date(b.cleared_at + "Z").toLocaleString()}</td>
+      <td class="num">${fmtDuration(Math.max(0, b.secondsSinceCreation))}</td>
+      <td class="num">${fmtDuration(Math.max(0, b.secondsSinceCreation - (i > 0 ? bossClears[i - 1].secondsSinceCreation : 0)))}</td>
+    </tr>`).join("") : `<tr><td colspan="4" class="empty">No tier bosses cleared yet.</td></tr>`;
 
   const rosterRows = roster.length ? roster.map((c) => `
     <tr>
       <td>${esc(c.name || (c.aff + " " + c.cls))}<span class="badge">${esc(c.cls)}/${esc(c.aff)}</span></td>
       <td class="num">${c.level}</td>
-      <td>${c.slot_position != null ? "Active #" + c.slot_position : "Bench"}</td>
+      <td>${c.slot_position != null ? "Active #" + esc(String(c.slot_position)) : "Bench"}</td>
       <td>${esc(c.boots || "—")}</td>
     </tr>`).join("") : `<tr><td colspan="4" class="empty">No characters yet.</td></tr>`;
 
@@ -404,6 +412,11 @@ function renderPlayerDetail(data) {
     </div>
 
     ${streak ? `<div class="detail-section"><h3>Pending ladder streak decision</h3><p>${esc(streak.ladder_class)} Tier ${streak.tier}, depth ${streak.depth}${streak.pending_intent ? " (committed to " + esc(streak.pending_intent) + ")" : ""} -- decides by ${new Date(streak.decision_deadline).toLocaleString()}</p></div>` : ""}
+
+    <div class="detail-section">
+      <h3>Tier boss clears (${bossClears.length}/10)</h3>
+      <table><thead><tr><th>Boss</th><th>First cleared</th><th>Since account created</th><th>Since previous clear</th></tr></thead><tbody>${bossRows}</tbody></table>
+    </div>
 
     <div class="detail-section">
       <h3>Roster (${roster.length})</h3>

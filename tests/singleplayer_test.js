@@ -9,6 +9,7 @@
 // (also wired up as: npm run test:singleplayer)
 const fs = require("fs");
 const path = require("path");
+const vm = require("vm");
 
 let passed = 0, failed = 0;
 function check(name, cond, detail) {
@@ -104,6 +105,13 @@ async function main() {
 
     const duelChallenges = await api("/duel/challenges");
     check("no one's challenged you and you haven't challenged anyone", duelChallenges.incoming.length === 0 && duelChallenges.outgoing.length === 0, JSON.stringify(duelChallenges));
+    check("you're never in a live duel", duelChallenges.inDuel === false, JSON.stringify(duelChallenges));
+    await api("/duel/battle")
+      .then(() => check("there's no live duel to fetch", false))
+      .catch((e) => check("there's no live duel to fetch", /No duel in progress/.test(e.message), e.message));
+    await api("/duel/battle/action", { method: "POST", body: JSON.stringify({ actionId: "basic_own" }) })
+      .then(() => check("a duel action is rejected", false))
+      .catch((e) => check("a duel action is rejected", /No duel in progress/.test(e.message), e.message));
     await api("/duel/matchup/1")
       .then(() => check("checking a duel matchup is rejected", false))
       .catch((e) => check("checking a duel matchup is rejected", /real opponent/.test(e.message), e.message));
@@ -227,31 +235,57 @@ async function main() {
       const r = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Magic" }) });
       check(`Tier ${tier} ladder opponent is level ${expected}`, r.record.initial.right.active.level === expected, JSON.stringify(r.record.initial.right.active));
     }
+
+    // Ladder tier picker: a Tier 3 player can fight the Tier 1 ladder, at Tier 1's size/level/rewards.
+    const fresh = () => { const sv = JSON.parse(store[key]); sv.user.cooldown_ends_at = null; sv.user.queued_action_json = null; sv.ladderStreak = null; store[key] = JSON.stringify(sv); };
+    const tierRejected = await api("/ladder/tier", { method: "POST", body: JSON.stringify({ tier: 4 }) }).then(() => false).catch(() => true);
+    check("a ladder tier above your current tier is rejected", tierRejected);
+    await api("/ladder/tier", { method: "POST", body: JSON.stringify({ tier: 1 }) });
+    check("/me reports the chosen lower ladder tier", (await api("/me")).user.ladderTier === 1);
+    fresh();
+    const low = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Magic" }) });
+    check("a lower-tier ladder fights that tier's opponent level", low.record.initial.right.active.level === 1, JSON.stringify(low.record.initial.right.active));
+    check("a lower-tier ladder uses that tier's team size", low.record.initial.left.bench.length === 1, `bench=${low.record.initial.left.bench.length}`);
+    check("a lower-tier ladder win pays that tier's reward", low.winner !== "L" || low.tokensAwarded === 1, `tokens=${low.tokensAwarded}`);
+    // Coin ladders follow the same choice (at that tier's cost/payout), but never below Tier 2.
+    const coinRun = async (ladderTier) => {
+      const sv = JSON.parse(store[key]); sv.user.melee_tokens = 100; store[key] = JSON.stringify(sv);
+      await api("/ladder/tier", { method: "POST", body: JSON.stringify({ tier: ladderTier }) });
+      fresh();
+      return api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role: "Stall" }) });
+    };
+    const c2 = await coinRun(2);
+    check("a lower-tier coin run costs that tier's tokens", c2.tokensSpent === 2, `spent=${c2.tokensSpent}`);
+    check("a lower-tier coin run fights that tier's team size", c2.record.initial.left.bench.length === 2, `bench=${c2.record.initial.left.bench.length}`);
+    const c1 = await coinRun(1);
+    check("a Tier 1 ladder choice runs coin ladders at Tier 2 (their minimum)", c1.tokensSpent === 2 && c1.record.initial.left.bench.length === 2, `spent=${c1.tokensSpent} bench=${c1.record.initial.left.bench.length}`);
+    const c3 = await coinRun(3);
+    check("at your current tier, coin runs cost your current tier's tokens", c3.tokensSpent === 3, `spent=${c3.tokensSpent}`);
+
+    await api("/ladder/tier", { method: "POST", body: JSON.stringify({ tier: 3 }) });
+    check("picking your current tier clears the choice", JSON.parse(store[key]).user.ladder_tier === null && (await api("/me")).user.ladderTier === 3);
   }
 
-  // ---- Picking another action while a Bank/Push decision is pending banks it (no hunting for the panel) ----
+  // ---- Bank/Push is FROZEN (owner's call: built but not properly implemented yet) -- every ladder
+  // win pays out and ends immediately regardless of level, and Ladder Policy stays refused. The
+  // original "picking another action while a decision is pending banks it" behavior can't be
+  // exercised while frozen (no decision ever opens to pend); restore/extend that coverage once
+  // bankPushUnlocked (localApi.js) goes back to its real level-51 check. ----
   {
     const store51 = {};
     const key51 = "pbbg_singleplayer_save_v1";
     const api = freshBrowserGlobals(store51);
     await api("/signup", { method: "POST", body: JSON.stringify({ username: "Switcher" }) });
     await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Ranged", aff: "Bow" }) });
-    // Bank/Push decisions only open once a fighter is level 51 -- before that a ladder win just pays out.
-    const lockedWin = await (async () => { for (let i = 0; i < 30; i++) { await api("/dev/reset-cooldown", { method: "POST" }); const r = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) }); if (r.winner === "L") return r; } return null; })();
-    check("below level 51 a ladder win pays out but opens no Bank/Push decision", lockedWin && lockedWin.tokensAwarded > 0 && lockedWin.streak === null, JSON.stringify(lockedWin && lockedWin.streak));
+    const belowWin = await (async () => { for (let i = 0; i < 30; i++) { await api("/dev/reset-cooldown", { method: "POST" }); const r = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) }); if (r.winner === "L") return r; } return null; })();
+    check("below level 51 a ladder win pays out but opens no Bank/Push decision", belowWin && belowWin.tokensAwarded > 0 && belowWin.streak === null, JSON.stringify(belowWin && belowWin.streak));
     const meDrop = (await api("/me")).user;
-    check("the Ranged ladder drops MAGIC tokens (the class it counters), not its own", meDrop.magic_tokens > 0 && meDrop.ranged_tokens === 0 && lockedWin.tokenType === "Magic", JSON.stringify({ m: meDrop.magic_tokens, r: meDrop.ranged_tokens, t: lockedWin.tokenType }));
+    check("the Ranged ladder drops MAGIC tokens (the class it counters), not its own", meDrop.magic_tokens > 0 && meDrop.ranged_tokens === 0 && belowWin.tokenType === "Magic", JSON.stringify({ m: meDrop.magic_tokens, r: meDrop.ranged_tokens, t: belowWin.tokenType }));
     await api("/ladder/policies/unlock", { method: "POST" }).then(() => check("policy unlock is refused below level 51", false)).catch((e) => check("policy unlock is refused below level 51", /level 51/.test(e.message), e.message));
     { const sv = JSON.parse(store51[key51]); sv.characters.forEach((c) => { c.level = 51; }); store51[key51] = JSON.stringify(sv); }
-    let streak = null;
-    for (let i = 0; i < 8 && !streak; i++) {
-      await api("/dev/reset-cooldown", { method: "POST" });
-      streak = (await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) })).streak;
-    }
-    check("setup: reached a pending streak decision", !!streak);
-    const switched = await api("/campaign/attempt", { method: "POST" });
-    check("starting Campaign while a decision is pending succeeds instead of erroring", switched.queued === true || typeof switched.winner === "string", JSON.stringify(switched));
-    check("...and the pending streak was banked", (await api("/ladder/streak/status")).streak === null);
+    const aboveWin = await (async () => { for (let i = 0; i < 30; i++) { await api("/dev/reset-cooldown", { method: "POST" }); const r = await api("/ladder/streak/start", { method: "POST", body: JSON.stringify({ cls: "Ranged" }) }); if (r.winner === "L") return r; } return null; })();
+    check("even at level 51, Bank/Push stays frozen -- a win still just pays out and ends", aboveWin && aboveWin.tokensAwarded > 0 && aboveWin.streak === null, JSON.stringify(aboveWin && aboveWin.streak));
+    await api("/ladder/policies/unlock", { method: "POST" }).then(() => check("policy unlock stays refused at level 51 while frozen", false)).catch((e) => check("policy unlock stays refused at level 51 while frozen", /level 51/.test(e.message), e.message));
   }
 
   // ---- The save must never fail to write because replays piled up (localStorage is ~5 MB) ----
@@ -590,7 +624,7 @@ async function main() {
     const key = "pbbg_singleplayer_save_v1";
     const gm = freshBrowserGlobals().modules;
     const { bossTeamFor, bossLevel } = gm["bosses.js"];
-    const { teamSizeForTier, advanceCampaign, kitLocked } = gm["tiers.js"];
+    const { teamSizeForTier, advanceCampaign, kitLocked, KIT_TIER_UNLOCKS } = gm["tiers.js"];
     const { instantiateSide, computeFighterMoves, computeFighterSpecial, computeSwitchTargets } = gm["battleEngine.js"];
     const { chooseTacticsAction, validateRuleList, parseUnlocks } = gm["tactics.js"];
 
@@ -636,14 +670,86 @@ async function main() {
     check("Boss 4's Stab sweeper switches to Water against Fire and against Slash", vsFire.targetIndex === waterIdx && vsSlash.targetIndex === waterIdx);
     check("...but not against something that isn't its counter", vsSmash === null || !vsSmash.isSwitch);
 
-    // Kit unlock schedule for a PLAYER's fighter: Slot 3 at 21, Slot 4 at 31, Special at 41.
-    const kit = (level) => instantiateSide([{ cls: "Melee", aff: "Slash", boots: "Power", slot3: "berserk", slot4: "protect", special: "invincible", level, isPlayerCharacter: true }])[0];
-    const slotsAt = (level) => { const f = kit(level); return { moves: computeFighterMoves(f).length, special: !!computeFighterSpecial(f) }; };
-    check("a level-20 player has Slot 1 + Signature only", slotsAt(20).moves === 2 && !slotsAt(20).special);
-    check("Slot 3 opens at 21, Slot 4 at 31, Special at 41", slotsAt(21).moves === 3 && slotsAt(30).moves === 3 && slotsAt(31).moves === 4 && !slotsAt(40).special && slotsAt(41).special);
-    check("the same kit is never gated for a non-player fighter", !kitLocked({ level: 1 }, "special"));
-    const tactic = chooseTacticsAction(kit(20), enemyMelee, null, [], { rules: [{ condition: { type: "self_hp_below", value: 101 }, action: { type: "slot3" } }], fallback: { type: "slot1" } });
-    check("a Tactics rule for a still-locked Slot 3 is skipped (falls back to Slot 1)", tactic.id === "basic_own", JSON.stringify(tactic));
+    // Kit unlock schedule (owner's call, revisited): the PLAYER's own Slot 3/4/Special stayed
+    // level-gated (KIT_UNLOCK_LEVELS: 21/31/41, same as ever) -- an earlier pass moved them to the
+    // account's tier instead, but since a fighter's level cap is itself capped by
+    // campaign_levels_beaten, level 21/31/41 can only ever be reached once Tier 3/4/5 is already
+    // true anyway, so a separate tier check on the player's OWN gate would be redundant. Tier
+    // (KIT_TIER_UNLOCKS: 3/4/5) is real and still used, just for a DIFFERENT thing: the AI's own
+    // kit (rosterGenerator.js) and the announcement popup fire off account tier, independently of
+    // any one fighter's level -- see index.html's TUTORIAL_SCHEDULE. The engine itself still
+    // doesn't gate Slot 3/4/Special at all (that's decided upstream, in toPlayerFighterSetup, by
+    // simply not attaching the id); only Slot 2 (Signature) still gates in-engine, by level.
+    check("KIT_TIER_UNLOCKS (AI/popup schedule) is 3/4/5", KIT_TIER_UNLOCKS.slot3 === 3 && KIT_TIER_UNLOCKS.slot4 === 4 && KIT_TIER_UNLOCKS.special === 5, JSON.stringify(KIT_TIER_UNLOCKS));
+    const kit = (level, ids = {}) => instantiateSide([{ cls: "Melee", aff: "Slash", boots: "Power", slot3: ids.slot3 ?? null, slot4: ids.slot4 ?? null, special: ids.special ?? null, level, isPlayerCharacter: true }])[0];
+    const fullKit = { slot3: "berserk", slot4: "protect", special: "invincible" };
+    const slotsOf = (f) => ({ moves: computeFighterMoves(f).length, special: !!computeFighterSpecial(f) });
+    check("a level-11 fighter with no slot3/4/special ids equipped shows Slot 1 + Signature only", slotsOf(kit(11)).moves === 2 && !slotsOf(kit(11)).special);
+    check("the ENGINE itself doesn't level-gate Slot 3/4/Special -- it trusts whatever ids arrive, even at level 1", slotsOf(kit(1, fullKit)).moves === 3 && slotsOf(kit(1, fullKit)).special, JSON.stringify(slotsOf(kit(1, fullKit))));
+    check("...and Signature (Slot 2, still level-gated in-engine) joins them once this fighter is 11+", slotsOf(kit(11, fullKit)).moves === 4, JSON.stringify(slotsOf(kit(11, fullKit))));
+    check("Signature (Slot 2) is never gated for a non-player fighter", !kitLocked({ level: 1 }, "slot2"));
+    const tactic = chooseTacticsAction(kit(20, { slot4: "protect", special: "invincible" }), enemyMelee, null, [], { rules: [{ condition: { type: "self_hp_below", value: 101 }, action: { type: "slot3" } }], fallback: { type: "slot1" } });
+    check("a Tactics rule targeting Slot 3 when it isn't actually equipped (level not high enough upstream) falls back to Slot 1", tactic.id === "basic_own", JSON.stringify(tactic));
+
+    // End-to-end: confirm the REAL upstream gate (toPlayerFighterSetup, exercised via the actual
+    // manual-battle route, not a hand-built fighter dict) is level-based, not tier-based -- i.e.
+    // this specific hybrid the owner asked for actually took effect, not just the engine's own
+    // (unchanged) trust-what-arrives behavior tested above.
+    {
+      const storeK = {};
+      const apiK = freshBrowserGlobals(storeK);
+      await apiK("/signup", { method: "POST", body: JSON.stringify({ username: "KitGate" }) });
+      await apiK("/characters", { method: "POST", body: JSON.stringify({ cls: "Melee", aff: "Slash" }) });
+      const svK = JSON.parse(storeK[key]);
+      svK.user.tier = 5; svK.user.campaign_levels_beaten = 40; svK.characters[0].level = 1;
+      svK.characters[0].slot3 = "berserk"; svK.characters[0].slot4 = "protect"; svK.characters[0].special = "invincible";
+      storeK[key] = JSON.stringify(svK);
+      const belowLevel = (await apiK("/battle/manual/start", { method: "POST", body: JSON.stringify({ mode: "campaign" }) })).state;
+      check("Tier 5 alone does NOT unlock Slot 3/4/Special (or even Signature) for a level-1 fighter", belowLevel.legalActions.moves.length === 1 && !belowLevel.legalActions.special, JSON.stringify(belowLevel.legalActions));
+      await apiK("/battle/manual/forfeit", { method: "POST" }).catch(() => {});
+      { const sv2 = JSON.parse(storeK[key]); sv2.characters[0].level = 41; sv2.user.cooldown_ends_at = null; storeK[key] = JSON.stringify(sv2); }
+      const atLevel = (await apiK("/battle/manual/start", { method: "POST", body: JSON.stringify({ mode: "campaign" }) })).state;
+      check("...but level 41 on that SAME fighter does", atLevel.legalActions.moves.length === 4 && !!atLevel.legalActions.special, JSON.stringify(atLevel.legalActions));
+      await apiK("/battle/manual/forfeit", { method: "POST" }).catch(() => {});
+    }
+
+    // Campaign levels 1-9 (Tier 2+) are FIXED forever, not freshly rolled per attempt (owner's
+    // call) -- generateCampaignLevelTeam is a pure function of (tier, level, teamSize), no
+    // Date.now() anywhere in it. "Some level of even distribution" instead of pure chance: each of
+    // the 9 real affinities headlines exactly one of a tier's 9 levels.
+    {
+      const { generateCampaignLevelTeam } = gm["rosterGenerator.js"];
+      const a = generateCampaignLevelTeam(3, 5, 3);
+      const b = generateCampaignLevelTeam(3, 5, 3);
+      check("the same (tier, level) always produces the identical opponent", JSON.stringify(a) === JSON.stringify(b), JSON.stringify({ a, b }));
+      const c = generateCampaignLevelTeam(4, 5, 3);
+      check("...but a different tier at the same level doesn't necessarily match", JSON.stringify(a) !== JSON.stringify(c));
+      const featured = [];
+      for (let level = 1; level <= 9; level++) featured.push(generateCampaignLevelTeam(6, level, 5)[0].aff);
+      check("across a tier's 9 levels, each of the 9 real affinities headlines exactly one level", new Set(featured).size === 9, JSON.stringify(featured));
+      check("level 10 (the boss) is explicitly rejected, not silently generated", (() => { try { generateCampaignLevelTeam(2, 10, 2); return false; } catch { return true; } })());
+    }
+
+    // End-to-end: two INDEPENDENT accounts at the same (tier, level) get the exact same opponent
+    // via the real /campaign/attempt route -- not just the pure function in isolation above.
+    {
+      const setupAt = async (name, tier, level) => {
+        const store = {};
+        const api = freshBrowserGlobals(store);
+        await api("/signup", { method: "POST", body: JSON.stringify({ username: name }) });
+        await api("/characters", { method: "POST", body: JSON.stringify({ cls: "Magic", aff: "Fire" }) });
+        const sv = JSON.parse(store[key]);
+        sv.user.tier = tier; sv.user.level = level; sv.user.campaign_levels_beaten = (tier - 1) * 10 + level - 1;
+        sv.characters[0].slot_position = 0;
+        store[key] = JSON.stringify(sv);
+        return api;
+      };
+      const apiA = await setupAt("SameFightA", 4, 6);
+      const apiB = await setupAt("SameFightB", 4, 6);
+      const fightA = await apiA("/campaign/attempt", { method: "POST" });
+      const fightB = await apiB("/campaign/attempt", { method: "POST" });
+      check("two different accounts at Tier 4 Level 6 face the identical opponent roster", JSON.stringify(fightA.record.initial.right) === JSON.stringify(fightB.record.initial.right), JSON.stringify({ a: fightA.record.initial.right, b: fightB.record.initial.right }));
+    }
 
     // End to end: the campaign no longer stops at the Tier 2 boss.
     const setup = async (name, tier, level, nChars) => {
@@ -688,6 +794,40 @@ async function main() {
     await capApi("/characters", { method: "POST", body: JSON.stringify({ cls: "Melee", aff: "Smash" }) });
     const cv = JSON.parse(capStore[key]); cv.user.campaign_levels_beaten = 500; cv.user.melee_tokens = 1000; cv.characters[0].level = 100; capStore[key] = JSON.stringify(cv);
     await capApi(`/characters/${cv.characters[0].id}/levelup`, { method: "POST" }).then(() => check("a character can't be raised past level 100", false)).catch((e) => check("a character can't be raised past level 100", /level cap \(100\)/.test(e.message), e.message));
+  }
+
+  // ---- Move Compendium: GET /moves, and every move has player-facing copy in BOTH strings files
+  // (a new ability added to harness.js without a STRINGS.moves.descriptions entry fails here) ----
+  {
+    const api = freshBrowserGlobals();
+    await api("/signup", { method: "POST", body: JSON.stringify({ username: "Reader" }) });
+    const { moves } = await api("/moves");
+    check("GET /moves lists every move with a unique key", moves.length > 30 && new Set(moves.map((m) => m.key)).size === moves.length, String(moves.length));
+    for (const file of ["public/strings.js", "docs/strings.js"]) {
+      const ctx = { window: {} };
+      vm.createContext(ctx);
+      vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8") + ";this.__S = typeof STRINGS !== 'undefined' ? STRINGS : window.STRINGS;", ctx);
+      const missing = moves.filter((m) => { const d = ctx.__S.moves.descriptions[m.key]; return !d || !d.short || !d.long; }).map((m) => m.key);
+      check(`${file} has a short and long description for every move`, missing.length === 0, missing.join(", "));
+    }
+  }
+
+  // ---- Request-tampering guards shared with the server (game/inputRules.js, MAX_TEAMS) ----
+  {
+    const api = freshBrowserGlobals();
+    const post = (p, body) => api(p, { method: "POST", body: JSON.stringify(body || {}) });
+    const rejects = (name, p, body) => post(p, body).then(() => check(name, false)).catch((e) => check(name, true, e.message));
+    await post("/signup", { username: "Tamperer" });
+    await rejects("creating a character with an invalid slot3 is rejected", "/characters", { cls: "Magic", aff: "Fire", slot3: "not_a_real_ability" });
+    const { character } = await post("/characters", { cls: "Magic", aff: "Fire" });
+    for (const slotPosition of ["<img src=x onerror=alert(1)>", 0.5, "0"]) {
+      await rejects(`activate rejects slotPosition ${JSON.stringify(slotPosition)}`, `/characters/${character.id}/activate`, { slotPosition });
+    }
+    const bench = await post(`/characters/${character.id}/activate`, { slotPosition: null });
+    check("activate still accepts null (bench)", bench.character.slot_position === null, JSON.stringify(bench.character));
+    await rejects("a 65-character tutorial key is rejected", "/tutorials/seen", { key: "x".repeat(65) });
+    for (let i = 0; i < 9; i++) await post("/teams");
+    await rejects("team creation stops at 10", "/teams");
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

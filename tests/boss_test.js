@@ -2,6 +2,7 @@
 // fightable (no more 501), beating it opens Tier 3, tiers above 5 still field a 5v5, and the
 // Tier 10 boss completes the campaign. Requires the server already running on :3001
 // (node index.js). Run: node tests/boss_test.js
+const { uid, testName } = require("./testNames.js");
 const { run: dbRun, get: dbGet } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -11,7 +12,7 @@ function check(name, cond, detail) {
 
 const BASE = "http://localhost:3001";
 async function account(tag, tier, level, nChars) {
-  const username = `boss_${tag}_${Date.now()}`;
+  const username = testName(`boss_${tag}`);
   const s = await (await fetch(`${BASE}/signup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: "password123" }) })).json();
   const H = { "Content-Type": "application/json", Authorization: `Bearer ${s.token}` };
   const call = async (method, path, body) => {
@@ -43,6 +44,8 @@ async function main() {
   const r2 = await fightToWin(t2);
   check("the Tier 2 boss is fightable, not a 501", r2 && r2.status === 200, JSON.stringify(r2 && r2.data));
   check("beating it opens Tier 3, level 1", r2 && r2.data.tier === 3 && r2.data.level === 1, JSON.stringify(r2 && { t: r2.data.tier, l: r2.data.level }));
+  const clear2 = dbGet("SELECT tier, cleared_at FROM boss_clears WHERE user_id = ?", [t2.id]);
+  check("the Tier 2 boss win is recorded in boss_clears for /admin", clear2 && clear2.tier === 2 && !!clear2.cleared_at, JSON.stringify(clear2));
 
   const t6 = await account("t6", 6, 1, 5);
   const r6 = await fightToWin(t6);
@@ -58,6 +61,11 @@ async function main() {
   const t10 = await account("t10", 10, 10, 5);
   const r10 = await fightToWin(t10);
   check("beating the Tier 10 boss leaves you on Tier 10, level 10", r10 && r10.data.tier === 10 && r10.data.level === 10, JSON.stringify(r10 && { t: r10.data.tier, l: r10.data.level }));
+  const firstClear10 = dbGet("SELECT cleared_at FROM boss_clears WHERE user_id = ? AND tier = 10", [t10.id]);
+  dbRun("UPDATE boss_clears SET cleared_at = '2000-01-01 00:00:00' WHERE user_id = ? AND tier = 10", [t10.id]); // a sentinel a re-clear would overwrite
+  await fightToWin(t10);
+  const clears10 = dbGet("SELECT COUNT(*) AS n, MIN(cleared_at) AS at FROM boss_clears WHERE user_id = ?", [t10.id]);
+  check("re-beating the Tier 10 boss keeps the FIRST clear time (one row, timestamp untouched)", firstClear10 && clears10.n === 1 && clears10.at === "2000-01-01 00:00:00", JSON.stringify(clears10));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

@@ -2,6 +2,7 @@
 // game/tactics.js): the level-11 gate, the account-wide unlock shop (conditions/actions/rule-
 // slots/fallback-config), and a character's own rule-list save/validate. Requires the server to
 // already be running on :3001 (node index.js). Run: node tests/tactics_test.js
+const { uid, testName } = require("./testNames.js");
 const { run: dbRun } = require("../db.js");
 const { chooseTacticsAction } = require("../game/tactics.js");
 const { instantiateSide } = require("../game/battleEngine.js");
@@ -25,7 +26,7 @@ async function api(token, path, options = {}) {
 }
 
 async function main() {
-  const suffix = Date.now();
+  const suffix = uid();
   const username = `tactics_${suffix}`;
   const token = await signup(username);
   dbRun("UPDATE users SET coin = 5000 WHERE username = ?", [username]);

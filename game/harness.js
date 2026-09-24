@@ -214,12 +214,21 @@ function canAfford(fighter, action) {
   return fighter.mana >= manaCostOf(action);
 }
 
+// The Speed change a move applies to its own user on the turn it's used. Basics carry it as data
+// (speedMod); three signatures hardcode theirs by effect. Kept as its own function so the Move
+// Compendium and the manual-battle buttons (game/moveCatalog.js) show exactly what the engine uses.
+function actionSpeedMod(action) {
+  if (!action) return 0;
+  if (action.isBasic) return action.speedMod || 0;
+  if (action.effect === "impale") return -1;
+  if (action.effect === "natures_callus" || action.effect === "riposte") return -9;
+  return 0;
+}
+
 function computeTurnSpeed(fighter, action) {
   let s = getStatusSpeedMod(fighter);
   if (fighter.boots) s += BOOTS[fighter.boots].speed;
-  if (action.isBasic && action.speedMod) s += action.speedMod;
-  if (action.effect === "impale") s -= 1;
-  if (action.effect === "natures_callus" || action.effect === "riposte") s -= 9;
+  s += actionSpeedMod(action);
   return s;
 }
 
@@ -229,15 +238,22 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
     events.push(`${action.name} is blocked by Protect!`);
     return { events, damage: 0, healed: 0 };
   }
+  // powerNotes: every adjustment folded into `power`, in order, so the damage line can show where
+  // the number came from instead of an unexplained total -- a Water basic's first-strike +20% used
+  // to read exactly like Power Boots. Parsed back out by replayFormat.js's parseDamageLine.
   let power = action.power;
-  if (action.tag === "power_if_second" && actsSecond) power *= 1 + action.tagValue;
-  if (action.tag === "power_if_first" && actsFirst) power *= 1 + action.tagValue;
-  if (action.effect === "snipe" && actsFirst) power *= 1.4;
-  if (action.effect === "impale" && actsFirst) power += 40; // "still faster despite the self-penalty"
-  if (powerReduction) power *= 1 - powerReduction;
-  if (attacker.boots) power *= BOOTS[attacker.boots].powerMult;
-  power *= getPowerMult(attacker);
-  if (attacker.braceArmed) { power *= 2.0; events.push("Brace payoff: +100% Power!"); }
+  const powerNotes = [];
+  const noteMult = (label, m) => { if (m !== 1) powerNotes.push(`${label} x${Math.round(m * 100) / 100}`); };
+  if (action.tag === "power_if_second" && actsSecond) { power *= 1 + action.tagValue; noteMult("Second strike", 1 + action.tagValue); }
+  if (action.tag === "power_if_first" && actsFirst) { power *= 1 + action.tagValue; noteMult("First strike", 1 + action.tagValue); }
+  if (action.effect === "snipe" && actsFirst) { power *= 1.4; noteMult("Snipe", 1.4); }
+  if (action.effect === "impale" && actsFirst) { power += 40; powerNotes.push("Impale +40"); } // "still faster despite the self-penalty"
+  if (powerReduction) { power *= 1 - powerReduction; noteMult("Reduced", 1 - powerReduction); }
+  if (attacker.boots) { power *= BOOTS[attacker.boots].powerMult; noteMult(BOOTS[attacker.boots].label, BOOTS[attacker.boots].powerMult); }
+  const statusPowerMult = getPowerMult(attacker);
+  power *= statusPowerMult;
+  noteMult("Status effects", statusPowerMult);
+  if (attacker.braceArmed) { power *= 2.0; noteMult("Brace", 2); events.push("Brace payoff: +100% Power!"); }
   let mysticMult = 1;
   if (attacker.mysticArmed) { mysticMult = 1.5; }
 
@@ -278,7 +294,8 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
   // own scoring into thinking a huge hit was worthless immediately after arming it -- see the
   // ai_decision_audit.js findings).
 
-  const parts = [`Power ${Math.round(power)}`, `100/Def(${Math.round(defender.defense * defMult)})`];
+  const powerText = `Power ${Math.round(power)}${powerNotes.length ? ` (base ${action.power}, ${powerNotes.join(", ")})` : ""}`;
+  const parts = [powerText, `100/Def(${Math.round(defender.defense * defMult)})`];
   const multParts = [];
   if (saab !== 1) multParts.push(`SAAB x${saab}`);
   if (cMult !== 1) multParts.push(`Class x${cMult}`);
@@ -1190,4 +1207,4 @@ const AI_PRESETS = [
     return { left, right, turnLog, winner: left.hp <= 0 || right.hp <= 0 ? (left.hp <= 0 && right.hp <= 0 ? "draw" : (left.hp <= 0 ? "R" : "L")) : null, leftFirst, orderWasPriorityDetermined };
   }
 
-module.exports = { makeFighter, abilityOptions, resolveTurnHarness, resolveAttack, computeTurnSpeed, canAfford, manaCostOf, initAiKnowledge, updateBootsBelief, updateAbilityKnowledge, scoreOneMove, scoreSwitch, scoreForcedSwitchCandidate, scoreAiCandidates, computeBalancedCores, bestDefensiveCompletion, PLAYSTYLES, randomTeam, classOfAffinity, randomSetupSlotForAffWithPlaystyle, weightedChoice, CLASSES, BASICS, CLASS_ABILITIES, GENERIC_ABILITIES, SIGNATURES, SPECIALS, BOOTS };
+module.exports = { makeFighter, abilityOptions, resolveTurnHarness, resolveAttack, computeTurnSpeed, actionSpeedMod, canAfford, manaCostOf, initAiKnowledge, updateBootsBelief, updateAbilityKnowledge, scoreOneMove, scoreSwitch, scoreForcedSwitchCandidate, scoreAiCandidates, computeBalancedCores, bestDefensiveCompletion, PLAYSTYLES, randomTeam, classOfAffinity, randomSetupSlotForAffWithPlaystyle, weightedChoice, CLASSES, BASICS, CLASS_ABILITIES, GENERIC_ABILITIES, SIGNATURES, SPECIALS, BOOTS };

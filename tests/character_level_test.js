@@ -2,6 +2,7 @@
 // (tied to the account's lifetime campaign_levels_beaten), token cost/deduction (including
 // Wark's "1 of each" rule), and that campaign wins actually raise the cap. Requires the server to
 // already be running on :3001 (node index.js). Run: node tests/character_level_test.js
+const { uid, testName } = require("./testNames.js");
 const { run: dbRun } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -23,7 +24,7 @@ async function api(token, path, options = {}) {
 }
 
 async function main() {
-  const suffix = Date.now();
+  const suffix = uid();
   const token = await signup(`levelup_${suffix}`);
 
   // Brand new account, 0 campaign wins -- cap is campaign_levels_beaten(0) + 1 = 1, so a fresh

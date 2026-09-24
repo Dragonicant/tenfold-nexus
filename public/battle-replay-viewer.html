@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>Battle Replay Viewer</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <style>
   :root {
     --bg: #020617; --panel: #0f172a; --panel2: #0b1120; --border: #334155;
@@ -70,6 +71,11 @@
 
   .status-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
   .side-panel.right .status-tags { justify-content: flex-end; }
+  /* Status chips (replayFormat.js statusChipHtml) -- same rules as index.html. Dashed = volatile
+     (clears on switch-out), solid + pin = persists through switching. */
+  .status-chip { font-size: 0.68rem; padding: 2px 7px; border-radius: 4px; background: #1e293b; color: var(--amber); border: 1px dashed var(--muted2); cursor: help; }
+  .status-chip.persists { border: 1px solid var(--amber); }
+  .status-pin { font-size: 0.6rem; margin-right: 3px; }
   .tag { font-size: 0.68rem; padding: 2px 7px; border-radius: 4px; background: #1e293b; color: var(--amber); border: 1px solid var(--border); }
 
   .bench-strip { display: flex; gap: 5px; margin-top: 12px; }
@@ -155,7 +161,7 @@
 </head>
 <body>
 <div class="wrap">
-  <a class="back-link" href="index.html">
+  <a class="back-link" href="./">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
     <span id="back-link-label"></span>
   </a>
@@ -435,7 +441,7 @@ function renderSide(side, panelId, isRight, prevSide) {
       <div class="bar-label"><span>Mana</span><span>${f.mana}/${f.maxMana}</span></div>
       ${barHtml("#5a9bc9", f.mana, f.maxMana, prevF ? prevF.mana : null, isRight)}
     </div>
-    <div class="status-tags">${f.statuses.map((s) => `<span class="tag">${s}</span>`).join("")}</div>
+    <div class="status-tags">${f.statuses.map(statusChipHtml).join("")}</div>
     <div class="bench-strip">${benchHtml}</div>
   `;
 

@@ -1018,6 +1018,49 @@ for (const t of SUITE) {
   try { t(); } catch (e) { failed++; failures.push(`${t.name} THREW: ${e.message}`); }
 }
 
+// The pages' status chips (replayFormat.js's PERSISTENT_STATUSES) must classify every status
+// exactly as the engine does (STATUS_FLAGS' `persists`) -- both builds' copies.
+{
+  const vm = require("vm"), fs = require("fs"), path = require("path");
+  const { STATUS_FLAGS } = require("../game/battleEngine.js");
+  const enginePersistent = STATUS_FLAGS.filter((s) => s.persists).map((s) => s.label).sort().join(",");
+  for (const build of ["public", "docs"]) {
+    const ctx = {};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", build, "replayFormat.js"), "utf8") + ";this.P = PERSISTENT_STATUSES;", ctx);
+    const pagePersistent = [...ctx.P].sort().join(",");
+    check(`${build}/replayFormat.js's PERSISTENT_STATUSES matches the engine's STATUS_FLAGS`, pagePersistent === enginePersistent, `page=${pagePersistent} engine=${enginePersistent}`);
+  }
+}
+
+// The damage tooltip's terms (replayFormat.js: DAMAGE_SCALE x Power x 100/Def x multipliers) must
+// actually multiply out to the damage the engine dealt -- checked against every damage line from a
+// batch of real battles. Log values are rounded (Power, Def), so allow a small relative error.
+{
+  const vm = require("vm"), fs = require("fs"), path = require("path");
+  const { runBattle } = require("../game/battleEngine.js");
+  const ctx = { STRINGS: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "public", "replayFormat.js"), "utf8") + ";this.parse = parseDamageLine; this.SCALE = DAMAGE_SCALE;", ctx);
+  const teams = [
+    [{ cls: "Magic", aff: "Water", boots: "Power", slot3: null, slot4: null, special: null, level: 15 }],
+    [{ cls: "Magic", aff: "Fire", boots: "Tank", slot3: null, slot4: null, special: null, level: 12 }],
+    [{ cls: "Melee", aff: "Smash", boots: "Fast", slot3: null, slot4: null, special: null }],
+    [{ cls: "Ranged", aff: "Bow", boots: null, slot3: null, slot4: null, special: null }],
+  ];
+  let lines = 0, worst = 0, worstLine = "";
+  for (const a of teams) for (const b of teams) {
+    const r = runBattle(a, b);
+    for (const t of r.turnRecords || []) for (const line of t.log) {
+      const p = ctx.parse(line);
+      if (!p || Number(p.dmg) < 20) continue; // tiny hits are dominated by rounding
+      const shown = ctx.SCALE * Number(p.power) * (100 / Number(p.defVal)) * p.mults.reduce((m, x) => m * Number(x.value), 1);
+      const err = Math.abs(shown - Number(p.dmg)) / Number(p.dmg);
+      lines++;
+      if (err > worst) { worst = err; worstLine = line; }
+    }
+  }
+  check("the damage tooltip's terms multiply out to the engine's damage", lines > 0 && worst < 0.02, `lines=${lines} worst=${(worst * 100).toFixed(2)}% on: ${worstLine}`);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) {
   console.log("\nFAILURES:");

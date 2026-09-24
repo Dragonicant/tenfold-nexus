@@ -1,6 +1,7 @@
 // Drives the REAL login/signup page against the REAL running server with jsdom, simulating
 // actual typing and clicking -- not calling internal functions directly. Requires the server to
 // already be running on :3001 (node index.js). Run: node test_login_ui.js
+const { testName } = require("./testNames.js");
 const fs = require("fs");
 const path = require("path");
 const { JSDOM } = require("jsdom");
@@ -94,7 +95,7 @@ async function testRealSignupAndDashboard() {
   const { document } = dom.window;
   document.querySelector(".switch-mode a").click(); // page defaults to login -- switch to signup first
   await wait(20);
-  const uniqueName = "player_" + Date.now();
+  const uniqueName = testName("player"); // signup names are capped at 20 chars (index.js usernameError)
   type(document.getElementById("username"), uniqueName);
   type(document.getElementById("password"), "hunter22");
   document.getElementById("age-confirm").click();

@@ -43,9 +43,21 @@ function newFighterIllegality(user) {
 }
 
 // Character level at which each kit layer opens up for a PLAYER's fighter (NPCs and bosses are
-// defined with exactly the kit their level allows instead -- see game/bosses.js). Tactics itself
-// also unlocks at 11 (game/tactics.js). Each threshold is "beat the previous tier's boss".
+// defined with exactly the kit their level allows instead -- see game/bosses.js). Tactics and
+// Boots also unlock at 11 (see game/tactics.js and index.js's toPlayerFighterSetup). Each
+// threshold's account-tier equivalent (KIT_TIER_UNLOCKS below) is always ALREADY satisfied by the
+// time a character actually reaches it -- a fighter's level cap is capped by
+// campaign_levels_beaten, so e.g. level 21 requires having beaten 20 campaign levels, which is
+// exactly "beaten the Tier 2 boss," i.e. already Tier 3 -- so there's no need to check both; level
+// alone is the real, sufficient gate for the PLAYER's own fighters.
 const KIT_UNLOCK_LEVELS = { slot2: 11, slot3: 21, slot4: 31, special: 41 };
+
+// Account TIER at which the AI starts using Slot 3/4/Special too (owner's call -- see
+// rosterGenerator.js's slotFor, which scales generated opponents' kits on this schedule, and the
+// matching tutorial-popup triggers in index.html: the announcement fires once the ACCOUNT reaches
+// the tier, separately from any one fighter's own level-based unlock above). Purely a display/AI
+// concern -- not used to gate the player's own kit, see KIT_UNLOCK_LEVELS above for that.
+const KIT_TIER_UNLOCKS = { slot3: 3, slot4: 4, special: 5 };
 
 // Is `slot` (slot2 | slot3 | slot4 | special) still locked for this fighter? Only real player
 // characters (`isPlayerCharacter`) are ever gated -- generated opponents carry no meaningful level.
@@ -53,4 +65,4 @@ function kitLocked(fighter, slot) {
   return !!fighter.isPlayerCharacter && fighter.level < KIT_UNLOCK_LEVELS[slot];
 }
 
-module.exports = { MAX_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality, kitLocked };
+module.exports = { MAX_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality, kitLocked };

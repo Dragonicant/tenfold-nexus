@@ -17,8 +17,19 @@
 //     ${...} parts are the only bits that have to stay put.
 // ---------------------------------------------------------------------------------------------
 const STRINGS = {
+  // Pre-login landing hero (landingHero() in index.html).
+  landing: {
+    kicker: "A PvP Monster Battler",
+    wordmarkAlt: "Tenfold",
+    subbrand: "Nexus",
+    tagline: "10 affinities. One arena.",
+    join: "Join the Fray",
+    domain: "tenfold.nexus",
+  },
+
   auth: {
     usernamePlaceholder: "At least 3 characters",
+    usernamePlaceholderSignup: "3-20 letters, numbers, _ or -",
     passwordPlaceholderSignup: "At least 6 characters",
     passwordPlaceholderLogin: "",
     passwordShow: "show",
@@ -70,12 +81,13 @@ const STRINGS = {
 
   dashboard: {
     header: {
+      logoAlt: "Tenfold",
       welcome: (username) => `Welcome, ${username}`,
       logOut: "Log out",
       coin: "Coin",
-      magic: "Magic",
-      melee: "Melee",
-      ranged: "Ranged",
+      magic: "Magic Tokens",
+      melee: "Melee Tokens",
+      ranged: "Ranged Tokens",
     },
     restoringSession: "Restoring your session…",
     couldntLoadRoster: "Couldn't load your roster.",
@@ -87,7 +99,7 @@ const STRINGS = {
     tierLevel: (tier, level) => `Tier ${tier}, Level ${level}`,
     fightCampaign: "Fight Campaign",
     farmLadder: (cls) => `Farm ${cls} Ladder`,
-    browseSectionLabel: "Browse",
+    browseSectionLabel: "Menu",
     navMarket: "Market",
     navLeaderboard: "Leaderboard",
     navGuide: "Game Guide",
@@ -132,7 +144,9 @@ const STRINGS = {
         const cls = kind.slice("ladder_".length, isStreak ? -"_streak".length : undefined);
         const label = `${cls.charAt(0).toUpperCase()}${cls.slice(1)} Ladder`;
         const depthMatch = isStreak && ref.match(/_depth(\d+)$/);
-        return (depthMatch ? `${label} (Streak, Depth ${depthMatch[1]})` : label) + " — ";
+        // Only a real push (depth 2+) is worth naming -- every plain ladder fight is still stored as
+        // a depth-1 "streak" internally, and Bank/Push is frozen, so saying so would just be noise.
+        return (depthMatch && depthMatch[1] !== "1" ? `${label} (Streak, Depth ${depthMatch[1]})` : label) + " — ";
       }
       if (kind === "ai_preset") return "Practice Match — ";
       return `${kind} (${ref}) — `; // fallback for any future/unrecognized kind, old behavior
@@ -169,6 +183,13 @@ const STRINGS = {
     dropsToken: (token) => `${token} tokens`,
     yourTier: (tier, enemyLevel, reward, token) => `At Tier ${tier}: ${tier}v${tier} teams, enemy level ${enemyLevel}. Each win pays ${reward} ${token} ${reward === 1 ? "token" : "tokens"}.`,
     manualHint: "Tick the Manual battle box in the Battle panel first to play a ladder fight turn by turn.",
+    // Tier picker for the token ladders (index.html renderLadderTierPicker).
+    tierPickerLabel: "Ladder tier",
+    tierOption: (t, isCurrent) => (isCurrent ? `Tier ${t} (current)` : `Tier ${t}`),
+    tierPickerHint: "Stuck? Pick a lower tier to fight easier token and coin ladders. They cost and pay that tier's amounts.",
+    tierPickerLowerHint: (t) => (t < 2
+      ? `Fighting at Tier ${t}: that tier's team size, enemy level and rewards. Coin ladders start at Tier 2, so they run there. Pick your current tier to go back.`
+      : `Fighting at Tier ${t}: that tier's team size, enemy level, costs and rewards, for token and coin ladders alike. Pick your current tier to go back.`),
   },
 
   // Coin ladders (see game/coinLadders.js): the token -> coin half of the economy.
@@ -261,6 +282,9 @@ const STRINGS = {
     forfeitConfirm: "Forfeit this battle? No reward, and it won't be saved to your history.",
     chooseReplacementPrompt: "Your fighter fainted -- choose a replacement:",
     battleLogSectionLabel: "Battle Log",
+    logEmpty: "The fight log fills in as turns resolve.",
+    // Big banner over the opponent's card when their active fighter changes (index.html's createBattleScreen).
+    opponentSwitchedIn: (who, name) => `${who} sends in ${name}!`,
     startingLabel: "Starting the battle…",
     noLegalActions: "No actions available.",
     starting: (opponentLabel) => `Starting a manual battle against ${opponentLabel}…`,
@@ -280,12 +304,13 @@ const STRINGS = {
     recruitNeedCoin: (coin) => `Costs ${coin} coin`,
     editorLoading: "Loading ability options…",
     editorBoots: "Boots",
-    editorAutoSlots: "Slot 1 & 2 — automatic",
+    editorAutoSlots: "Move Slots 1 & 2 — automatic",
+    editorAutoSlotsSlot1Only: "Move Slot 1 — automatic",
     editorOwnBasicTag: "own basic",
     editorSignatureTag: "signature",
-    editorSlot3: "Slot 3",
-    editorSlot4: "Slot 4",
-    editorSpecial: "Special",
+    editorSlot3: "Move Slot 3",
+    editorSlot4: "Move Slot 4",
+    editorSpecial: "Special Move",
     kitLocked: (level) => `Unlocks at level ${level}`,
     editorCouldntLoad: (message) => `Couldn't load ability options: ${message}`,
     nameDisplay: (aff, cls) => (aff === cls ? aff : `${aff} ${cls}`),
@@ -454,6 +479,8 @@ const STRINGS = {
 
   market: {
     sectionLabel: "Token Market",
+    tokenTabLabel: (t) => `${t} Tokens`,
+    tokenTabHeld: (n) => `You have ${n}`,
     loadingMarket: "Loading market…",
     loadingMyOrders: "Loading your orders…",
     buyOrdersHeading: "Buy orders",
@@ -479,43 +506,140 @@ const STRINGS = {
     loading: "Loading leaderboard…",
     empty: "No players yet.",
     rankLine: (rank, username) => `#${rank} ${username}`,
-    progressLine: (tier, level, coin) => `Tier ${tier}, Lv ${level} — ${coin} coin`,
+    progressLine: (tier, level) => `Tier ${tier}, Lv ${level}`,
+  },
+
+  // Move Compendium (a Guide topic) and the manual-battle move buttons -- both render the same
+  // move cards (moveCards.js). The numbers themselves (Power, Mana, Speed, Priority, HP cost) come
+  // live from game/moveCatalog.js and are never written here; this is only the wording. Each
+  // description is keyed by the move's catalog key: `basic_<Affinity>` for basics, the ability id
+  // for everything else. `short` fits on a battle button; `long` is the full compendium text.
+  moves: {
+    compendiumIntro: "Every move in the game, with its real numbers. Filter by slot or search by name.",
+    searchPlaceholder: "Search moves…",
+    filterAll: "All",
+    noMatches: "No moves match that search.",
+    loading: "Loading moves…",
+    loadError: "Couldn't load the move list.",
+    kindLabels: { basic: "Basics", signature: "Signatures", class: "Class abilities", generic: "Generic", special: "Specials" },
+    kindSingular: { basic: "Basic", signature: "Signature", class: "Class ability", generic: "Generic", special: "Special" },
+    // Who can equip a move, and when it starts working in battle (see "Building a fighter").
+    whoCanUse: {
+      basic: (aff, cls) => `Slot 1 for ${aff} fighters · a Slot 3 option for other ${cls} fighters (level 21)`,
+      basicSolo: (aff) => `Slot 1 for ${aff} fighters`,
+      signature: (aff) => `Slot 2 for ${aff} fighters · works from level 11`,
+      class: (cls) => `A Slot 3 option for ${cls} fighters · works from level 21`,
+      generic: "A Slot 4 option for every fighter · works from level 31",
+      special: "A Special for every fighter · works from level 41",
+    },
+    stat: {
+      power: (n) => `${n} Power`,
+      mana: (n) => `${n} Mana`,
+      free: "Free",
+      speed: (n) => `${n > 0 ? "+" : ""}${n} Speed`,
+      priority: "Priority",
+      hpCost: (n) => `Costs ${n} HP`,
+      oncePerBattle: "Once per battle",
+    },
+    notEnoughMana: "Not enough Mana",
+    descriptions: {
+      basic_Water: { short: "+20% Power if you act first", long: "Water's basic attack. Grants +1 Speed this turn, and hits for +20% Power if you act before your opponent." },
+      basic_Fire: { short: "Big, reliable damage", long: "Fire's basic attack. The strongest Magic basic, with no conditions attached." },
+      basic_Nature: { short: "Heals you for 50% of damage dealt", long: "Nature's basic attack. Lower Power than the other Magic basics, but heals you for half the damage it deals." },
+      basic_Slash: { short: "+20% Power if you act second", long: "Slash's basic attack. Hits for +20% Power if your opponent acts before you this turn." },
+      basic_Stab: { short: "Quick strike", long: "Stab's basic attack. Grants +1 Speed this turn, helping you strike first." },
+      basic_Smash: { short: "Huge damage, but slow", long: "Smash's basic attack. The hardest-hitting basic in the game, at the cost of Speed this turn." },
+      basic_Bow: { short: "The fastest basic", long: "Bow's basic attack. Grants +2 Speed this turn — more than any other basic." },
+      basic_LightCrossbow: { short: "If first: foe's Power -20% this turn", long: "Light Crossbow's basic attack. If you act first, your opponent's Power is reduced by 20% for the rest of this turn." },
+      basic_HeavyCrossbow: { short: "Heavy damage, but slow", long: "Heavy Crossbow's basic attack. Hits hard, at the cost of Speed this turn." },
+      basic_Wark: { short: "Slow and steady", long: "Wark's basic attack. Low Power and slow, but Wark is neutral to every affinity — never weak to anything, never strong against anything." },
+
+      frostbind: { short: "Chills; Freezes a Chilled foe", long: "Deals damage and Chills the target (Chill clears when it switches out). Hitting a target that's already Chilled Freezes it instead: -3 Speed that stays even through switching, until Cleansed." },
+      ignite: { short: "Burns over 3 turns", long: "Sets the target burning: its Power is dealt as damage spread over the next 3 turns instead of all at once." },
+      natures_callus: { short: "Goes last; heals damage taken + 125", long: "Deals no damage. Acts almost certainly last, then heals you for all the damage you took this turn, plus 125." },
+      riposte: { short: "Counters a super-effective hit", long: "Acts almost certainly last. If you were hit by a super-effective attack this turn, strikes back at full Power. Otherwise it does nothing." },
+      impale: { short: "+40 Power if you're still faster", long: "Costs 1 Speed this turn. If you still act first despite that, deals +40 bonus Power." },
+      stunning_blow: { short: "Stuns: -3 Speed, survives switching", long: "Deals damage and Stuns the target: -3 Speed that stays even through switching, until Cleansed." },
+      snipe: { short: "+40% Power if you act first", long: "Deals damage, with +40% Power if you act before your opponent." },
+      hamstring: { short: "Foe -25% Power until it switches", long: "Deals damage and reduces the target's Power by 25% until it switches out." },
+      brace: { short: "No attack; next move +100% Power", long: "Doesn't attack. If you survive the turn, your next move deals double Power." },
+      taunt: { short: "Only hits if the foe switches", long: "Punishes switching: deals its full Power if your opponent switches out this turn, and nothing otherwise." },
+
+      self_heal: { short: "Heal yourself for 250", long: "Restores 250 HP to yourself." },
+      heal_other: { short: "Heal 500 at the end of next turn", long: "A delayed heal: at the end of your next turn, heals whichever of your fighters is on the field for 500 — including one you've just switched in." },
+      berserk: { short: "+50% Power until you switch", long: "Raises your Power by 50% until this fighter switches out. Adds together with other Power bonuses." },
+      vampirism: { short: "Next attack heals its full damage", long: "Your next attack heals you for all of the damage it deals." },
+      pestilent_shot: { short: "Foe can't be healed this turn", long: "Deals damage, and the target can't be healed for the rest of this turn." },
+      silencing_shot: { short: "If first: cancels a 30+ Mana move", long: "If you act first, deals damage and cancels your opponent's move this turn if it costs 30 Mana or more." },
+      toughen: { short: "+50% Defense until you switch", long: "Raises your Defense by 50% until this fighter switches out." },
+      grapple: { short: "Both fighters -50% Power", long: "Halves the Power of both you and your opponent until switch-out." },
+
+      protect: { short: "Block this turn's attack", long: "Always acts first, and blocks your opponent's move this turn. Fails if you also used Protect last turn." },
+      cleanse: { short: "Remove your negative statuses", long: "Removes every negative status effect from you — including Toxin, Frozen and Stunned, which otherwise survive switching." },
+      haste: { short: "+3 Speed until you switch", long: "Raises your Speed by 3 until this fighter switches out." },
+      slow: { short: "Foe -3 Speed until it switches", long: "Lowers the target's Speed by 3 until it switches out." },
+      purge: { short: "Strip the foe's positive statuses", long: "Removes every positive status effect from your opponent." },
+      toxin: { short: "100 damage every turn until Cleansed", long: "Poisons the target: 100 damage at the end of every turn, ignoring Defense. It stays through switching, and only Cleanse removes it." },
+
+      insanity: { short: "+50% Power and +3 Speed", long: "Costs 500 HP (half your max). Grants +50% Power and +3 Speed until you switch out. If you don't have the HP, it fails but is still used up." },
+      invincible: { short: "Block, plus +50% Defense", long: "Always acts first. Blocks your opponent's move this turn like Protect, and raises your Defense by 50% until you switch out." },
+      revival_chant: { short: "+500 HP and full Mana", long: "Restores 500 HP (up to your max) and refills your Mana completely." },
+      mystic: { short: "Next move free and empowered", long: "Your next move costs no Mana. If it deals damage, it deals 1.5× damage as a burn over 3 turns and heals you for half of it." },
+      fierce: { short: "+100% Power until you switch", long: "Doubles your Power until you switch out. Adds together with Berserk and Insanity." },
+    },
   },
 
   guide: {
     sectionLabel: "Game Guide",
     tocHint: "Pick a topic to read about it.",
     backToTopics: "← All topics",
+    // Column headings and unlock labels for the "Leveling costs" table (GUIDE_GRAPHICS.levelCosts).
+    levelCostHeaders: ["Reaching level", "That step costs", "Total from level 1", "Unlocks"],
+    levelCostUnlocks: { 11: "Signature, Boots, Tactics", 21: "Slot 3", 31: "Slot 4", 41: "Special" },
+    levelCostTokens: (n) => `${n.toLocaleString()} ${n === 1 ? "token" : "tokens"}`,
     // Every number in these sections is sourced from the live game engine (harness.js), not
     // approximated -- see BATTLE_SYSTEM_REFERENCE.md for the full precise breakdown these are
     // drawn from. If a number here ever needs updating, check that reference first rather than
     // guessing a plausible-sounding value.
     sections: [
-      { title: "The shape of a fight", body: "Every battle comes down to three classes chasing each other in a circle: Magic beats Melee, Melee beats Ranged, and Ranged beats Magic. Land a hit with the class that counters your opponent's and you'll deal 25% more damage than usual. It only runs one direction, though — there's no matching penalty for being on the wrong side of that triangle, you just don't get the bonus your opponent might. Wark sits outside the triangle entirely: no bonus, no penalty against anyone, just a tanky, dependable wall of a class with nothing to exploit." },
-      { title: "Affinities: the fight underneath the fight", body: "Beneath the three classes sit nine real affinities — Water/Fire/Nature for Magic, Slash/Stab/Smash for Melee, Bow/Light Crossbow/Heavy Crossbow for Ranged — each with its own favorable and unfavorable matchups, worth double or half damage. Your own affinity's basic attack also hits 25% harder than an off-affinity one, so a fighter built around Water will always want Water's own basic in its kit." },
-      { title: "Fighters and their stats", body: "Every fighter has 1000 max HP, no matter what they're built around — HP doesn't scale with class. Everything else does, though: Magic runs 90 Defense against a big 200 max Mana pool, built for expensive, powerful spells. Melee is the mirror image — 110 Defense but only 50 max Mana, built to hit hard on cheap moves rather than sustain a long fight. Ranged sits in between at 100 Defense and 100 max Mana. Wark tops the Defense chart at 140 with a lean 50 max Mana to match, trading offense entirely for staying power." },
-      { title: "Boots", body: "Every fighter wears one pair of boots, and it's a real choice. Fast Boots add +3 Speed but cut Defense by 10%, built to strike before getting struck. Tank Boots do the opposite — -3 Speed for +10% Defense, built to go last and just absorb whatever comes. Power Boots skip the tradeoff entirely: a flat +10% Power with no downside, at the cost of not touching Speed or Defense at all." },
+      { title: "The Affinity Triangle", graphic: "affinityTriangle", colorizeAffinities: true, body: [
+        "Magic beats Melee, Melee beats Ranged, and Ranged beats Magic. This relationship imposes a 25% damage bonus to whoever you beat. Wark is outside of this relationship with no weaknesses to be exploited.",
+        "Beneath those three classes sit nine real affinities: Water, Fire and Nature for Magic; Slash, Stab and Smash for Melee; Bow, Light Crossbow and Heavy Crossbow for Ranged; plus Wark on its own. Each deals double damage to the affinities it counters, and takes half damage in return from them. Your own affinity's basic attack also hits 25% harder than an off-affinity one, so a fighter built around Water will always want Water's own basic in its kit.",
+      ] },
+      { title: "Fighters and their stats", graphic: "classStats", body: "Every fighter has 1000 max HP, no matter what they're built around — HP doesn't scale with class. Everything else does, though." },
+      { title: "Boots", body: [
+        "Every fighter of level 11 or higher chooses boots to wear:",
+        "Fast Boots — +3 Speed, -10% Defense",
+        "Power Boots — +10% Power",
+        "Tank Boots — -3 Speed, +10% Defense",
+      ] },
       { title: "Leveling up a fighter", body: "Every fighter also has a level, separate from everything above — it's meta-progression, not a battle-setup choice. In a fight, whoever's higher level gets a flat bonus to both Power and Defense equal to the gap between the two levels — a level 12 fighter facing a level 9 one fights with +3% Power and +3% Defense, one-sided, no penalty for the lower side. Raising a fighter's level costs tokens of its own class per step (Wark costs one of every token type instead, same as fielding it in the first place) — the exact number climbs with each level, so the first level costs the least and it gets steeper from there. How high you can push any one fighter is capped by your account's own campaign progress: the more campaign levels you've beaten in total, the higher that ceiling climbs. Two fighters at the same level fight exactly as if neither of this existed — the gap is what matters, not the number itself." },
-      { title: "Turn order and priority", body: "A fighter's Speed for the turn adds together their boots, any status effects currently active on them, and whatever bonus or penalty the move they chose carries just for that turn — quite a few basics and signatures nudge Speed while they're being used. Whoever ends up faster acts first; land on an exact tie and it's a genuine coin flip, re-rolled fresh every time it happens. Two moves ignore all of this: Protect and Invincible always resolve first, full stop, no matter how slow the fighter using them is." },
-      { title: "Building a fighter", body: "Every fighter has four move slots plus a Special. Slot 1 is always your own affinity's basic attack, and Slot 2 is a fixed signature move tied to that affinity — neither is a choice, they come free. Slot 3 draws from your class's own ability pool (or one of your class's other two basics, if you'd rather diversify your damage type). Slot 4 is generic — Protect, Cleanse, Haste, Slow, Purge, or Toxin — the same six options no matter what you're playing. Special is a shared pool of five (Insanity, Invincible, Revival Chant, Mystic, Fierce), and whichever one you pick, you only get to trigger it once per battle, total — it's one activation for the whole fight, not one per Special. None of it is locked in at creation — open the team editor any time to reshuffle a fighter's loadout." },
+      // Exact numbers for the leveling cost curve (index.js's POST /characters/:id/levelup: going from
+      // level L to L+1 costs L tokens). The table is computed live in index.html's GUIDE_GRAPHICS.levelCosts.
+      { title: "Leveling costs", graphic: "levelCosts", body: [
+        "Raising a fighter from level L to level L+1 costs exactly L tokens of that fighter's own class: 1 → 2 costs 1 token, 2 → 3 costs 2, 10 → 11 costs 10, and so on. A Wark pays L of every token type instead.",
+        "Added up, getting a fighter from level 1 to level N costs N × (N − 1) ÷ 2 tokens in total, so doubling a fighter's level roughly quadruples what it took to get there.",
+        "You can't level a fighter past your account's cap: one more than the number of campaign levels you've beaten, up to a maximum of 100.",
+      ] },
+      { title: "Speed, turn order and priority", formulaReveal: "speed", formulaRevealLabel: "Speed = Status Effects + Boots + Move", body: [
+        "Whoever ends up faster acts first. Speed ties result in a 50/50 coinflip for who goes first, re-rolled fresh every time it happens.",
+        "The moves Protect and Invincible have priority — they act before anything else, regardless of Speed.",
+      ] },
+      { title: "Building a fighter", body: "Every fighter has four move slots plus a Special. Slot 1 is always your own affinity's basic attack, and Slot 2 is a fixed signature move tied to that affinity — neither is a choice, they come free, though Slot 2 only takes effect once this fighter reaches level 11. Slot 3 draws from your class's own ability pool (or one of your class's other two basics, if you'd rather diversify your damage type) and takes effect at level 21; Slot 4 is generic — Protect, Cleanse, Haste, Slow, Purge, or Toxin, the same six options no matter what you're playing — at level 31; Special is a shared pool of five (Insanity, Invincible, Revival Chant, Mystic, Fierce), triggering once per battle total, at level 41. Opponents run on a separate schedule: the AI starts using Slot 3/4/Special from account Tiers 3/4/5 on, regardless of any one fighter's own level, so don't assume a fight is basics-only just because your own kit isn't fully unlocked yet. None of it is locked in at creation — open the team editor any time to reshuffle a fighter's loadout." },
+      { title: "Move Compendium", graphic: "moveCompendium", body: "Every move a fighter can use, with the same numbers the battle engine uses. Power, Mana and Speed are the move's own base values — boots, levels, affinity matchups and status effects all adjust them in an actual fight." },
       { title: "Status effects: sticky or not", body: "Not every status survives a switch, and knowing which ones do changes how you should think about swapping mid-fight. Most buffs and debuffs — speed changes, power changes, that kind of thing — clear the instant the affected fighter leaves the field, whether you switched them out on purpose or they just fainted. A smaller handful stick around even after benching: being Frozen or Stunned (both -3 Speed) and being Toxin-poisoned (unblockable damage every turn) all persist until something actually cures them — for Toxin, that's only Cleanse. Benching a poisoned fighter doesn't buy you a reset; they're still poisoned when you bring them back in." },
-      { title: "Tiers and the campaign", body: "Your tier doubles as your team size — Tier 1 is a 1v1, Tier 5 is a full 5v5. Each tier has 10 levels: levels 1-9, then a boss at level 10. Tier 1's first nine levels are a fixed, hand-picked run built around whichever fighter you started with (see the next section); Tier 2 and up go back to a freshly generated opponent every attempt, so a loss there just means try again, not face the exact same wall twice." },
-      { title: "Your first nine fights", body: "Tier 1 doesn't throw a random opponent at you — it's a specific, curated run built entirely around the one fighter you picked at the very start. There are no boots yet at this stage either, so every one of these nine fights comes down purely to class, affinity, and your fighter's own base stats — nothing you've equipped changes the outcome. Along the way you'll pick up a small handful of free teammates (two for most starters, three if you started with Wark — one of them is deliberately redundant on a couple of tracks, just there so the shape of the run stays consistent) — when one shows up, it lands on your bench, not your active slot, so open your roster and activate it yourself before your next attempt. Most of these nine fights you can win with your starter alone, but a couple are only winnable once the right teammate is standing in for them — if a fight refuses to go your way no matter how many times you try, that's the signal to check whether someone else on your bench is the one built to take it." },
-      { title: "The Tier 1 boss", body: "Win level 9 and level 10 opens up: your tier's boss, and it isn't random either — it's specifically the fighter type built to counter whichever one you started with, from a different class than yours entirely (not the same-class rival you may have already beaten during levels 1-9, the other one). Same rules as everywhere else in Tier 1: no boots, and you can field any fighter you've unlocked by now, starter or teammate, whoever actually wins it. Beat the boss and you move up a tier — your team size grows, and campaign opponents stop being a fixed script and start being freshly generated every attempt." },
+      { title: "Tiers and the campaign", body: "Your tier doubles as your team size — Tier 1 is a 1v1, Tier 5 is a full 5v5. Each tier has 10 levels: levels 1-9, then a boss at level 10. Every level's opponent is fixed — the exact same one for you and every other player, every attempt, forever — not freshly rolled each time. Tier 1's first nine levels are a fixed, hand-picked run built around whichever fighter you started with; Tier 2 and up are procedurally generated instead, but just as fixed, with each of the 9 real affinities guaranteed to headline exactly one of the tier's nine levels rather than being left to chance." },
       { title: "Farming the ladders", body: "Each of the three farming ladders is locked to one class, and a ladder drops the token of the class it counters -- not its own. Magic beats Melee, so the Magic ladder drops Melee tokens; Melee beats Ranged, so the Melee ladder drops Ranged tokens; Ranged beats Magic, so the Ranged ladder drops Magic tokens. Bringing the class that counters the ladder's is the efficient way to farm it — anything else still works, just less cleanly. Wark costs one token of every type to field, which is deliberate: if Wark becomes the strongest pick, demand for all three tokens rises, and the economy pulls itself back into balance." },
-      { title: "Coin ladders", body: "From Tier 2, three coin ladders turn tokens into coin -- the coin that pays for Tactics and Ladder Policy unlocks. Each is defended by a role team (Stall, Breaker or Speedster) whose members change every run, and each eats one kind of token: Stall eats Melee, Breaker eats Ranged, Speedster eats Magic. A run costs exactly as many tokens as one token-ladder win earns, and the tokens are spent the moment you start, win or lose. Coin is paid only on a win, so the more reliably your team wins, the more you earn. Every run also costs a tick, the same as any fight." },
+      { title: "Coin ladders", body: "From Tier 2, three coin ladders turn tokens into coin -- the coin that pays for Tactics unlocks. Each is defended by a role team (Stall, Breaker or Speedster) whose members change every run, and each eats one kind of token: Stall eats Melee, Breaker eats Ranged, Speedster eats Magic. A run costs exactly as many tokens as one token-ladder win earns, and the tokens are spent the moment you start, win or lose. Coin is paid only on a win, so the more reliably your team wins, the more you earn. Every run also costs a tick, the same as any fight." },
       { title: "The token market", body: "Can't farm what you're short on fast enough? Trade for it. The market is a real order book — place a buy order naming the price you'll pay, or a sell order naming the price you'll accept, and it matches automatically against the best available offer the moment it can. Anything that doesn't fully fill just sits in the book until it does, or until you cancel it and get back whatever's left unfilled." },
       { title: "Replays", body: "Every battle you fight is saved. Open one from Recent Battles or your match history to watch it turn by turn — including, for most turns, a finer-grained view of each side's action resolving one at a time before the next begins." },
       { title: "Tactics: automating a fighter", body: "At level 11, a fighter can carry a set of Tactics rules — one simple if-this-then-that decision per rule (a condition like \"self HP below 30%\" paired with an action like \"use Slot 2\"), evaluated in order every turn, falling back to a hardcoded \"always Slot 1\" if nothing matches or nothing's been set up. Every account starts with one free rule slot and zero unlocked conditions/actions, so that slot can't hold anything meaningful until you buy at least one of each from the Tactics screen — conditions run 100-250 coin, actions 150-300, and up to four more rule slots (200, 400, 700, then 1100 coin) stack on top of the first free one. A custom fallback action (instead of the hardcoded Slot 1) is its own 300-coin unlock. None of it applies below level 11 — an unconfigured or too-low-level fighter just always opens with Slot 1." },
-      { title: "Bank/Push and Ladder Policy", body: "Once any fighter you own reaches level 51, winning a farming-ladder run stops ending automatically — you're asked to bank what you've earned or push for one more leg at the risk of losing the whole streak. Below level 51, every win is banked immediately, same as the default auto_bank policy would do anyway. If you'd rather not make that call every time, Ladder Policy automates it: push_to_fixed_depth (200 coin) always pushes to a depth you set, then banks; push_until_loss (500 coin) keeps pushing until you actually lose. Both are one-time purchases, unlocked in order — you can't buy the second without the first." },
       { title: "Team slots and recruiting", body: "Your account's tier doubles as your team size, from a 1v1 at Tier 1 up to a full 5v5 from Tier 5 on, capped there through Tier 10 — five is the most fighters you'll ever field at once. Your very first character is free, picked the moment you sign up; every one after that costs 1000 coin from the roster panel and only becomes available once you've beaten the Tier 1 boss (Tier 2). Wark carries its own toll on top of that coin, win or first-pick: one Magic, one Melee and one Ranged token, spent the instant it's fielded." },
-      { title: "Character names", body: "Naming a fighter is entirely cosmetic — up to 20 characters, purely for your own roster to read easier. Leave one unnamed and it just displays as its Affinity and Class (e.g. \"Water Magic\") instead." },
     ],
   },
 
   settings: {
     sectionLabel: "Settings",
-    usernameFieldLabel: "Username",
     changePasswordSectionLabel: "Change password",
     currentPasswordPlaceholder: "Current password",
     newPasswordPlaceholder: "New password (min 6 characters)",
@@ -524,6 +648,8 @@ const STRINGS = {
     passwordChanged: "Password changed.",
     errorPasswordMismatch: "New password and confirmation don't match.",
     privacyPolicySectionLabel: "Privacy Policy",
+    privacyShowButton: "Show policy",
+    privacyHideButton: "Hide policy",
     dangerZoneSectionLabel: "Danger zone",
     deleteAccountButton: "Delete Account",
     deleteConfirmWarning: "This permanently deletes your account, characters, battle history, and chat messages. Trades you've made stay on record for the other trader, with your identity removed from them. This can't be undone.",
@@ -534,11 +660,6 @@ const STRINGS = {
     // Local-only convenience for testing the cooldown ring without waiting out the real minute
     // or hand-editing the DB -- only rendered at all when /me reports the server will honor it
     // (see index.js's DEV_TOOLS_ENABLED, off by default in production).
-    devToolsSectionLabel: "Developer Tools",
-    devToolsToggleLabel: "Show dev tools",
-    devToolsHint: "Local convenience only -- resets your cooldown ring (and clears any pending streak decision) so you don't have to wait or hand-edit the DB while testing.",
-    devResetCooldownButton: "Reset Cooldown Ring",
-    devResetCooldownDone: "Cooldown ring reset.",
   },
 
   chat: {
@@ -548,13 +669,28 @@ const STRINGS = {
     sendButton: "Send",
     collapseButtonTitle: "Collapse chat",
     expandButtonTitle: "Expand chat",
+    // System announcements the server posts into the room (chat rows carrying an `event`, see
+    // index.js's announceDuelResult). `e` is the event object exactly as the server stored it.
+    systemName: "Arena",
+    event: {
+      duelResult: (e) =>
+        e.winner === null
+          ? `⚔ ${e.players[0]} and ${e.players[1]} fought to a draw in a Tier ${e.tier} ${e.teamSize}v${e.teamSize} duel.`
+          : e.forfeit
+            ? `⚔ ${e.loser} forfeited their Tier ${e.tier} ${e.teamSize}v${e.teamSize} duel to ${e.winner}.`
+            : `⚔ ${e.winner} defeated ${e.loser} in a Tier ${e.tier} ${e.teamSize}v${e.teamSize} duel!`,
+    },
   },
 
   duel: {
     navLabel: "Duel",
     sectionLabel: "Duel",
-    intro: "Challenge another player from chat — the format is set by whichever of you is the lower tier, so you both field a team that matches your own progression.",
+    intro: [
+      "Challenge another player to a manual fight. No rewards are granted, and this doesn't interfere with your action.",
+      "The format of the duel is determined by whichever of you is lower tier.",
+    ],
     challengeButton: "Challenge to a duel",
+    challengeIcon: "⚔",
     loadingMatchup: "Working out the format…",
     noTargetHint: "Click ⚔ next to a name in chat to challenge them.",
     formatBanner: (tier, teamSize) => `Tier ${tier} ${teamSize}v${teamSize}`,
@@ -571,7 +707,16 @@ const STRINGS = {
     noOutgoing: "You haven't sent a challenge.",
     incomingFrom: (name) => `${name} challenged you:`,
     outgoingTo: (name) => `Waiting on ${name}:`,
-    replayIntro: "Duel resolved — here's how it went.",
+    returnToDuelButton: "Return to your duel",
+    battleSectionLabel: "Duel",
+    battleHeading: (name, tier, teamSize, turnNum) => `vs ${name} · Tier ${tier} ${teamSize}v${teamSize} · Turn ${turnNum}`,
+    chooseWithin: (secs) => `Your move — ${secs}s left, or the AI picks for you.`,
+    waitingFor: (name, secs) => `Waiting for ${name}… (${secs}s)`,
+    forfeitButton: "Forfeit Duel",
+    forfeitConfirm: "Forfeit this duel? It counts as a loss.",
+    youForfeited: "You forfeited.",
+    opponentForfeited: (name) => `${name} forfeited.`,
+    backToDuelsButton: "Back to Duels",
   },
 
   sidebar: {
@@ -605,6 +750,9 @@ const STRINGS = {
     exportReplay: "Download replay (JSON)",
     fullLogHeading: "Full battle log",
     levelLabel: (n) => `Lv ${n}`,
+    // Status chip hover text (replayFormat.js's statusChipHtml) -- the dashed/solid outline is the at-a-glance cue.
+    statusVolatileTitle: (label) => `${label} — clears when this fighter switches out`,
+    statusPersistsTitle: (label) => `${label} — persists through switching (only Cleanse removes it)`,
     classLabel: { Magic: "Mage", Melee: "Fighter", Ranged: "Ranger", Wark: "Wark" },
     startMarker: "— Start —",
     turnMarker: (n) => `— Turn ${n} —`,
@@ -622,12 +770,14 @@ const STRINGS = {
   // actual message text for a specific moment, one entry per moment.
   tutorial: {
     gotIt: "Got it",
-    firstCampaignTitle: "Your first nine fights",
+    // Shown instead of any individual unlock's own title when more than one condition is crossed
+    // in the same check (see composeTutorials in index.html) -- each one's own title still appears
+    // as an in-body sub-heading, this is just the overall popup's heading in that case.
+    multipleUnlockedTitle: "A few things just unlocked",
+    firstCampaignTitle: "Welcome to Tenfold",
     firstCampaignBody: [
-      "You just picked your fighter — now it's time to see what they can do. Tier 1 isn't random: it's a specific nine-fight run built entirely around the one you chose, so every fight ahead is winnable, even the ones that don't look it yet.",
-      "There are no boots at this stage either, so every fight comes down purely to class, affinity, and your fighter's own numbers — nothing you equip changes the outcome here.",
-      "Along the way you'll pick up a free teammate or two. When one shows up, it lands on your bench, not your active spot — open your roster and activate it yourself before your next attempt. If a fight refuses to go your way no matter how many times you try, that's usually the sign someone else on your bench is the one built to take it.",
-      "Win level 9 and you'll unlock a boss built specifically to counter your starter. Beat it, and you move up a tier for good.",
+      "You have just picked your first fighter, and the Campaign lies ahead. The Campaign serves as your main form of progression, used to unlock more content and features. It is structured in sets of 10 levels, moving you up a tier after you beat the 10th. Each 10th fight is intentionally designed to challenge you, while fights 1-9 will often be procedural generated.",
+      "These first 10 levels serve as a tutorial where you will fight each of the 10 possible affinities. Pay close attention to affinity matchups, and you will succeed.",
     ],
     teammateGrantedTitle: "Someone joined your bench",
     teammateGrantedBody: [
@@ -651,18 +801,15 @@ const STRINGS = {
     ],
     tacticsUnlockedTitle: "Tactics: fight without your thumbs",
     tacticsUnlockedBody: [
-      "Level 11 does two things at once: your Signature move (Slot 2) becomes usable, and Tactics opens up — a set of if-this-then-that rules you hand a fighter so they can play a ladder run on their own.",
+      "Level 11 opens up three things on this fighter at once: their Signature move (Slot 2) becomes usable, Boots become equippable, and Tactics opens up — a set of if-this-then-that rules you hand them so they can play a ladder run on their own.",
       "You get one rule slot free. More conditions, actions and slots are for sale from the Tactics screen if you want deeper control later.",
     ],
     kitSlot3UnlockedTitle: "Slot 3 is open",
-    kitSlot3UnlockedBody: [
-      "This fighter just hit level 21 and unlocked Slot 3 — a move from their own class's ability pool, or one of the class's other two basics if you'd rather diversify damage type. Head to the team editor to fill it in.",
-      "Nothing already equipped changed — this is a new option, not a reset.",
-    ],
+    kitSlot3UnlockedBody: "The third ability slot is unlocked now. Get a Fighter to level 21 to unlock it yourself. This slot can either be selected from a class-specific pool of moves, or it can be one of the other affinity-basics from the same class.",
     kitSlot4UnlockedTitle: "Slot 4 is open",
-    kitSlot4UnlockedBody: "Level 31, and Slot 4 opens — the generic slot. Protect, Cleanse, Haste, Slow, Purge or Toxin, the same six options no matter what you're playing. Head to the team editor whenever you're ready to pick one.",
+    kitSlot4UnlockedBody: "The fourth ability slot is unlocked now. Get a Fighter to level 31 to unlock it yourself. This slot is selected from a generic pool of abilities that any Fighter can access.",
     kitSpecialUnlockedTitle: "Special is open",
-    kitSpecialUnlockedBody: "Level 41 unlocks Special — one pick from a shared pool of five (Insanity, Invincible, Revival Chant, Mystic, Fierce). Whichever you choose, it only fires once per battle, total, so treat it like a single big decision each fight rather than a move you spend freely.",
+    kitSpecialUnlockedBody: "The special ability slot is unlocked now. Get a Fighter to level 41 to unlock it yourself. This slot can only be used by each fighter once per battle. It is selected from a generic pool that any Fighter can access.",
     bankPushUnlockedTitle: "Bank/Push: deciding when to stop",
     bankPushUnlockedBody: [
       "Past level 51 on any fighter, winning a ladder run asks you a real question: bank what you've got, or push one more leg at the risk of losing it all.",

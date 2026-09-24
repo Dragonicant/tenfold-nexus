@@ -4,6 +4,7 @@
 // repeat stops itself (with a notice) when tokens run out. The token cost is checked against the
 // token run's own yield -- the spec's locked rule. Requires the server to already be running on
 // :3001 (node index.js). Run: node tests/coin_ladder_test.js
+const { uid, testName } = require("./testNames.js");
 const { run: dbRun, get: dbGet } = require("../db.js");
 const { tokenCost, coinPayout, COIN_LADDERS } = require("../game/coinLadders.js");
 const { streakReward } = require("../game/ladderStreaks.js");
@@ -29,7 +30,7 @@ const post = (token, path, body) => api(token, path, { method: "POST", body: JSO
 
 // A Tier 2 account (two active fighters), with the fighters' level set directly.
 async function tier2Account(tag, level, tokens) {
-  const username = `coin_${tag}_${Date.now()}`;
+  const username = testName(`coin_${tag}`);
   const token = await signup(username);
   const user = dbGet("SELECT id FROM users WHERE username = ?", [username]);
   await post(token, "/characters", { cls: "Magic", aff: "Fire" });
@@ -49,7 +50,7 @@ async function main() {
 
   // --- Blocked below Tier 2 ---
   {
-    const username = `coin_t1_${Date.now()}`;
+    const username = testName("coin_t1");
     const token = await signup(username);
     const id = dbGet("SELECT id FROM users WHERE username = ?", [username]).id;
     await post(token, "/characters", { cls: "Magic", aff: "Fire" });

@@ -1,8 +1,11 @@
 // Drives the REAL running server's duel-from-chat PvP (see index.js's /duel/* routes and
 // duelChallenges.js): format matches the lower of the two players' tiers, a challenge/accept
-// flow between two real accounts, and the two resulting battle-history rows agree with each
-// other from opposite sides. Requires the server already running on :3001 (node index.js).
+// flow between two real accounts that plays out as a LIVE duel (both sides submit actions via
+// /duel/battle/*, see duelBattles.js), and the two resulting battle-history rows agree with each
+// other from opposite sides. Requires the server already running (node index.js) on :3001, or on
+// DUEL_TEST_BASE if set.
 // Run: node tests/duel_test.js
+const { uid, testName } = require("./testNames.js");
 const { run: dbRun } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -10,9 +13,9 @@ function check(name, cond, detail) {
   if (cond) { passed++; } else { failed++; console.log(`FAIL: ${name}${detail ? " -- " + detail : ""}`); }
 }
 
-const BASE = "http://localhost:3001";
+const BASE = process.env.DUEL_TEST_BASE || "http://localhost:3001";
 async function makeAccount(tag) {
-  const username = `duel_${tag}_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  const username = testName(`duel_${tag}`);
   const signup = await (await fetch(`${BASE}/signup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: "password123" }) })).json();
   const H = { "Content-Type": "application/json", Authorization: `Bearer ${signup.token}` };
   const call = async (method, path, body) => {
@@ -51,9 +54,36 @@ async function main() {
   check("challenger sees their own outgoing challenge", aOutgoing.length === 1 && aOutgoing[0].targetName === b.username, JSON.stringify(aOutgoing));
 
   const accepted = await b.call("POST", `/duel/challenges/${created.data.challenge.id}/accept`, { characterIds: [b.char.id] });
-  check("accept resolves into a battle", accepted.status === 200 && typeof accepted.data.battleId === "number", JSON.stringify(accepted.data));
+  check("accept starts a live duel", accepted.status === 200 && accepted.data.state && accepted.data.state.finished === false && accepted.data.state.turnNum === 1, JSON.stringify(accepted.data).slice(0, 300));
+  check("the challenger's poll notices they're now in a duel", (await a.call("GET", "/duel/challenges")).data.inDuel === true);
+  const aStart = (await a.call("GET", "/duel/battle")).data.state;
+  check("the challenger sees the duel from their own side", aStart && aStart.left.active.aff === "Fire" && aStart.opponentName === b.username, JSON.stringify(aStart).slice(0, 300));
 
-  const targetBattle = (await b.call("GET", `/battles/${accepted.data.battleId}`)).data.battle;
+  const aChoice = await a.call("POST", "/duel/battle/action", { actionId: "basic_own" });
+  check("after one side chooses, it waits on the other", aChoice.status === 200 && aChoice.data.state.waitingForOpponent === true, JSON.stringify(aChoice.data).slice(0, 300));
+  check("the same side can't choose twice in a turn", (await a.call("POST", "/duel/battle/action", { actionId: "basic_own" })).status === 409);
+  const bChoice = await b.call("POST", "/duel/battle/action", { actionId: "basic_own" });
+  check("once both choose, the turn resolves", bChoice.status === 200 && (bChoice.data.state.finished || bChoice.data.state.turnNum === 2), JSON.stringify(bChoice.data).slice(0, 300));
+
+  // Play it out: each side submits whenever it's their move (1v1 Fire vs Fire, so no replacements).
+  let targetResult = bChoice.data.state.finished ? bChoice.data.state : null;
+  let challengerResult = null;
+  for (let turn = 0; turn < 80 && !(targetResult && challengerResult); turn++) {
+    for (const [p, isTarget] of [[a, false], [b, true]]) {
+      if (isTarget ? targetResult : challengerResult) continue;
+      const st = (await p.call("GET", "/duel/battle")).data.state;
+      if (!st) continue;
+      if (st.finished) { if (isTarget) targetResult = st; else challengerResult = st; continue; }
+      if (st.waitingForOpponent) continue;
+      const pick = st.awaitingForcedSwitch ? st.legalActions.switches[0].id : (st.legalActions.moves.find((m) => m.affordable) || st.legalActions.moves[0]).id;
+      const r = (await p.call("POST", "/duel/battle/action", { actionId: pick })).data.state;
+      if (r && r.finished) { if (isTarget) targetResult = r; else challengerResult = r; }
+    }
+  }
+  check("both sides get the finished result", !!targetResult && !!challengerResult, JSON.stringify({ targetResult, challengerResult }).slice(0, 300));
+  check("the result is only reported once", (await b.call("GET", "/duel/battle")).status === 404);
+
+  const targetBattle = (await b.call("GET", `/battles/${targetResult.battleId}`)).data.battle;
   check("target's own row is a pvp_user battle against the challenger", targetBattle.opponent_kind === "pvp_user" && targetBattle.opponent_user_id === a.userId, JSON.stringify(targetBattle));
 
   const challengerBattles = (await a.call("GET", "/battles")).data.battles;
@@ -90,14 +120,30 @@ async function main() {
   check("too many characters for the format is rejected", (await g.call("POST", "/duel/challenges", { targetUserId: h.userId, characterIds: [g.char.id, 999999, 999998] })).status === 400);
   check("a character you don't own is rejected", (await g.call("POST", "/duel/challenges", { targetUserId: h.userId, characterIds: [999999] })).status === 400);
 
-  // ---- Accept refuses while either side is on cooldown ----
+  // ---- Duels ignore the cooldown ring entirely: accepting works mid-cooldown and leaves it as-is ----
   const i = await makeAccount("i");
   const j = await makeAccount("j");
   const cdChallenge = (await i.call("POST", "/duel/challenges", { targetUserId: j.userId, characterIds: [i.char.id] })).data.challenge;
-  dbRun("UPDATE users SET cooldown_ends_at = ? WHERE id = ?", [new Date(Date.now() + 60000).toISOString(), i.userId]);
+  const cdEnds = new Date(Date.now() + 60000).toISOString();
+  dbRun("UPDATE users SET cooldown_ends_at = ? WHERE id = ?", [cdEnds, i.userId]);
+  const jCooldownBefore = (await j.call("GET", "/me")).data.user.cooldown_ends_at;
   const cdAccept = await j.call("POST", `/duel/challenges/${cdChallenge.id}/accept`, { characterIds: [j.char.id] });
-  check("accept refuses while the challenger is on cooldown", cdAccept.status === 409, JSON.stringify(cdAccept.data));
-  check("the challenge stays pending after a cooldown-refused accept", (await j.call("GET", "/duel/challenges")).data.incoming.length === 1);
+  check("accept works while the challenger is on cooldown", cdAccept.status === 200 && !!cdAccept.data.state, JSON.stringify(cdAccept.data).slice(0, 200));
+  check("starting a duel leaves the target's cooldown alone", (await j.call("GET", "/me")).data.user.cooldown_ends_at === jCooldownBefore);
+
+  const k = await makeAccount("k");
+  const busyChallenge = (await k.call("POST", "/duel/challenges", { targetUserId: j.userId, characterIds: [k.char.id] })).data.challenge;
+  check("a player already in a duel can't accept another", (await j.call("POST", `/duel/challenges/${busyChallenge.id}/accept`, { characterIds: [j.char.id] })).status === 409);
+
+  // ---- Forfeit ends it immediately, the opponent wins, and the stored replay agrees ----
+  const forfeited = await i.call("POST", "/duel/battle/forfeit", {});
+  check("forfeit ends the duel as the forfeiter's loss", forfeited.status === 200 && forfeited.data.state.finished && forfeited.data.state.winner === "R", JSON.stringify(forfeited.data));
+  const jResult = (await j.call("GET", "/duel/battle")).data.state;
+  check("the opponent is told they won by forfeit", !!jResult && jResult.winner === "L" && jResult.forfeit === "opponent", JSON.stringify(jResult));
+  const jBattle = (await j.call("GET", `/battles/${jResult.battleId}`)).data.battle;
+  check("a forfeited duel's replay shows the right winner (not a draw)", jBattle.record.winner === "L", JSON.stringify(jBattle.record.winner));
+  const iMe = (await i.call("GET", "/me")).data.user;
+  check("the challenger's own cooldown was never touched by the duel", iMe.cooldown_ends_at === cdEnds, `${iMe.cooldown_ends_at} vs ${cdEnds}`);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

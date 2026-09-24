@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thessslop beta</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <style>
   /* Same palette battle-prototype.jsx uses (Tailwind slate-950/900/800/700 + amber-400/300) --
      the goal here is to bring the rest of its design language (panels, glow states, hover
@@ -24,6 +25,13 @@
     --green: #34d399;       /* emerald-400 */
   }
   * { box-sizing: border-box; }
+  /* Themed scrollbars everywhere in the app, not the browser's default light one -- Firefox via
+     scrollbar-color/-width, Chromium/Safari/Edge via the ::-webkit-scrollbar pseudo-elements. */
+  * { scrollbar-width: thin; scrollbar-color: var(--border) var(--panel); }
+  *::-webkit-scrollbar { width: 10px; height: 10px; }
+  *::-webkit-scrollbar-track { background: var(--panel); }
+  *::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; border: 2px solid var(--panel); }
+  *::-webkit-scrollbar-thumb:hover { background: var(--muted2); }
   body {
     margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
     font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -91,8 +99,73 @@
   .checkbox-field label { margin: 0; font-size: 0.8rem; color: var(--text); line-height: 1.4; cursor: pointer; }
   .checkbox-field a { color: var(--amber); text-decoration: none; cursor: pointer; }
   .checkbox-field a:hover { text-decoration: underline; }
+  /* ---- Pre-login screens (TenfoldLanding.jsx design): the landing hero, the auth card under it,
+     and the privacy page. Everything is scoped to body:not(.app-mode) or the landing/auth classes,
+     so the dashboard's slate palette is untouched. Surfaces use the app's own slate --bg/--panel/--border so login matches the dashboard; the gold accent is the logo's (the
+     gold is the O in tenfold-logo.svg / favicon.svg). No web fonts on purpose: the wordmark is the
+     outlined SVG, and loading Manrope from Google Fonts would send every visitor's IP to Google
+     before they've seen the privacy policy. */
+  body:not(.app-mode) {
+    --landing-bg: var(--bg); --landing-accent: #E3A548; --landing-accent-hover: #ECB865;
+    --landing-ink: #F3F0E8; --landing-muted: #9C9585; --landing-label: #8FA3C9;
+    background: var(--landing-bg);
+  }
+  .landing-hero {
+    position: fixed; inset: 0; z-index: 10; background: var(--landing-bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 28px; padding: 24px 16px; text-align: center;
+    transition: transform 0.6s ease-in-out, opacity 0.5s ease-in-out;
+  }
+  .landing-hero.joined { transform: translateY(-120%); opacity: 0; pointer-events: none; }
+  .landing-kicker { font-size: 13px; font-weight: 600; letter-spacing: 0.32em; text-transform: uppercase; color: var(--landing-muted); }
+  .landing-wordmark { width: min(640px, 88vw); height: auto; display: block; margin: -12px 0; }
+  .landing-subbrand { display: flex; align-items: center; gap: 18px; margin-top: 4px; }
+  .landing-subbrand .rule { width: 48px; height: 1px; background: var(--border); }
+  .landing-subbrand .word { font-size: 24px; font-weight: 600; letter-spacing: 0.5em; padding-left: 0.5em; text-transform: uppercase; color: #C7C0AE; }
+  .landing-tagline { margin: 12px 0 0; font-size: 19px; color: var(--landing-muted); }
+  .landing-join {
+    margin-top: 20px; padding: 14px 34px; font-size: 15px; font-weight: 600; letter-spacing: 0.05em;
+    text-transform: uppercase; color: var(--landing-bg); background: var(--landing-accent);
+    border: none; border-radius: 2px; cursor: pointer; transition: background-color 0.15s;
+  }
+  .landing-join:hover { background: var(--landing-accent-hover); }
+  .landing-domain { position: absolute; bottom: 40px; font-size: 13px; letter-spacing: 0.15em; color: var(--landing-muted); }
+
+  .auth-stack {
+    width: 100%; max-width: 400px; display: flex; flex-direction: column; align-items: center; gap: 18px;
+    transition: transform 0.6s ease-in-out;
+  }
+  .auth-stack.landing-pending { transform: translateY(100vh); }
+  .auth-wordmark { width: 240px; height: auto; display: block; }
+  body:not(.app-mode) .card {
+    background: var(--panel); border-color: var(--border); border-radius: 16px; padding: 32px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+  }
+  body:not(.app-mode) .card h1 { font-size: 22px; font-weight: 700; color: var(--landing-ink); }
+  body:not(.app-mode) .card h1 .icon { color: var(--landing-accent); }
+  body:not(.app-mode) .card .subtitle { font-size: 14px; color: var(--landing-muted); }
+  body:not(.app-mode) .card label { font-size: 13px; color: var(--landing-label); }
+  body:not(.app-mode) .card .checkbox-field label { color: var(--landing-ink); } /* sentences, not field labels */
+  body:not(.app-mode) .card input[type="text"], body:not(.app-mode) .card input[type="password"] {
+    background: #000; border-color: var(--border); border-radius: 8px; padding: 11px 12px; font-size: 15px; font-family: inherit; color: var(--landing-ink);
+  }
+  body:not(.app-mode) .card input[type="password"] { padding-right: 60px; }
+  body:not(.app-mode) .card input:focus { border-color: var(--landing-accent); }
+  body:not(.app-mode) .card .toggle-pw { color: var(--landing-label); font-size: 13px; }
+  body:not(.app-mode) .card button.primary { background: var(--landing-accent); color: var(--landing-bg); font-weight: 700; font-size: 15px; padding: 13px; border-radius: 8px; }
+  body:not(.app-mode) .card button.primary:hover:not(:disabled) { background: var(--landing-accent-hover); }
+  body:not(.app-mode) .card .switch-mode { font-size: 13px; color: var(--landing-label); }
+  body:not(.app-mode) .card .switch-mode a, body:not(.app-mode) .card .checkbox-field a { color: var(--landing-accent); }
+  body:not(.app-mode) .card .checkbox-field input[type="checkbox"] { accent-color: var(--landing-accent); }
+  @media (prefers-reduced-motion: reduce) {
+    .landing-hero, .auth-stack { transition: opacity 0.2s; }
+    .landing-hero.joined { transform: none; }
+  }
 
   .panel { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 16px; margin-bottom: 14px; }
+  /* A panel whose content is a short two-column list (e.g. the leaderboard) -- full center width
+     just stretched the gap between the columns. */
+  .panel.panel-narrow { max-width: 460px; margin-left: auto; margin-right: auto; }
   .panel:last-of-type { margin-bottom: 0; }
 
   .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 16px 0 20px; }
@@ -269,6 +342,8 @@
   .app-header button { cursor: pointer; }
   .app-header .identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .app-header h1 { font-size: 1.05rem; margin: 0; white-space: nowrap; }
+  .app-header h1.brand { line-height: 0; }
+  .brand-logo { height: 30px; width: auto; display: block; }
   .header-stats { display: flex; gap: 8px; flex-shrink: 0; }
   .header-stat {
     background: #000; border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px;
@@ -356,15 +431,18 @@
   .chat-log { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 6px; }
   .chat-msg { display: flex; align-items: baseline; gap: 8px; font-size: 0.82rem; line-height: 1.4; }
   .chat-msg .when {
-    color: var(--muted2); font-size: 0.68rem; flex-shrink: 0; width: 62px; text-align: right;
+    color: var(--muted2); font-size: 0.68rem; flex-shrink: 0; width: 62px; text-align: left;
     font-variant-numeric: tabular-nums; cursor: default;
   }
   .chat-msg .who { color: var(--amber); font-weight: 600; flex-shrink: 0; }
   .chat-msg .body { min-width: 0; overflow-wrap: break-word; }
   .chat-msg.mine .who { color: #6ee7b7; }
+  .chat-msg.system .who { color: var(--muted); }
+  .chat-msg.system .body { color: var(--amber); font-style: italic; }
   .chat-duel-btn {
     display: inline-flex; align-items: center; margin-left: 4px; padding: 1px 3px; background: transparent;
     border: 1px solid var(--border-soft); border-radius: 4px; color: var(--muted); cursor: pointer; vertical-align: middle;
+    font-size: 0.8rem; line-height: 1;
   }
   .chat-duel-btn:hover { border-color: var(--amber); color: var(--amber); }
   .chat-empty, .empty-note { color: var(--muted); font-size: 0.8rem; font-style: italic; padding: 8px 0; }
@@ -421,8 +499,20 @@
 
   .leaderboard-mine { background: var(--amber-dim); border-left: 3px solid var(--amber); }
 
-  .market-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
-  .market-tabs button { flex: 1; }
+  .market-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  /* Token tabs (renderMarket's marketTabButtons): class-colored, with your holdings underneath. */
+  button.market-token-tab {
+    display: flex; align-items: center; gap: 10px; width: 100%; margin: 0; padding: 10px 12px; text-align: left;
+    border: 1px solid var(--border); border-left: 3px solid var(--tab-color); border-radius: 8px;
+    background: var(--panel2); color: var(--text); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
+  }
+  button.market-token-tab:hover { background: var(--tab-tint); }
+  button.market-token-tab.selected { border-color: var(--tab-color); background: var(--tab-tint); box-shadow: 0 0 0 1px var(--tab-color), 0 0 14px var(--tab-tint); }
+  .market-token-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; background: var(--tab-color); box-shadow: 0 0 8px var(--tab-color); }
+  .market-token-text { display: flex; flex-direction: column; min-width: 0; }
+  .market-token-name { font-weight: 600; font-size: 0.85rem; }
+  button.market-token-tab.selected .market-token-name { color: var(--tab-color); }
+  .market-token-held { font-size: 0.7rem; color: var(--muted); font-variant-numeric: tabular-nums; }
   .market-last-trade { font-size: 0.8rem; color: var(--muted); margin-bottom: 12px; }
   .market-last-trade strong { color: var(--text); }
 
@@ -486,7 +576,11 @@
   .manual-bar-track { height: 9px; border-radius: 5px; background: var(--panel2); overflow: hidden; }
   .manual-bar-fill { height: 100%; border-radius: 5px; transition: width 0.25s ease; }
   .manual-status-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-  .manual-status-tag { font-size: 0.66rem; padding: 2px 7px; border-radius: 4px; background: var(--panel2); color: var(--amber); border: 1px solid var(--border); }
+  /* Status chips (replayFormat.js statusChipHtml) -- same rules as battle-replay-viewer.html. Dashed =
+     volatile (clears on switch-out), solid + pin = persists through switching. */
+  .status-chip { font-size: 0.66rem; padding: 2px 7px; border-radius: 4px; background: var(--panel2); color: var(--amber); border: 1px dashed var(--muted2); cursor: help; }
+  .status-chip.persists { border: 1px solid var(--amber); }
+  .status-pin { font-size: 0.6rem; margin-right: 3px; }
   .manual-bench-strip { display: flex; gap: 5px; margin-top: 10px; }
   .manual-bench-dot {
     width: 16px; height: 16px; border-radius: 999px; border: 1px solid var(--border); flex-shrink: 0;
@@ -502,6 +596,8 @@
   .ladder-intro p { margin: 0 0 8px; color: var(--muted); font-size: 0.82rem; line-height: 1.55; }
   .ladder-intro p:last-child { margin-bottom: 0; }
   .ladder-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 14px; }
+  .ladder-tier-picker { margin-top: 14px; }
+  .ladder-tier-picker .hint { margin: 6px 0 0; }
   .ladder-card { border: 1px solid var(--border); border-radius: 8px; background: #000; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
   .ladder-card h4 { margin: 0; font-size: 0.98rem; }
   .ladder-card p { margin: 0; font-size: 0.78rem; line-height: 1.5; color: var(--muted); }
@@ -518,15 +614,55 @@
   .manual-log .line { color: #cbd5e1; }
   .manual-forced-switch-note { color: var(--amber); font-size: 0.85rem; margin-bottom: 10px; }
   .manual-actions-footer { display: flex; justify-content: flex-end; margin-top: 4px; }
+  /* ---- Live battle screen (createBattleScreen): cards across the top, controls left, full log
+     right; stacks to one column when narrow. Scoped to .battle-screen so the inline auto-replay
+     (which shares manualFighterCard) keeps its replay-viewer look. ---- */
+  .battle-screen { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+  .battle-screen .manual-fighters { grid-column: 1 / -1; margin-bottom: 0; }
+  .battle-screen .manual-fighter-card { padding: 18px; position: relative; }
+  .battle-screen .manual-fighter-name { font-size: 1.15rem; }
+  .battle-screen .manual-bar-track { height: 12px; }
+  .battle-log-panel .battle-log { max-height: 420px; margin-bottom: 0; }
+  @media (max-width: 900px) { .battle-screen { grid-template-columns: 1fr; } }
+  .bench-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; margin-top: 12px; }
+  .bench-tile { border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; background: var(--panel2); font-size: 0.7rem; }
+  .bench-tile.active { border-color: var(--amber); }
+  .bench-tile.dead { opacity: 0.35; }
+  .bench-tile-name { display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
+  .bench-tile-unknown { font-weight: 700; }
+  .bench-tile-hp { height: 4px; border-radius: 2px; background: #000; overflow: hidden; }
+  .bench-tile-hp > div { height: 100%; }
+  /* Opponent switched in: big banner over their card + a slide/glow on the card itself. */
+  .switch-banner {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none;
+    background: var(--amber); color: #000; font-weight: 700; font-size: 1.05rem; padding: 10px 18px;
+    border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,0.6); white-space: nowrap;
+    animation: switch-banner 1.8s ease forwards;
+  }
+  @keyframes switch-banner {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
+    12% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+    20% { transform: translate(-50%, -50%) scale(1); }
+    80% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  .manual-fighter-card.switched-in { animation: switched-in 0.9s ease; }
+  @keyframes switched-in { 0% { box-shadow: 0 0 0 3px var(--amber); transform: translateX(24px); } 100% { box-shadow: 0 0 0 0 transparent; transform: none; } }
 
   /* ---- Damage formula reveal (see replayFormat.js) -- identical to
      battle-replay-viewer.html's own copy of these rules, since both render the exact same
-     dmg-reveal buttons and #formula-tooltip markup. ---- */
-  button.dmg-reveal {
+     dmg-reveal buttons and #formula-tooltip markup. formula-reveal is the same mechanism for a
+     GENERAL mechanic (e.g. the Guide's Speed formula) rather than one resolved hit. ---- */
+  button.dmg-reveal, button.formula-reveal {
     background: none; border: none; padding: 0; margin: 0; cursor: pointer; font: inherit;
     color: var(--amber); text-decoration: underline dotted; text-underline-offset: 2px;
   }
-  button.dmg-reveal:hover { color: #fff; }
+  button.dmg-reveal:hover, button.formula-reveal:hover { color: #fff; }
+  .guide-section .formula-reveal-row { margin: 10px 0; }
+  .level-cost-table { width: 100%; border-collapse: collapse; margin: 12px 0 4px; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+  .level-cost-table th { text-align: left; font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  .level-cost-table td { padding: 6px 8px; border-bottom: 1px solid var(--border-soft); }
+  .level-cost-table tr.unlock-row td { color: var(--amber); }
   #formula-tooltip {
     display: none; position: fixed; z-index: 100; max-width: 340px;
     background: var(--panel2); border: 1px solid var(--amber); border-radius: 8px;
@@ -644,6 +780,10 @@
   .tutorial-body { color: var(--text); font-size: 0.92rem; line-height: 1.65; margin: 0 0 20px; }
   .tutorial-body p { margin: 0 0 10px; }
   .tutorial-body p:last-child { margin-bottom: 0; }
+  /* Sub-heading for one section of a composed multi-unlock popup (see composeTutorials) -- smaller
+     and less prominent than .tutorial-title, which stays the ONE overall heading for the popup. */
+  .tutorial-body h3.tutorial-subheading { color: var(--amber); font-size: 0.85rem; font-weight: 600; margin: 16px 0 6px; }
+  .tutorial-body h3.tutorial-subheading:first-child { margin-top: 0; }
   .tutorial-actions { display: flex; justify-content: flex-end; }
   .tutorial-actions .primary { width: auto; margin-top: 0; padding-left: 22px; padding-right: 22px; }
 
@@ -682,6 +822,7 @@
 <script src="replayFormat.js"></script>
 <script src="typechart.js"></script>
 <script src="tacticsScreen.js"></script>
+<script src="moveCards.js"></script>
 <!-- Single-player (GitHub Pages) build: no server. game/bundle.js is the real game/*.js engine
      modules, unmodified logic, concatenated for the browser (see tools/build_singleplayer_bundle.js);
      js/localApi.js is a local reimplementation of index.js's routes against localStorage instead
@@ -703,6 +844,10 @@ const ICONS = {
   history: '<path d="M3 12a9 9 0 1 0 2.6-6.4"/><polyline points="3 5 3 11 9 11"/><polyline points="12 7 12 12 16 14"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   coins: '<circle cx="9" cy="10" r="6"/><circle cx="15" cy="14" r="6"/>',
+  // Exchange arrows (buy/sell, two directions) -- distinct from "coins" (currency itself), which
+  // the Menu section header already uses; Market needed its own mark, not a repeat of its parent
+  // section's icon.
+  market: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="M16 21l4-4-4-4"/><path d="M20 17H4"/>',
   // A real gear: a ring + solid center hub, with six blocky teeth rotated around it -- rays of
   // thin lines (the first attempt) read as a sun, not a settings icon. Teeth are solid filled
   // rects (not stroked outlines) so they read as chunky gear teeth even at 16px.
@@ -711,9 +856,12 @@ const ICONS = {
   leaderboard: '<rect x="4" y="12" width="4" height="8"/><rect x="10" y="7" width="4" height="13"/><rect x="16" y="3" width="4" height="17"/>',
   guide: '<rect x="4" y="4" width="16" height="16" rx="1"/><line x1="12" y1="4" x2="12" y2="20"/>',
   ladder: '<line x1="8" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="16" y2="21"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="18" x2="16" y2="18"/>',
-  // A shield, not another crossed-swords mark (Tactics already owns "swords") -- reads as
-  // "challenge/combat-readiness" for the Duel nav button.
-  duel: '<path d="M12 3l7 3v6c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V6l7-3z"/>',
+  // The same ⚔ glyph as the per-name challenge button in chat (STRINGS.duel.challengeIcon) --
+  // owner's call: a shield read as "combat-readiness" rather than dueling specifically, and
+  // Tactics' own "swords" icon (crossed diagonal lines) is a distinct abstract mark, not this
+  // actual character. Rendered as SVG <text> so it still drops into icon()'s normal size/stroke
+  // wrapper like every other icon here, rather than needing a special-cased raw-text call site.
+  duel: '<text x="12" y="19" text-anchor="middle" font-size="22" fill="currentColor" stroke="none">⚔</text>',
 };
 function icon(name, size = 16) {
   return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
@@ -759,9 +907,40 @@ function renderPrivacyScreen() {
   root.appendChild(card);
 }
 
+// The wordmark everywhere it appears (landing hero, auth screen, dashboard header). The ?v= is a
+// cache-buster: index.js serves .svg with max-age=86400 (and Cloudflare caches it too), so after
+// replacing the logo file, bump this or browsers keep showing the old one for up to a day.
+const LOGO_SRC = "tenfold-logo.svg?v=2";
+
+// Pre-login landing hero (TenfoldLanding.jsx): a full-screen layer over the start screen that slides
+// up and away on "Join the Fray" while the start card slides up from below. Only boot() asks for it
+// -- coming back from the privacy page or after a local-save reset go straight to the form.
+function landingHero(authStack, focusOnJoin) {
+  const S = STRINGS.landing;
+  authStack.classList.add("landing-pending");
+  authStack.inert = true; // keep Tab/screen readers out of the hidden form until it's revealed
+  const joinBtn = el("button", { type: "button", class: "landing-join" }, S.join);
+  const hero = el("div", { class: "landing-hero" }, [
+    el("div", { class: "landing-kicker" }, S.kicker),
+    el("img", { class: "landing-wordmark", src: LOGO_SRC, alt: S.wordmarkAlt }),
+    el("div", { class: "landing-subbrand" }, [el("span", { class: "rule" }), el("span", { class: "word" }, S.subbrand), el("span", { class: "rule" })]),
+    el("p", { class: "landing-tagline" }, S.tagline),
+    joinBtn,
+    el("div", { class: "landing-domain" }, S.domain),
+  ]);
+  joinBtn.addEventListener("click", () => {
+    hero.classList.add("joined");
+    authStack.classList.remove("landing-pending");
+    authStack.inert = false;
+    setTimeout(() => { hero.remove(); focusOnJoin.focus(); }, 600); // matches the 0.6s slide in CSS
+  });
+  setTimeout(() => joinBtn.focus(), 0); // so Enter joins, same as Enter submits on the form
+  return hero;
+}
+
 // No accounts in this build -- just one local save (see js/localApi.js). This screen only ever
 // appears when no save exists yet (see boot() below); naming a character just creates it.
-function renderAuthScreen() {
+function renderAuthScreen({ landing = false } = {}) {
   document.body.classList.remove("app-mode");
   if (window.__pbbgChatPoll) { clearInterval(window.__pbbgChatPoll); window.__pbbgChatPoll = null; }
   if (window.__pbbgChatDragCleanup) { window.__pbbgChatDragCleanup(); window.__pbbgChatDragCleanup = null; }
@@ -808,8 +987,13 @@ function renderAuthScreen() {
     submitBtn,
     el("div", { class: "switch-mode" }, [el("a", { onclick: () => renderPrivacyScreen() }, STRINGS.auth.privacyPolicyLink)]),
   ]);
-  root.appendChild(card);
-  usernameInput.focus();
+  const stack = el("div", { class: "auth-stack" }, [
+    el("img", { class: "auth-wordmark", src: LOGO_SRC, alt: STRINGS.landing.wordmarkAlt }),
+    card,
+  ]);
+  root.appendChild(stack);
+  if (landing) root.appendChild(landingHero(stack, usernameInput));
+  else usernameInput.focus();
 }
 
 // ---------------- Dashboard: real roster management + battle attempts + history/replay ----------------
@@ -817,8 +1001,6 @@ const LADDER_CLASSES = ["Magic", "Melee", "Ranged"];
 // Mirrors LADDER_DROPS in game/ladderStreaks.js: each ladder drops the token of the class it hard-
 // counters (Magic beats Melee, Melee beats Ranged, Ranged beats Magic) -- not its own. Display only;
 // the server decides what's actually awarded.
-// Ladder Policy / Bank-Push unlock level (mirrors BANK_PUSH_UNLOCK_LEVEL in game/ladderStreaks.js).
-const POLICY_UNLOCK_LEVEL = 51;
 // Tactics (and Slot 2/Signature) unlock level -- mirrors the level >= 11 check in
 // game/tactics.js's own top-of-file comment and index.js's toPlayerFighterSetup.
 const TACTICS_UNLOCK_LEVEL = 11;
@@ -826,10 +1008,13 @@ const LADDER_DROPS = { Magic: "Melee", Melee: "Ranged", Ranged: "Magic" };
 const LADDER_AFFINITY_TEXT = { Magic: "Water, Fire and Nature", Melee: "Slash, Stab and Smash", Ranged: "Bow, Light Crossbow and Heavy Crossbow" };
 // Mirrors the server's ladder enemy level: Tier 1 = 1, then (tier - 1) * 10.
 const ladderEnemyLevel = (tier) => (tier === 1 ? 1 : (tier - 1) * 10);
-// Mirrors game/tiers.js: team size follows the tier only up to 5v5, and Slot 3/4/Special open at these levels.
+// Mirrors game/tiers.js: team size follows the tier only up to 5v5, and Slot 2/3/4/Special open at
+// this fighter's own level (KIT_UNLOCK_LEVELS). KIT_TIER_UNLOCKS is a SEPARATE, account-tier-based
+// schedule the AI's own kit (and the matching tutorial popups) scale on -- see rosterGenerator.js.
 const teamSizeForTier = (tier) => Math.min(tier, 5);
 const MAX_CHARACTER_LEVEL = 100;
-const KIT_UNLOCK_LEVELS = { slot3: 21, slot4: 31, special: 41 };
+const KIT_UNLOCK_LEVELS = { slot2: 11, slot3: 21, slot4: 31, special: 41 };
+const KIT_TIER_UNLOCKS = { slot3: 3, slot4: 4, special: 5 };
 const NEW_FIGHTER_COST = 1000, NEW_FIGHTER_MIN_TIER = 2; // mirrors game/tiers.js
 // Coin ladders (game/coinLadders.js) -- display mirrors only; the server decides what a run costs/pays.
 const COIN_LADDER_MIN_TIER = 2;
@@ -1048,8 +1233,13 @@ function sidebarToggle(side, sidebarEl) {
 //   screenArea - for a box with no specific element to point at, but that still shouldn't sit
 //                dead center: "top-left" | "top-right" | "bottom-left" | "bottom-right".
 // Plain centered (today's default) when neither anchorTo nor screenArea is given.
+// A body entry is normally a plain paragraph string; { heading } instead renders as a labeled
+// sub-heading -- used by composeTutorials below to stack several unlock messages into one popup
+// (each under its own heading) rather than each needing a separate modal.
 function showTutorialPopup({ title, body, buttonLabel, onClose, anchorTo, placement, screenArea } = {}) {
-  const paragraphs = (Array.isArray(body) ? body : [body]).filter(Boolean).map((p) => el("p", {}, p));
+  const paragraphs = (Array.isArray(body) ? body : [body]).filter(Boolean).map((p) =>
+    (p && typeof p === "object" && p.heading) ? el("h3", { class: "tutorial-subheading" }, p.heading) : el("p", {}, p)
+  );
   const closeBtn = el("button", { class: "primary" }, buttonLabel || STRINGS.tutorial.gotIt);
   const boxClass = anchorTo ? "tutorial-box tutorial-box-anchored" : screenArea ? "tutorial-box tutorial-box-placed" : "tutorial-box";
   const box = el("div", { class: boxClass }, [
@@ -1126,16 +1316,56 @@ function showTutorialPopup({ title, body, buttonLabel, onClose, anchorTo, placem
 // value persisted forever via POST /tutorials/seen (see markTutorialSeen), so a shown popup can
 // never re-fire in a later session either. Mirrors public/index.html's own copy of this block. ----
 const TUTORIAL_SCHEDULE = [
-  { key: "teammateGranted", when: (u) => (u.early_track_teammates_granted || 0) >= 1 },
+  // Fires once per teammate granted (up to 3, on Wark's track -- see game/earlyGameTrack.js), not
+  // just the first: it's a concrete per-fighter action ("go activate THIS one"), not a one-time
+  // concept explainer, so a player still needs telling the 2nd/3rd time too. `textKey` points all
+  // three at the same STRINGS.tutorial.teammateGranted* copy; only the seen-tracking `key` differs.
+  { key: "teammateGranted1", textKey: "teammateGranted", when: (u) => (u.early_track_teammates_granted || 0) >= 1 },
+  { key: "teammateGranted2", textKey: "teammateGranted", when: (u) => (u.early_track_teammates_granted || 0) >= 2 },
+  { key: "teammateGranted3", textKey: "teammateGranted", when: (u) => (u.early_track_teammates_granted || 0) >= 3 },
   { key: "bossUnlocked", when: (u) => (u.campaign_levels_beaten || 0) >= 9 },
   { key: "tierTwoUnlocked", when: (u) => u.tier >= NEW_FIGHTER_MIN_TIER },
   { key: "coinLaddersUnlocked", when: (u) => u.tier >= COIN_LADDER_MIN_TIER },
   { key: "tacticsUnlocked", when: (u, roster) => roster.some((c) => c.level >= TACTICS_UNLOCK_LEVEL) },
-  { key: "kitSlot3Unlocked", when: (u, roster) => roster.some((c) => c.level >= KIT_UNLOCK_LEVELS.slot3) },
-  { key: "kitSlot4Unlocked", when: (u, roster) => roster.some((c) => c.level >= KIT_UNLOCK_LEVELS.slot4) },
-  { key: "kitSpecialUnlocked", when: (u, roster) => roster.some((c) => c.level >= KIT_UNLOCK_LEVELS.special) },
-  { key: "bankPushUnlocked", when: (u, roster) => roster.some((c) => c.level >= POLICY_UNLOCK_LEVEL) },
+  { key: "kitSlot3Unlocked", when: (u) => u.tier >= KIT_TIER_UNLOCKS.slot3 },
+  { key: "kitSlot4Unlocked", when: (u) => u.tier >= KIT_TIER_UNLOCKS.slot4 },
+  { key: "kitSpecialUnlocked", when: (u) => u.tier >= KIT_TIER_UNLOCKS.special },
+  // bankPushUnlocked: FROZEN (owner's call) -- Bank/Push isn't properly implemented yet, so this
+  // entry is intentionally absent for now. STRINGS.tutorial.bankPushUnlocked* is left in place,
+  // ready to re-add here once the feature itself comes back.
 ];
+
+// ---- Tutorial popup queue: several unlock conditions crossed in the SAME checkTutorials pass are
+// combined into ONE popup (composeTutorials below) rather than shown as separate overlays -- e.g.
+// an idle account jumping from level 8 to 45 in one settle shouldn't fire three back-to-back
+// modals for tacticsUnlocked/kitSlot3Unlocked/kitSlot4Unlocked. A queue still exists for the rarer
+// case of a SEPARATE batch becoming due while an earlier one is still on screen (the player hasn't
+// clicked "Got it" yet when the next poll runs) -- that one waits its turn instead of overlapping. ----
+let tutorialQueue = [];
+let tutorialShowing = false;
+function enqueueTutorial(entry) {
+  tutorialQueue.push(entry);
+  showNextTutorial();
+}
+function showNextTutorial() {
+  if (tutorialShowing || !tutorialQueue.length) return;
+  tutorialShowing = true;
+  const { title, body } = tutorialQueue.shift();
+  showTutorialPopup({ title, body, onClose: () => { tutorialShowing = false; showNextTutorial(); } });
+}
+
+// Combines multiple { title, body } entries into one popup: a shared generic title, with each
+// original entry's own title demoted to an in-body sub-heading (see showTutorialPopup's { heading }
+// support) directly above its own paragraphs, so nothing about which unlock said what is lost.
+function composeTutorials(entries) {
+  if (entries.length === 1) return entries[0];
+  const body = [];
+  for (const entry of entries) {
+    body.push({ heading: entry.title });
+    body.push(...(Array.isArray(entry.body) ? entry.body : [entry.body]));
+  }
+  return { title: STRINGS.tutorial.multipleUnlockedTitle, body };
+}
 
 // Persists one tutorial key as permanently shown (see POST /tutorials/seen in localApi.js) --
 // fire-and-forget from the caller's point of view.
@@ -1143,28 +1373,22 @@ async function markTutorialSeen(key) {
   try { await api("/tutorials/seen", { method: "POST", body: JSON.stringify({ key }) }); } catch { /* best-effort -- worst case this one re-shows next session */ }
 }
 
-// Checks the current account/roster against TUTORIAL_SCHEDULE and queues (via queueTutorial) every
-// popup whose condition just became true and isn't in user.tutorials_seen yet. Marks each as seen
-// immediately (not after the popup is actually shown/closed) so a second poll arriving before the
-// queue drains never double-queues the same key.
+// Checks the current account/roster against TUTORIAL_SCHEDULE and enqueues one popup (composed, if
+// more than one condition just became true in this same pass) for every key not yet in
+// user.tutorials_seen. Marks each as seen immediately (not after the popup is actually shown/
+// closed) so a second poll arriving before the queue drains never re-detects the same key.
 function checkTutorials(user, roster) {
   const seen = user.tutorials_seen || [];
-  for (const { key, when } of TUTORIAL_SCHEDULE) {
+  const due = [];
+  for (const { key, textKey, when } of TUTORIAL_SCHEDULE) {
     if (seen.includes(key)) continue;
     if (!when(user, roster)) continue;
     seen.push(key); // local optimistic mark -- user is the live state.user object, not a copy
     markTutorialSeen(key);
-    queueTutorial(key, { title: STRINGS.tutorial[`${key}Title`], body: STRINGS.tutorial[`${key}Body`] });
+    const t = textKey || key;
+    due.push({ title: STRINGS.tutorial[`${t}Title`], body: STRINGS.tutorial[`${t}Body`] });
   }
-}
-
-// Simple pass-through for now -- public/index.html's own copy of this function carries a
-// TODO(human) to build a real one-at-a-time queue (see it for the full design brief on why: an
-// idle account can cross several thresholds between polls and this only ever renders one modal at
-// once). Once that's implemented there, port the same implementation here verbatim, same as every
-// other hand-mirrored piece of this file.
-function queueTutorial(key, opts) {
-  showTutorialPopup(opts);
+  if (due.length) enqueueTutorial(composeTutorials(due));
 }
 
 // ---------------- Type-chart character picker: wraps public/typechart.js's diagram with this
@@ -1196,7 +1420,7 @@ function showCharacterPicker({ user, heading, cancelable, onCancel }) {
         // The paid "Create Character" path (as opposed to the free mandatory first pick above) --
         // shown once, the first time ever, not on every subsequent recruit.
         markTutorialSeen("recruitedFighter");
-        queueTutorial("recruitedFighter", { title: STRINGS.tutorial.recruitedFighterTitle, body: STRINGS.tutorial.recruitedFighterBody });
+        enqueueTutorial({ title: STRINGS.tutorial.recruitedFighterTitle, body: STRINGS.tutorial.recruitedFighterBody });
       }
     },
   });
@@ -1457,6 +1681,21 @@ function renderDashboard(user) {
     const atBottom = chatLog.scrollTop + chatLog.clientHeight >= chatLog.scrollHeight - 12;
     for (const m of messages) {
       const ts = chatTimestamp(m.created_at);
+      // A system announcement (e.g. a duel result, see index.js's announceDuelResult): worded from
+      // STRINGS.chat.event and shown as plain text -- NOT through formatChatBody, since usernames
+      // may contain "_", which would pair up into italics across the sentence.
+      if (m.event) {
+        const format = { duel_result: STRINGS.chat.event.duelResult }[m.event.type];
+        if (format) {
+          chatLog.appendChild(el("div", { class: "chat-msg system" }, [
+            el("span", { class: "when", title: ts.full }, ts.short),
+            el("span", { class: "who" }, STRINGS.chat.systemName),
+            el("span", { class: "body" }, format(m.event)),
+          ]));
+        }
+        lastMessageId = Math.max(lastMessageId, m.id);
+        continue;
+      }
       const whoParts = [m.username];
       // user_id > 0 excludes this build's own fixed system notice (user_id: 0, see
       // localApi.js's GET /chat/messages) -- there's never a second real player here to
@@ -1467,7 +1706,7 @@ function renderDashboard(user) {
         // flexbox ignores vertical-align on its own items, but not on a plain inline descendant,
         // so wrapping it one level deeper let .icon's global `vertical-align: -3px` (meant for
         // icons sitting inline next to text elsewhere) drag it down off-center in here.
-        const duelBtn = el("button", { class: "chat-duel-btn", title: STRINGS.duel.challengeButton, html: icon("duel", 12) });
+        const duelBtn = el("button", { class: "chat-duel-btn", title: STRINGS.duel.challengeButton }, STRINGS.duel.challengeIcon);
         duelBtn.addEventListener("click", () => requestDuel(m.user_id, m.username));
         whoParts.push(duelBtn);
       }
@@ -1579,7 +1818,23 @@ function renderDashboard(user) {
   let marketTokenType = "Magic";
   let marketSide = "buy";
 
-  const marketTabButtons = Object.fromEntries(MARKET_TOKEN_TYPES.map((t) => [t, el("button", { class: `slot-btn ${t === marketTokenType ? "selected" : ""}` }, t)]));
+  // Token tabs wear their class color (TC_CLASS_COLOR, same as the ladder cards) and show how many
+  // of that token you hold -- refreshMarketTabHoldings keeps the count current.
+  const marketTabButtons = Object.fromEntries(MARKET_TOKEN_TYPES.map((t) => {
+    const color = TC_CLASS_COLOR[t] || "#8B8F98";
+    return [t, el("button", { class: `market-token-tab ${t === marketTokenType ? "selected" : ""}`, style: `--tab-color:${color}; --tab-tint:${tintBg(color, 0.14)};` }, [
+      el("span", { class: "market-token-dot" }),
+      el("span", { class: "market-token-text" }, [
+        el("span", { class: "market-token-name" }, STRINGS.market.tokenTabLabel(t)),
+        el("span", { class: "market-token-held" }, ""),
+      ]),
+    ])];
+  }));
+  function refreshMarketTabHoldings() {
+    for (const t of MARKET_TOKEN_TYPES) {
+      marketTabButtons[t].querySelector(".market-token-held").textContent = STRINGS.market.tokenTabHeld(state.user ? state.user[`${t.toLowerCase()}_tokens`] : 0);
+    }
+  }
   const marketLastTrade = el("div", { class: "market-last-trade" }, STRINGS.market.loadingMarket);
   const marketBuyCol = el("div", { class: "market-book-col" });
   const marketSellCol = el("div", { class: "market-book-col" });
@@ -1625,6 +1880,7 @@ function renderDashboard(user) {
   }
 
   async function refreshMarket() {
+    refreshMarketTabHoldings();
     const [book, mine] = await Promise.all([api(`/market/book/${marketTokenType}`), api("/market/orders/mine")]);
     renderBookColumn(marketBuyCol, book.buys, "buy");
     renderBookColumn(marketSellCol, book.sells, "sell");
@@ -1665,7 +1921,7 @@ function renderDashboard(user) {
   }
 
   const marketPanel = el("div", { class: "panel" }, [
-    sectionLabel("coins", STRINGS.market.sectionLabel),
+    sectionLabel("market", STRINGS.market.sectionLabel),
     el("p", { class: "hint" }, STRINGS.singleplayer.marketOfflineHint),
     el("div", { class: "market-tabs" }, MARKET_TOKEN_TYPES.map((t) => marketTabButtons[t])),
     marketLastTrade,
@@ -1698,11 +1954,11 @@ function renderDashboard(user) {
       const mine = e.username === user.username;
       leaderboardBox.appendChild(el("div", { class: `history-row ${mine ? "leaderboard-mine" : ""}` }, [
         el("span", {}, STRINGS.leaderboard.rankLine(e.rank, e.username)),
-        el("span", {}, STRINGS.leaderboard.progressLine(e.tier, e.level, e.coin)),
+        el("span", {}, STRINGS.leaderboard.progressLine(e.tier, e.level)),
       ]));
     }
   }
-  const leaderboardPanel = el("div", { class: "panel" }, [sectionLabel("leaderboard", STRINGS.leaderboard.sectionLabel), el("p", { class: "hint" }, STRINGS.singleplayer.leaderboardSoloHint), leaderboardBox]);
+  const leaderboardPanel = el("div", { class: "panel panel-narrow" }, [sectionLabel("leaderboard", STRINGS.leaderboard.sectionLabel), el("p", { class: "hint" }, STRINGS.singleplayer.leaderboardSoloHint), leaderboardBox]);
   leaderboardPanel.style.display = "none";
 
   // ---- Game guide: a table of contents drilling down into one topic at a time, rather than
@@ -1715,11 +1971,116 @@ function renderDashboard(user) {
   guideDetailBox.style.display = "none";
   const guideBackLink = el("a", { class: "guide-back-link" }, [el("span", { html: icon("guide", 12) }), STRINGS.guide.backToTopics]);
 
+  // Wraps each known affinity name found in `text` in a colored span (AFFINITY_COLOR), leaving
+  // everything else as plain text -- returns an array suitable as el()'s children, not a string,
+  // since a plain string can't carry inline color. Used by any guide section flagged
+  // colorizeAffinities: true (see STRINGS.guide.sections).
+  const AFFINITY_NAME_PATTERN = new RegExp(`\\b(${Object.values(AFFINITY_LABEL).slice().sort((a, b) => b.length - a.length).join("|")})\\b`, "g");
+  function colorizeAffinityNames(text) {
+    const parts = [];
+    let lastIndex = 0, m;
+    AFFINITY_NAME_PATTERN.lastIndex = 0;
+    while ((m = AFFINITY_NAME_PATTERN.exec(text))) {
+      if (m.index > lastIndex) parts.push(text.slice(lastIndex, m.index));
+      const key = Object.keys(AFFINITY_LABEL).find((k) => AFFINITY_LABEL[k] === m[0]);
+      parts.push(el("span", { style: `color:${AFFINITY_COLOR[key]}; font-weight:600;` }, m[0]));
+      lastIndex = AFFINITY_NAME_PATTERN.lastIndex;
+    }
+    if (lastIndex < text.length) parts.push(text.slice(lastIndex));
+    return parts;
+  }
+
+  // Small static diagrams for specific guide topics (see STRINGS.guide.sections' `graphic` key) --
+  // plain inline SVG markup strings (same "el() with an html prop" approach the cooldown ring
+  // already uses, since el()'s own createElement can't produce real SVG nodes), not the fully
+  // interactive typechart.js diagram (which needs live token/roster state and a full-screen
+  // layout) -- these are just static illustrations dropped into a guide topic's own body.
+  const GUIDE_GRAPHICS = {
+    // The full Move Compendium (moveCards.js) -- same cards the manual-battle buttons use.
+    moveCompendium: () => moveCompendium(() => api("/moves").then((d) => d.moves)),
+    affinityTriangle: () => el("div", { class: "guide-graphic", html: `
+      <svg viewBox="0 0 320 250" style="width:100%; max-width:320px; display:block; margin:10px auto 6px;">
+        <defs>
+          <marker id="aff-arrow-magic" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="${TC_CLASS_COLOR.Magic}"/></marker>
+          <marker id="aff-arrow-melee" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="${TC_CLASS_COLOR.Melee}"/></marker>
+          <marker id="aff-arrow-ranged" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="${TC_CLASS_COLOR.Ranged}"/></marker>
+        </defs>
+        <path d="M143,69.5 Q86.5,107.5 82,175.5" fill="none" stroke="${TC_CLASS_COLOR.Magic}" stroke-width="2.5" marker-end="url(#aff-arrow-magic)"/>
+        <path d="M99,205 Q160,235 221,205" fill="none" stroke="${TC_CLASS_COLOR.Melee}" stroke-width="2.5" marker-end="url(#aff-arrow-melee)"/>
+        <path d="M238,175.5 Q233.5,107.5 177,69.5" fill="none" stroke="${TC_CLASS_COLOR.Ranged}" stroke-width="2.5" marker-end="url(#aff-arrow-ranged)"/>
+        <circle cx="160" cy="150" r="26" fill="none" stroke="${WARK_COLOR}" stroke-width="1.5" stroke-dasharray="3 4"/>
+        <text x="160" y="155" text-anchor="middle" font-size="13" font-weight="600" fill="${WARK_COLOR}">Wark</text>
+        <circle cx="160" cy="40" r="30" fill="var(--panel)" stroke="${TC_CLASS_COLOR.Magic}" stroke-width="2"/>
+        <text x="160" y="45" text-anchor="middle" font-size="14" font-weight="700" fill="${TC_CLASS_COLOR.Magic}">Magic</text>
+        <circle cx="65" cy="205" r="30" fill="var(--panel)" stroke="${TC_CLASS_COLOR.Melee}" stroke-width="2"/>
+        <text x="65" y="210" text-anchor="middle" font-size="14" font-weight="700" fill="${TC_CLASS_COLOR.Melee}">Melee</text>
+        <circle cx="255" cy="205" r="30" fill="var(--panel)" stroke="${TC_CLASS_COLOR.Ranged}" stroke-width="2"/>
+        <text x="255" y="210" text-anchor="middle" font-size="14" font-weight="700" fill="${TC_CLASS_COLOR.Ranged}">Ranged</text>
+      </svg>
+    ` }),
+    // Defense/Mana per class, from harness.js's CLASSES table -- a horizontal grouped bar chart,
+    // each bar's length proportional to its value (max: Magic's 200 Mana).
+    classStats: () => el("div", { class: "guide-graphic", html: `
+      <svg viewBox="0 0 300 210" style="width:100%; max-width:340px; display:block; margin:10px auto 4px;">
+        <rect x="0" y="0" width="10" height="10" fill="var(--amber)"/><text x="14" y="9" font-size="11" fill="var(--text)">Defense</text>
+        <rect x="80" y="0" width="10" height="10" fill="#38bdf8"/><text x="94" y="9" font-size="11" fill="var(--text)">Mana</text>
+
+        <text x="0" y="41" font-size="13" font-weight="600" fill="${WARK_COLOR}">Wark</text>
+        <rect x="80" y="25" width="112" height="12" fill="var(--amber)"/><text x="196" y="34" font-size="11" fill="var(--text)">140</text>
+        <rect x="80" y="41" width="40" height="12" fill="#38bdf8"/><text x="124" y="50" font-size="11" fill="var(--text)">50</text>
+
+        <text x="0" y="86" font-size="13" font-weight="600" fill="${TC_CLASS_COLOR.Melee}">Melee</text>
+        <rect x="80" y="70" width="88" height="12" fill="var(--amber)"/><text x="172" y="79" font-size="11" fill="var(--text)">110</text>
+        <rect x="80" y="86" width="40" height="12" fill="#38bdf8"/><text x="124" y="95" font-size="11" fill="var(--text)">50</text>
+
+        <text x="0" y="131" font-size="13" font-weight="600" fill="${TC_CLASS_COLOR.Ranged}">Ranged</text>
+        <rect x="80" y="115" width="80" height="12" fill="var(--amber)"/><text x="164" y="124" font-size="11" fill="var(--text)">100</text>
+        <rect x="80" y="131" width="80" height="12" fill="#38bdf8"/><text x="164" y="140" font-size="11" fill="var(--text)">100</text>
+
+        <text x="0" y="176" font-size="13" font-weight="600" fill="${TC_CLASS_COLOR.Magic}">Magic</text>
+        <rect x="80" y="160" width="72" height="12" fill="var(--amber)"/><text x="156" y="169" font-size="11" fill="var(--text)">90</text>
+        <rect x="80" y="176" width="160" height="12" fill="#38bdf8"/><text x="244" y="185" font-size="11" fill="var(--text)">200</text>
+      </svg>
+    ` }),
+    // "Leveling costs" table -- computed from the same rule the server charges (level L -> L+1 costs
+    // L tokens, so reaching N costs N(N-1)/2 in total), at every kit-unlock level plus a few
+    // milestones, up to MAX_CHARACTER_LEVEL.
+    levelCosts: () => {
+      const levels = [2, 5, 10, ...Object.values(KIT_UNLOCK_LEVELS), 51, 75, MAX_CHARACTER_LEVEL].sort((a, b) => a - b);
+      const H = STRINGS.guide.levelCostHeaders;
+      return el("div", { class: "guide-graphic" }, [el("table", { class: "level-cost-table" }, [
+        el("thead", {}, [el("tr", {}, H.map((h) => el("th", {}, h)))]),
+        el("tbody", {}, levels.map((n) => {
+          const unlock = STRINGS.guide.levelCostUnlocks[n];
+          return el("tr", { class: unlock ? "unlock-row" : "" }, [
+            el("td", {}, String(n)),
+            el("td", {}, STRINGS.guide.levelCostTokens(n - 1)),
+            el("td", {}, STRINGS.guide.levelCostTokens((n * (n - 1)) / 2)),
+            el("td", {}, unlock || ""),
+          ]);
+        })),
+      ])]);
+    },
+  };
+
   function showGuideTopic(index) {
     const s = STRINGS.guide.sections[index];
     guideDetailBox.innerHTML = "";
     guideDetailBox.appendChild(guideBackLink);
-    guideDetailBox.appendChild(el("div", { class: "guide-section" }, [el("h4", {}, s.title), el("p", {}, s.body)]));
+    const paragraphs = (Array.isArray(s.body) ? s.body : [s.body]).map((p) =>
+      el("p", {}, s.colorizeAffinities ? colorizeAffinityNames(p) : p)
+    );
+    guideDetailBox.appendChild(el("div", { class: "guide-section" }, [
+      el("h4", {}, s.title),
+      // formulaReveal names a STATIC_FORMULAS key (replayFormat.js) -- same click/highlight
+      // mechanism as a battle replay's damage-formula reveal, just explaining a general mechanic
+      // instead of one resolved hit. formulaRevealLabel is the always-visible compact form.
+      s.formulaReveal ? el("div", { class: "formula-reveal-row" }, [
+        el("button", { type: "button", class: "formula-reveal", "data-formula": s.formulaReveal }, s.formulaRevealLabel),
+      ]) : null,
+      ...paragraphs,
+      s.graphic ? GUIDE_GRAPHICS[s.graphic]() : null,
+    ]));
     guideTocHint.style.display = "none";
     guideTocBox.style.display = "none";
     guideDetailBox.style.display = "block";
@@ -1765,7 +2126,7 @@ function renderDashboard(user) {
     el("div", { class: "btn-row" }, [deleteConfirmBtn, deleteCancelBtn]),
   ]);
   deleteConfirmForm.style.display = "none";
-  const deleteStartBtn = el("button", { class: "secondary btn-danger" }, STRINGS.settings.deleteAccountButton);
+  const deleteStartBtn = el("button", { class: "primary btn-danger" }, STRINGS.settings.deleteAccountButton);
   deleteStartBtn.addEventListener("click", () => { deleteStartBtn.style.display = "none"; deleteConfirmForm.style.display = "block"; });
   deleteCancelBtn.addEventListener("click", () => {
     deleteConfirmForm.style.display = "none";
@@ -1785,44 +2146,22 @@ function renderDashboard(user) {
     }
   });
 
-  // ---- Dev tools: a local convenience for testing the cooldown ring without waiting out the
-  // real minute or hand-editing the save (see /dev/reset-cooldown in docs/js/localApi.js,
-  // always on in this offline playtest build -- there's no production deployment of it to gate
-  // against). A toggle checkbox reveals the actual reset button -- persisted per-browser via
-  // localStorage, purely so it doesn't have to be re-shown every reload while testing. ----
-  const DEV_TOOLS_TOGGLE_KEY = "pbbg_dev_tools_shown";
-  const devResetBtn = el("button", { class: "secondary" }, STRINGS.settings.devResetCooldownButton);
-  const devResetResult = el("div", { class: "hint" }, "");
-  const devToolsBody = el("div", {}, [el("p", { class: "hint" }, STRINGS.settings.devToolsHint), devResetBtn, devResetResult]);
-  devToolsBody.style.display = localStorage.getItem(DEV_TOOLS_TOGGLE_KEY) === "1" ? "" : "none";
-  const devToolsCheckbox = el("input", { type: "checkbox", id: "dev-tools-toggle" });
-  devToolsCheckbox.checked = devToolsBody.style.display !== "none";
-  devToolsCheckbox.addEventListener("change", () => {
-    devToolsBody.style.display = devToolsCheckbox.checked ? "" : "none";
-    localStorage.setItem(DEV_TOOLS_TOGGLE_KEY, devToolsCheckbox.checked ? "1" : "0");
-  });
-  devResetBtn.addEventListener("click", async () => {
-    devResetBtn.disabled = true;
-    devResetResult.textContent = "";
-    try {
-      await api("/dev/reset-cooldown", { method: "POST" });
-      devResetResult.textContent = STRINGS.settings.devResetCooldownDone;
-      await refreshAll();
-    } catch (e) {
-      devResetResult.textContent = e.message;
-    } finally {
-      devResetBtn.disabled = false;
-    }
+  // ---- Privacy policy: collapsed behind a toggle so it doesn't dominate the Settings panel.
+  // Same privacySections() the pre-login policy screen renders, just hidden until asked for. ----
+  const privacyBody = el("div", { style: "margin-top:12px" }, privacySections());
+  privacyBody.style.display = "none";
+  const privacyToggleBtn = el("button", { class: "secondary" }, STRINGS.settings.privacyShowButton);
+  privacyToggleBtn.addEventListener("click", () => {
+    const show = privacyBody.style.display === "none";
+    privacyBody.style.display = show ? "" : "none";
+    privacyToggleBtn.textContent = show ? STRINGS.settings.privacyHideButton : STRINGS.settings.privacyShowButton;
   });
 
   const settingsPanel = el("div", { class: "panel" }, [
     sectionLabel("settings", STRINGS.settings.sectionLabel),
-    el("div", { class: "roster-list" }, [el("div", { class: "history-row" }, [el("span", {}, STRINGS.settings.usernameFieldLabel), el("span", {}, user.username)])]),
-    sectionLabel("guide", STRINGS.settings.privacyPolicySectionLabel),
-    ...privacySections(),
-    el("label", { class: "section-label", style: "margin-top:26px" }, STRINGS.settings.devToolsSectionLabel),
-    el("div", { class: "manual-toggle-row" }, [devToolsCheckbox, el("label", { for: "dev-tools-toggle" }, STRINGS.settings.devToolsToggleLabel)]),
-    devToolsBody,
+    el("label", { class: "section-label", style: "margin-top:26px" }, [el("span", { html: icon("guide", 13) }), STRINGS.settings.privacyPolicySectionLabel]),
+    privacyToggleBtn,
+    privacyBody,
     el("label", { class: "section-label danger-label", style: "margin-top:26px" }, STRINGS.settings.dangerZoneSectionLabel),
     deleteStartBtn,
     deleteConfirmForm,
@@ -1845,11 +2184,27 @@ function renderDashboard(user) {
       el("div", { class: "manual-bar-track" }, [el("div", { class: "manual-bar-fill", style: `width:${pct}%; background:${color};` })]),
     ]);
   }
-  function manualFighterCard(sideLabel, snapshot, isMine, hit) {
+  // `benchTiles`: the live battle screen (renderBattleScreen) shows each bench fighter as a named
+  // tile with its own HP bar; the inline auto-replay keeps the compact dots, so replays still look
+  // exactly like battle-replay-viewer.html.
+  function manualBenchTile(b, isMine) {
+    const known = isMine || !b.hidden;
+    const color = known ? (AFFINITY_COLOR[b.aff] || "#8B8F98") : (TC_CLASS_COLOR[b.cls] || "#8B8F98");
+    const name = known ? replayFighterName(b.aff, b.cls) : STRINGS.manualBattle.unknownFighter(b.cls);
+    const frac = b.maxHp > 0 ? Math.max(0, b.hp / b.maxHp) : 0;
+    return el("div", { class: `bench-tile ${b.isActive ? "active" : ""} ${!b.alive ? "dead" : ""}`, title: known ? `${name}: ${b.hp}/${b.maxHp}` : name }, [
+      el("div", { class: "bench-tile-name" }, [
+        known ? el("span", { class: "aff-dot", style: `background:${color}` }) : el("span", { class: "bench-tile-unknown", style: `color:${color}` }, "?"),
+        el("span", {}, name),
+      ]),
+      el("div", { class: "bench-tile-hp" }, [el("div", { style: `width:${frac * 100}%; background:${hpBarColor(frac)};` })]),
+    ]);
+  }
+  function manualFighterCard(sideLabel, snapshot, isMine, hit, { benchTiles = false } = {}) {
     const f = snapshot.active;
     const affColor = AFFINITY_COLOR[f.aff] || "#8B8F98";
     const hpFrac = f.maxHp > 0 ? f.hp / f.maxHp : 0;
-    const bench = snapshot.bench.map((b) => {
+    const bench = benchTiles ? snapshot.bench.map((b) => manualBenchTile(b, isMine)) : snapshot.bench.map((b) => {
       const known = isMine || !b.hidden;
       const dotColor = known ? (AFFINITY_COLOR[b.aff] || "#8B8F98") : "transparent";
       const dot = el("div", {
@@ -1870,8 +2225,8 @@ function renderDashboard(user) {
       ]),
       manualBar(STRINGS.manualBattle.hpLabel, f.hp, f.maxHp, hpBarColor(hpFrac)),
       manualBar(STRINGS.manualBattle.manaLabel, f.mana, f.maxMana, "#5a9bc9"),
-      f.statuses.length ? el("div", { class: "manual-status-tags" }, f.statuses.map((s) => el("span", { class: "manual-status-tag" }, s))) : null,
-      bench.length > 1 ? el("div", { class: "manual-bench-strip" }, bench) : null,
+      f.statuses.length ? el("div", { class: "manual-status-tags", html: f.statuses.map(statusChipHtml).join("") }) : null,
+      bench.length > 1 ? el("div", { class: benchTiles ? "bench-tiles" : "manual-bench-strip" }, bench) : null,
     ]);
   }
 
@@ -1879,11 +2234,10 @@ function renderDashboard(user) {
   const manualPanel = el("div", { class: "panel" }, [sectionLabel("swords", STRINGS.manualBattle.sectionLabel), manualBattleBox]);
   manualPanel.style.display = "none";
 
-  // Tracks the previous render's snapshot purely to detect "this side's HP just dropped" for the
-  // hit-flash animation -- reset to null at both entry points below (a fresh battle start, or
-  // resuming one already in progress) so the very first render of a session never falsely
-  // flashes by comparing against a DIFFERENT battle's leftover state.
-  let prevManualSnapshot = null;
+  // "This side's HP just dropped" for the hit-flash animation. The previous snapshot comes from
+  // createBattleScreen (reset at both manual-battle entry points below -- a fresh start or a
+  // resume -- so the first render never flashes against a DIFFERENT battle's leftover state) or
+  // from the auto-replay's previous step.
   function manualSideTookDamage(prev, snap) {
     if (!prev) return false;
     const f = snap.active, p = prev.active;
@@ -1974,7 +2328,7 @@ function renderDashboard(user) {
   async function startManualBattle(mode, cls) {
     setCenterView("manual");
     manualBattleBox.innerHTML = "";
-    prevManualSnapshot = null;
+    manualScreen.reset();
     const opponentLabel = mode === "ladder" ? STRINGS.battle.farmLadder(cls) : STRINGS.battle.fightCampaign;
     manualBattleBox.appendChild(el("p", { class: "empty-note" }, STRINGS.manualBattle.starting(opponentLabel)));
     try {
@@ -1991,7 +2345,7 @@ function renderDashboard(user) {
     try {
       const data = await api("/battle/manual/state");
       setCenterView("manual");
-      prevManualSnapshot = null;
+      manualScreen.reset();
       renderManualBattleState(data.state);
     } catch (e) { /* no manual battle in progress -- nothing to resume */ }
   }
@@ -2031,68 +2385,118 @@ function renderDashboard(user) {
     }
   });
 
+  // ---- Live battle screen (same as public/index.html, which also uses it for duels): both fighter
+  // cards across the top (with bench tiles), move/switch controls on the left, and the whole
+  // fight's log on the right -- formula-collapsed by replayFormat.js's formatLogLine, exactly like
+  // the replays.
+  //
+  // The engine only ever sends the LAST turn's log, so the full log is accumulated here. A log that
+  // merely extends the previous one (the same turn, re-sent or with a replacement appended) only
+  // adds its tail.
+  //
+  // When the opponent's active fighter changes, their card gets a big "sends in" banner and every
+  // action button is locked for SWITCH_INPUT_LOCK_MS, so fast clicking can't blow past the switch.
+  const SWITCH_INPUT_LOCK_MS = 800;
+  function battleLogLine(line) {
+    const turn = line.match(/^— Turn (\d+) —$/);
+    if (turn) return el("div", { class: "turn-marker" }, STRINGS.replay.turnMarker(Number(turn[1])));
+    return el("div", { html: formatLogLine(line) });
+  }
+  function createBattleScreen() {
+    let prev = null, logLines = [], prevTurnLog = null;
+    const activeIndex = (side) => side.bench.findIndex((b) => b.isActive);
+    return {
+      reset() { prev = null; logLines = []; prevTurnLog = null; },
+      render(box, state, { myName, opponentName, onPick, header = [], footer = [] }) {
+        const log = state.lastTurn ? state.lastTurn.log : [];
+        if (log.length) {
+          const extendsPrev = prevTurnLog && log.length >= prevTurnLog.length && prevTurnLog.every((l, i) => l === log[i]);
+          logLines.push(...(extendsPrev ? log.slice(prevTurnLog.length) : log));
+          prevTurnLog = log.slice();
+        }
+        const hitLeft = manualSideTookDamage(prev && prev.left, state.left);
+        const hitRight = manualSideTookDamage(prev && prev.right, state.right);
+        const opponentSwitched = !!prev && activeIndex(prev.right) !== activeIndex(state.right);
+        prev = state;
+
+        const theirCard = manualFighterCard(opponentName, state.right, false, hitRight, { benchTiles: true });
+        if (opponentSwitched) {
+          theirCard.classList.add("switched-in");
+          theirCard.appendChild(el("div", { class: "switch-banner" }, STRINGS.manualBattle.opponentSwitchedIn(opponentName, replayFighterName(state.right.active.aff, state.right.active.cls))));
+        }
+        const controls = el("div", { class: "battle-controls" });
+        const allBtns = appendActionControls(controls, state, onPick);
+        footer.forEach((f) => controls.appendChild(f));
+        const logBox = el("div", { class: "manual-log battle-log" }, logLines.length ? logLines.map(battleLogLine) : [el("p", { class: "empty-note" }, STRINGS.manualBattle.logEmpty)]);
+
+        box.innerHTML = "";
+        header.forEach((h) => box.appendChild(h));
+        box.appendChild(el("div", { class: "battle-screen" }, [
+          el("div", { class: "manual-fighters" }, [manualFighterCard(myName, state.left, true, hitLeft, { benchTiles: true }), theirCard]),
+          controls,
+          el("div", { class: "battle-log-panel" }, [el("div", { class: "slot-label" }, STRINGS.manualBattle.battleLogSectionLabel), logBox]),
+        ]));
+        logBox.scrollTop = logBox.scrollHeight;
+
+        if (opponentSwitched) {
+          const wasDisabled = allBtns.map((b) => b.disabled);
+          allBtns.forEach((b) => (b.disabled = true));
+          setTimeout(() => allBtns.forEach((b, i) => { if (b.isConnected) b.disabled = wasDisabled[i]; }), SWITCH_INPUT_LOCK_MS);
+        }
+      },
+    };
+  }
+  const manualScreen = createBattleScreen();
+
   function renderManualBattleState(state) {
-    const hitLeft = manualSideTookDamage(prevManualSnapshot && prevManualSnapshot.left, state.left);
-    const hitRight = manualSideTookDamage(prevManualSnapshot && prevManualSnapshot.right, state.right);
-    prevManualSnapshot = state;
-    manualBattleBox.innerHTML = "";
-    manualBattleBox.appendChild(el("div", { class: "manual-fighters" }, [
-      manualFighterCard(user.username, state.left, true, hitLeft),
-      manualFighterCard(STRINGS.manualBattle.opponentLabel, state.right, false, hitRight),
-    ]));
+    manualScreen.render(manualBattleBox, state, {
+      myName: user.username, opponentName: STRINGS.manualBattle.opponentLabel, onPick: submitManualAction,
+      footer: state.awaitingForcedSwitch ? [] : [el("div", { class: "manual-actions-footer" }, [manualForfeitBtn])],
+    });
+  }
 
-    if (state.lastTurn && state.lastTurn.log.length) {
-      manualBattleBox.appendChild(el("div", { class: "manual-log" }, state.lastTurn.log.map((line) => el("p", { class: "manual-log-line" }, line))));
-    }
-
+  // The Move / Special / Switch buttons (or the forced-replacement picker) for a state's
+  // legalActions -- shared by manual PvE battles and live duels, which differ only in where a pick
+  // is sent: onPick(actionId, allBtns), where allBtns lets the handler disable every button while
+  // the request is in flight.
+  function appendActionControls(box, state, onPick) {
     const legal = state.legalActions;
     const allBtns = [];
-    if (state.awaitingForcedSwitch) {
-      manualBattleBox.appendChild(el("p", { class: "manual-forced-switch-note" }, STRINGS.manualBattle.chooseReplacementPrompt));
-      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [
-        el("div", { class: "slot-options" }, legal.switches.map((s) => {
-          const btn = el("button", { class: "slot-btn" }, STRINGS.manualBattle.switchToLabel(s.aff, s.cls));
-          btn.addEventListener("click", () => submitManualAction(s.id, allBtns));
-          allBtns.push(btn);
-          return btn;
-        })),
-      ]));
-      return;
-    }
-
-    if (legal.moves.length) {
-      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [
-        el("div", { class: "slot-options" }, legal.moves.map((m) => {
-          const btn = el("button", { class: "slot-btn", title: m.note || "" }, `${m.name} (${m.manaCost} mana)`);
-          btn.disabled = !m.affordable;
-          btn.addEventListener("click", () => submitManualAction(m.id, allBtns));
-          allBtns.push(btn);
-          return btn;
-        })),
-      ]));
-    }
-    if (legal.special) {
-      const btn = el("button", { class: "slot-btn", title: legal.special.note || "" }, `${STRINGS.manualBattle.specialLabel}: ${legal.special.name} (${legal.special.manaCost} mana)`);
-      btn.disabled = !legal.special.affordable;
-      btn.addEventListener("click", () => submitManualAction(legal.special.id, allBtns));
+    const actionBtn = (label, id, { title = "", disabled = false } = {}) => {
+      const btn = el("button", { class: "slot-btn", title }, label);
+      btn.disabled = disabled;
+      btn.addEventListener("click", () => onPick(id, allBtns));
       allBtns.push(btn);
-      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [el("div", { class: "slot-options" }, [btn])]));
+      return btn;
+    };
+    const switchButtons = () => legal.switches.map((s) => actionBtn(STRINGS.manualBattle.switchToLabel(s.aff, s.cls), s.id));
+
+    if (state.awaitingForcedSwitch) {
+      box.appendChild(el("p", { class: "manual-forced-switch-note" }, STRINGS.manualBattle.chooseReplacementPrompt));
+      box.appendChild(el("div", { class: "slot-block" }, [el("div", { class: "slot-options" }, switchButtons())]));
+      return allBtns;
+    }
+    // Moves and the Special render as move cards (moveCards.js) -- the same cards the Guide's
+    // Move Compendium shows, with each move's real Power/Speed/Priority and cost.
+    const moveBtn = (m) => {
+      const btn = moveCard(m, { button: true, disabled: !m.affordable, onClick: () => onPick(m.id, allBtns) });
+      allBtns.push(btn);
+      return btn;
+    };
+    const cardMoves = [...legal.moves, ...(legal.special ? [legal.special] : [])];
+    if (cardMoves.length) {
+      box.appendChild(el("div", { class: "slot-block" }, [el("div", { class: "move-grid" }, cardMoves.map(moveBtn))]));
     }
     if (legal.switches.length) {
-      manualBattleBox.appendChild(el("div", { class: "slot-block" }, [
+      box.appendChild(el("div", { class: "slot-block" }, [
         el("div", { class: "slot-label" }, STRINGS.manualBattle.switchSectionLabel),
-        el("div", { class: "slot-options" }, legal.switches.map((s) => {
-          const btn = el("button", { class: "slot-btn" }, STRINGS.manualBattle.switchToLabel(s.aff, s.cls));
-          btn.addEventListener("click", () => submitManualAction(s.id, allBtns));
-          allBtns.push(btn);
-          return btn;
-        })),
+        el("div", { class: "slot-options" }, switchButtons()),
       ]));
     }
-    if (!legal.moves.length && !legal.special && !legal.switches.length) {
-      manualBattleBox.appendChild(el("p", { class: "empty-note" }, STRINGS.manualBattle.noLegalActions));
+    if (!legal.moves.length && !legal.special && !legal.switches.length && !state.waitingForOpponent) {
+      box.appendChild(el("p", { class: "empty-note" }, STRINGS.manualBattle.noLegalActions));
     }
-    manualBattleBox.appendChild(el("div", { class: "manual-actions-footer" }, [manualForfeitBtn]));
+    return allBtns;
   }
 
   // ---- Ladder streak: push-your-luck PvE ladder farming (see ladder-streak-system-spec.md).
@@ -2325,7 +2729,7 @@ function renderDashboard(user) {
   // in over it rather than living as separate pages, so the layout (header/sidebars/chat) never
   // has to rebuild. ----
   const laddersNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("ladder", 15) }), STRINGS.ladders.navLabel]);
-  const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("coins", 15) }), STRINGS.battle.navMarket]);
+  const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("market", 15) }), STRINGS.battle.navMarket]);
   const leaderboardNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("leaderboard", 15) }), STRINGS.battle.navLeaderboard]);
   const guideNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("guide", 15) }), STRINGS.battle.navGuide]);
   const tacticsNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("swords", 15) }), STRINGS.tactics.sectionLabel]);
@@ -2336,8 +2740,36 @@ function renderDashboard(user) {
   const laddersCards = el("div", { class: "ladder-cards" });
   const coinCards = el("div", { class: "ladder-cards" });
   const coinSection = el("div", { class: "ladder-subsection" }, [sectionLabel("coins", STRINGS.coinLadders.sectionLabel), el("p", { class: "hint" }, STRINGS.coinLadders.intro), coinCards]);
+  // Token ladders can be fought at any tier up to your current one (localApi.js's ladderTierFor) --
+  // a way forward when your current tier is too hard. The save remembers the choice.
+  const ladderTierPicker = el("div", { class: "ladder-tier-picker" });
+  function renderLadderTierPicker(tier, ladderTier) {
+    ladderTierPicker.innerHTML = "";
+    ladderTierPicker.style.display = tier > 1 ? "" : "none";
+    if (tier <= 1) return;
+    const btns = [];
+    for (let t = 1; t <= tier; t++) {
+      const btn = el("button", { class: `slot-btn ${t === ladderTier ? "selected" : ""}` }, STRINGS.ladders.tierOption(t, t === tier));
+      btn.addEventListener("click", async () => {
+        btns.forEach((b) => (b.disabled = true));
+        try {
+          const data = await api("/ladder/tier", { method: "POST", body: JSON.stringify({ tier: t }) });
+          state.user.ladderTier = data.ladderTier;
+        } catch (e) { /* keep the previous choice; the buttons re-enable on re-render */ }
+        renderLadderCards();
+      });
+      btns.push(btn);
+    }
+    ladderTierPicker.append(
+      el("div", { class: "slot-label" }, STRINGS.ladders.tierPickerLabel),
+      el("div", { class: "slot-options" }, btns),
+      el("p", { class: "hint" }, ladderTier < tier ? STRINGS.ladders.tierPickerLowerHint(ladderTier) : STRINGS.ladders.tierPickerHint),
+    );
+  }
   function renderLadderCards() {
     const tier = state.user ? state.user.tier : 1;
+    const ladderTier = state.user && state.user.ladderTier ? state.user.ladderTier : tier;
+    renderLadderTierPicker(tier, ladderTier);
     laddersCards.innerHTML = "";
     for (const cls of LADDER_CLASSES) {
       const drop = LADDER_DROPS[cls];
@@ -2345,13 +2777,15 @@ function renderDashboard(user) {
         el("h4", { style: `color:${TC_CLASS_COLOR[cls]}` }, STRINGS.ladders.cardTitle(cls)),
         el("p", {}, STRINGS.ladders.fights(cls, LADDER_AFFINITY_TEXT[cls])),
         el("p", { class: "ladder-drop" }, [`${STRINGS.ladders.dropsLabel}: `, el("strong", { style: `color:${TC_CLASS_COLOR[drop]}` }, STRINGS.ladders.dropsToken(drop))]),
-        el("p", {}, STRINGS.ladders.yourTier(tier, ladderEnemyLevel(tier), tier, drop)),
+        el("p", {}, STRINGS.ladders.yourTier(ladderTier, ladderEnemyLevel(ladderTier), ladderTier, drop)),
         ladderBtns[cls],
       ]));
     }
-    // Coin ladders: locked (with a note) until Tier 2, then cost/payout at the current tier.
+    // Coin ladders: locked (with a note) until Tier 2, then cost/payout at the chosen ladder tier --
+    // never below their own unlock tier (the server's coinTierFor).
     coinCards.innerHTML = "";
     const unlocked = tier >= COIN_LADDER_MIN_TIER;
+    const coinTier = Math.max(ladderTier, COIN_LADDER_MIN_TIER);
     for (const role of COIN_ROLES) {
       const def = COIN_LADDERS_UI[role];
       const have = state.user ? state.user[`${def.token.toLowerCase()}_tokens`] : 0;
@@ -2362,9 +2796,9 @@ function renderDashboard(user) {
         el("p", {}, STRINGS.coinLadders.role(def.affinities)),
         ...(unlocked
           ? [
-              el("p", { class: "ladder-drop" }, STRINGS.coinLadders.cost(coinRunCost(tier), def.token)),
+              el("p", { class: "ladder-drop" }, STRINGS.coinLadders.cost(coinRunCost(coinTier), def.token)),
               el("p", {}, STRINGS.coinLadders.have(have, def.token)),
-              el("p", {}, STRINGS.coinLadders.pays(coinRunPayout(tier))),
+              el("p", {}, STRINGS.coinLadders.pays(coinRunPayout(coinTier))),
             ]
           : [el("p", { class: "ladder-drop" }, STRINGS.coinLadders.locked(COIN_LADDER_MIN_TIER))]),
         coinBtns[role],
@@ -2374,6 +2808,7 @@ function renderDashboard(user) {
   const laddersPanel = el("div", { class: "panel" }, [
     sectionLabel("ladder", STRINGS.ladders.sectionLabel),
     el("div", { class: "ladder-intro" }, [el("h4", {}, STRINGS.ladders.introTitle), ...STRINGS.ladders.intro.map((t) => el("p", {}, t))]),
+    ladderTierPicker,
     laddersCards,
     coinSection,
     policyPanel,
@@ -2415,14 +2850,14 @@ function renderDashboard(user) {
   tacticsNavBtn.addEventListener("click", () => toggleCenterView("tactics"));
   // Tactics is locked until at least one owned fighter reaches level 11 (the same level the
   // server requires before it will save a character's rules -- see PUT /characters/:id/tactics).
-  // Ladder Policy (the Bank/Push automation) unlocks at level 51 -- mirrors BANK_PUSH_UNLOCK_LEVEL in
-  // game/ladderStreaks.js. Same "any owned fighter" rule as Tactics above.
   const TACTICS_UNLOCK_LEVEL = 11;
   function updateTacticsNavLock() {
     const unlocked = state.roster.some((c) => c.level >= TACTICS_UNLOCK_LEVEL);
     tacticsNavBtn.style.display = unlocked ? "" : "none"; // hidden, not just disabled, until level 11 -- same moment STRINGS.tutorial.tacticsUnlockedBody explains it
-    const policyUnlocked = state.roster.some((c) => c.level >= POLICY_UNLOCK_LEVEL);
-    policyPanel.style.display = policyUnlocked ? "" : "none"; // Ladder Policy subsection appears at level 51
+    // FROZEN (owner's call): Bank/Push and Ladder Policy aren't properly implemented yet -- the
+    // server already refuses /ladder/streak/policy unconditionally (see bankPushUnlocked in
+    // localApi.js), so the panel stays hidden here too rather than offering a control that errors.
+    policyPanel.style.display = "none";
     if (!unlocked && currentCenterView === "tactics") setCenterView("activity");
   }
   settingsNavBtn.addEventListener("click", () => toggleCenterView("settings"));
@@ -2472,7 +2907,7 @@ function renderDashboard(user) {
   const shell = el("div", { class: "app-shell" }, [
     el("div", { class: "app-header" }, [
       el("div", { class: "identity" }, [
-        el("h1", {}, [el("span", { html: icon("swords", 18) }), STRINGS.dashboard.header.welcome(user.username)]),
+        el("h1", { class: "brand" }, el("img", { class: "brand-logo", src: LOGO_SRC, alt: STRINGS.dashboard.header.logoAlt, title: STRINGS.dashboard.header.welcome(user.username) })),
       ]),
       cooldownWidget,
       el("div", { class: "header-stats" }, [
@@ -2543,7 +2978,11 @@ function renderDashboard(user) {
     let nextFreeSlot = null;
     for (let i = 0; i < tier; i++) if (!takenSlots.has(i)) { nextFreeSlot = i; break; }
 
-    for (const c of roster) {
+    // A fixed order (creation order), NOT the server's active-first order: sorting by slot made every
+    // Activate/Bench click reshuffle the list, so the next button you went for had moved. Team
+    // position is shown by each row's "Active (slot N)" badge instead.
+    const stableOrder = [...roster].sort((a, b) => a.id - b.id);
+    for (const c of stableOrder) {
       const isActive = c.slot_position !== null;
       const isOpen = expandedCharId === c.id;
 
@@ -2636,14 +3075,18 @@ function renderDashboard(user) {
   function buildCharEditor(c) {
     const container = el("div", { class: "char-editor" }, [el("div", { class: "editor-loading" }, STRINGS.roster.editorLoading)]);
 
-    const bootsRow = el("div", { class: "slot-block" }, [
+    // Hidden entirely (not shown-locked like Slot 3/4/Special below) until level 11 -- same gate as
+    // Slot 2 (Signature), both meaningless before then, so showing either as a live choice earlier
+    // misleads about what's actually in effect yet (see toPlayerFighterSetup in localApi.js).
+    const bootsUnlocked = c.level >= KIT_UNLOCK_LEVELS.slot2;
+    const bootsRow = bootsUnlocked ? el("div", { class: "slot-block" }, [
       el("div", { class: "slot-label" }, STRINGS.roster.editorBoots),
       el("div", { class: "slot-options" }, BOOTS_OPTIONS.map((b) => {
         const btn = el("button", { class: `slot-btn ${c.boots === b ? "selected" : ""}` }, b);
         btn.addEventListener("click", () => saveLoadout(c, { boots: b }, btn));
         return btn;
       })),
-    ]);
+    ]) : null;
 
     const levelRow = buildLevelUpRow(c);
     const nameRow = buildNameRow(c);
@@ -2652,13 +3095,14 @@ function renderDashboard(user) {
       container.innerHTML = "";
       container.appendChild(nameRow);
       container.appendChild(levelRow);
-      container.appendChild(bootsRow);
+      if (bootsRow) container.appendChild(bootsRow);
 
+      const slot2Unlocked = c.level >= KIT_UNLOCK_LEVELS.slot2;
       container.appendChild(el("div", { class: "slot-block" }, [
-        el("div", { class: "slot-label" }, STRINGS.roster.editorAutoSlots),
+        el("div", { class: "slot-label" }, slot2Unlocked ? STRINGS.roster.editorAutoSlots : STRINGS.roster.editorAutoSlotsSlot1Only),
         el("div", { class: "slot-options" }, [
           el("span", { class: "auto-slot" }, [opts.slot1.name, el("span", { class: "tag" }, STRINGS.roster.editorOwnBasicTag)]),
-          opts.slot2 ? el("span", { class: "auto-slot" }, [opts.slot2.name, el("span", { class: "tag" }, STRINGS.roster.editorSignatureTag)]) : null,
+          opts.slot2 && slot2Unlocked ? el("span", { class: "auto-slot" }, [opts.slot2.name, el("span", { class: "tag" }, STRINGS.roster.editorSignatureTag)]) : null,
         ]),
       ]));
 
@@ -2867,9 +3311,14 @@ function renderDashboard(user) {
   }, 1000);
 }
 
+// Whether a visitor with no save sees the landing hero before the start form. Mirrors public/index.html.
+function shouldShowLanding() {
+  return true;
+}
+
 // ---------------- Boot: resume the local save if one already exists, else show the start screen ----------------
 async function boot() {
-  if (!window.__localApiHasSave()) return renderAuthScreen();
+  if (!window.__localApiHasSave()) return renderAuthScreen({ landing: shouldShowLanding() });
   document.getElementById("root").appendChild(el("p", { class: "loading-note" }, STRINGS.dashboard.restoringSession));
   try {
     const data = await api("/me");

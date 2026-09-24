@@ -3,7 +3,7 @@
 This project ships as **two parallel frontends** that must stay in sync:
 
 1. **The real server build** — `index.js` + `public/` + `db.js`/`schema.sql`. Multi-user, SQLite-backed, requires `node index.js` running.
-2. **The single-player build** — `docs/`. Static, no server, one local save in `localStorage`, meant for GitHub Pages / playtesters. See `docs/js/localApi.js`'s own top-of-file comment for the full architecture.
+2. **The single-player build** — `docs/`. Static, no server, one local save in `localStorage`, meant for playtesters (not currently hosted anywhere — the old GitHub Pages site was taken down; don't re-publish it unless asked). See `docs/js/localApi.js`'s own top-of-file comment for the full architecture.
 
 **Whenever you add or change a feature, update both builds in the same change — not as a follow-up.** Treat "only did it in `index.js`" as an incomplete task, the same way you'd treat forgetting to update `public/strings.js` for new UI copy.
 
@@ -43,14 +43,6 @@ If a **new** feature you're adding is also inherently multiplayer (PvP, guilds, 
 ## Accounts, auth, and the local save
 
 The single-player build has **no accounts, no password, no login/signup distinction** — one local save, created by naming a character on first run (see `docs/index.html`'s `renderAuthScreen` and `docs/js/localApi.js`'s `/signup`/`/login` routes). A server-side feature that's account/security-shaped (password change, session tokens, email, anything auth-adjacent) does not get a single-player equivalent by default — ask first, or make the single-player-appropriate call explicit (e.g. "Reset Local Save" instead of "Delete Account + re-verify password").
-
-## Publishing the GitHub Pages snapshot (manual only)
-
-The single-player build is published as a **snapshot** at https://dragonicant.github.io/thessslop-moving-beta/ (repo: `Dragonicant/thessslop-moving-beta`, Pages served from `main` root). The owner decides when it updates.
-
-- **Never push to that repo, or otherwise update the snapshot, unless the user explicitly asks** ("publish", "update the git page", etc.). Finishing a feature in `docs/` does not imply publishing it. Don't offer it repeatedly either — at most mention once that `docs/` has unpublished changes.
-- When asked: run `npm run build:singleplayer && npm run test:singleplayer` first, then `git clone https://github.com/Dragonicant/thessslop-moving-beta.git` into a temp/scratchpad directory, replace its contents with the contents of `docs/` (keep the repo's own `README.md`, don't delete `.git`), commit, and `git push`. GitHub rebuilds Pages automatically; check `gh api repos/Dragonicant/thessslop-moving-beta/pages/builds/latest` until `status` is `built`.
-- On this Windows machine `gh` isn't on the Bash tool's PATH; use PowerShell with `C:\Program Files\GitHub CLI\gh.exe` (already authenticated as `Dragonicant`). PowerShell 5.1 reports git's stderr progress output as an error even on success — check the actual push result, not the exit noise.
 
 ## After any change touching either build
 

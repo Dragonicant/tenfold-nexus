@@ -5,7 +5,9 @@
 // once it ends, and that nothing fires automatically when nothing was queued. See
 // ladder-streak-system-spec.md and game/ladderStreaks.js. Requires the server to already be
 // running on :3001 (node index.js). Run: node tests/tick_economy_test.js
+const { uid, testName } = require("./testNames.js");
 const { run: dbRun, get: dbGet } = require("../db.js");
+const { BANK_PUSH_UNLOCK_LEVEL } = require("../game/ladderStreaks.js");
 
 let passed = 0, failed = 0;
 function check(name, cond, detail) {
@@ -28,13 +30,20 @@ function clearCooldown(userId) { dbRun("UPDATE users SET cooldown_ends_at = NULL
 function isoMinutesAgo(mins) { return new Date(Date.now() - mins * 60 * 1000).toISOString(); }
 
 async function main() {
-  const suffix = Date.now();
+  const suffix = uid();
   const username = `tickecon_${suffix}`;
   const token = await signup(username);
   const user = dbGet("SELECT id FROM users WHERE username = ?", [username]);
 
   const created = await api(token, "/characters", { method: "POST", body: JSON.stringify({ cls: "Melee", aff: "Smash", boots: "Power" }) });
   dbRun("UPDATE characters SET level = 200 WHERE id = ?", [created.data.character.id]); // guaranteed wins, not the point of this test
+  // Level 200 is past BANK_PUSH_UNLOCK_LEVEL, so a ladder win should open a Bank/Push decision --
+  // unless the owner has frozen Bank/Push outright (bankPushUnlocked hardcoded to false in
+  // index.js). /ladder/policies/active sits behind that same gate and auto_bank is always
+  // unlocked, so its status says which rule this server is running (200 live, 403 frozen).
+  const bankPushProbe = await api(token, "/ladder/policies/active", { method: "POST", body: JSON.stringify({ policy: "auto_bank" }) });
+  const bankPushLive = bankPushProbe.status === 200;
+  if (!bankPushLive) console.log(`NOTE: Bank/Push is frozen on this server (level-200 account still gated, need >= ${BANK_PUSH_UNLOCK_LEVEL}) -- a ladder win pays out without opening a decision`);
 
   const me0 = await api(token, "/me");
   check("Fresh account has no cooldown running", me0.data.user.cooldown.endsAt === null, JSON.stringify(me0.data.user.cooldown));
@@ -60,10 +69,14 @@ async function main() {
   const meAfterFire = await api(token, "/me");
   const rangedAfter = dbGet("SELECT magic_tokens FROM users WHERE id = ?", [user.id]).magic_tokens;
   check("The queued Ranged ladder attempt fired automatically once the ring ended (it drops Magic tokens)", rangedAfter > rangedBefore, `before=${rangedBefore} after=${rangedAfter}`);
-  check("Firing it started a NEW streak decision (a win opens Bank/Push)", meAfterFire.data.user.cooldown.endsAt !== null);
+  check("Firing it started a fresh cooldown on the shared ring", meAfterFire.data.user.cooldown.endsAt !== null);
   const streakStatus = await api(token, "/ladder/streak/status");
-  check("The streak is what's now running the ring, at depth 1", streakStatus.data.streak && streakStatus.data.streak.depth === 1, JSON.stringify(streakStatus.data.streak));
-  await api(token, "/ladder/streak/decide", { method: "POST", body: JSON.stringify({ action: "bank" }) }); // clear it for the next section
+  if (bankPushLive) {
+    check(`At level >= ${BANK_PUSH_UNLOCK_LEVEL}, the fired win opened a Bank/Push decision at depth 1`, streakStatus.data.streak && streakStatus.data.streak.depth === 1, JSON.stringify(streakStatus.data.streak));
+    await api(token, "/ladder/streak/decide", { method: "POST", body: JSON.stringify({ action: "bank" }) }); // clear it for the next section
+  } else {
+    check("While Bank/Push is frozen, the fired win just pays out -- no decision opens", streakStatus.data.streak === null, JSON.stringify(streakStatus.data.streak));
+  }
 
   // --- With nothing queued, the ring just clears when it ends -- no action fires on its own ---
   clearCooldown(user.id);

@@ -18,6 +18,7 @@ const {
 } = require("./battleEngine.js");
 const { resolveTeamTurn } = require("./scenario.js");
 const { canAfford } = require("./harness.js");
+const { moveInfo } = require("./moveCatalog.js");
 
 const sessions = new Map();
 
@@ -34,12 +35,15 @@ class ManualBattleError extends Error {
 // itself checks, not re-derived client-side, so the client's button-graying can never drift out
 // of sync with what the server will actually accept.
 function buildLegalActions(fighter, activeIdx, team) {
+  // moveInfo adds the display fields (key, kind, affinity, power, speed, priority) the move buttons
+  // render -- the same ones the Guide's Move Compendium shows (game/moveCatalog.js). `id` stays the
+  // engine's action id, which is what gets submitted back.
   const moves = computeFighterMoves(fighter).map((a) => ({
-    id: a.id, name: a.name, manaCost: a.manaCost ?? 0, note: a.note || "", affordable: canAfford(fighter, a),
+    ...moveInfo(a), id: a.id, note: a.note || "", affordable: canAfford(fighter, a),
   }));
   const specialRaw = computeFighterSpecial(fighter);
   const special = specialRaw
-    ? { id: specialRaw.id, name: specialRaw.name, manaCost: specialRaw.manaCost ?? 0, note: specialRaw.note || "", affordable: canAfford(fighter, specialRaw) }
+    ? { ...moveInfo(specialRaw), id: specialRaw.id, note: specialRaw.note || "", affordable: canAfford(fighter, specialRaw) }
     : null;
   const switches = computeSwitchTargets(team, activeIdx)
     .filter((s) => !s.dead)
@@ -188,4 +192,6 @@ function submitAction(userId, actionId) {
   return { finished: false, state: describeState(session) };
 }
 
-module.exports = { startSession, getSession, submitAction, forfeitSession, ManualBattleError };
+// buildLegalActions/redactedOpponentSnapshot are also used by the server-only PvP duel sessions
+// (duelBattles.js) -- same legality and hidden-information rules, just with a human on both sides.
+module.exports = { startSession, getSession, submitAction, forfeitSession, ManualBattleError, buildLegalActions, redactedOpponentSnapshot };

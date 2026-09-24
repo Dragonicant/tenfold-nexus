@@ -9,16 +9,32 @@
 // concurrent login/signup on a real server under real traffic. The async version hands the work
 // to libuv's thread pool instead, so one slow hash doesn't stall every other in-flight request.
 const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
 const { promisify } = require("util");
+const { get } = require("./db.js");
 const scrypt = promisify(crypto.scrypt);
 
-// Refuse to even start with the dev default once NODE_ENV=production -- every login token is
-// signed with this, so shipping the hardcoded fallback to a real deployment would let anyone who
-// has ever seen this source (it's right there in the repo) forge a valid token for any user id.
+// Every login token is signed with this. Production must set TOKEN_SECRET explicitly. Outside
+// production there is deliberately NO hardcoded fallback anymore -- a secret written in the source
+// lets anyone who has read the source forge a token for any account, and a server accidentally
+// started without NODE_ENV=production would have been exactly that. Instead a random secret is
+// generated once and kept in .token_secret (gitignored) next to this file, so dev logins survive
+// restarts without the secret ever being guessable.
 if (process.env.NODE_ENV === "production" && !process.env.TOKEN_SECRET) {
-  throw new Error("TOKEN_SECRET must be set when NODE_ENV=production -- refusing to start with the dev-only default secret.");
+  throw new Error("TOKEN_SECRET must be set when NODE_ENV=production -- refusing to start without it.");
 }
-const TOKEN_SECRET = process.env.TOKEN_SECRET || "dev-secret-CHANGE-THIS-BEFORE-REAL-HOSTING";
+function localDevSecret() {
+  const file = path.join(__dirname, ".token_secret");
+  try {
+    const existing = fs.readFileSync(file, "utf8").trim();
+    if (existing.length >= 32) return existing;
+  } catch { /* first run -- create it below */ }
+  const fresh = crypto.randomBytes(48).toString("hex");
+  fs.writeFileSync(file, fresh + "\n", { mode: 0o600 });
+  return fresh;
+}
+const TOKEN_SECRET = process.env.TOKEN_SECRET || localDevSecret();
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 async function hashPassword(password) {
@@ -44,16 +60,24 @@ function verifyToken(token) {
   const expectedSig = crypto.createHmac("sha256", TOKEN_SECRET).update(body).digest("base64url");
   const a = Buffer.from(sig || ""), b = Buffer.from(expectedSig);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  const payload = JSON.parse(Buffer.from(body, "base64url").toString());
-  if (payload.exp < Date.now()) return null;
+  let payload;
+  try { payload = JSON.parse(Buffer.from(body, "base64url").toString()); } catch { return null; }
+  if (!payload || typeof payload.exp !== "number" || payload.exp < Date.now()) return null;
   return payload;
 }
 
+// Tokens carry the account's token_version (`tv`) at signing time. Bumping users.token_version
+// (a password change does) instantly invalidates every token signed before it -- otherwise a
+// stolen token would keep working for its full 7 days no matter what the owner did. Tokens from
+// before this field existed have no `tv` and count as version 0, so nobody got logged out by it.
+// The lookup also rejects tokens for accounts that have since been deleted.
 function requireAuth(req, res, next) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
   const payload = verifyToken(token);
   if (!payload) return res.status(401).json({ error: "Not authenticated" });
+  const user = get("SELECT token_version FROM users WHERE id = ?", [payload.userId]);
+  if (!user || user.token_version !== (payload.tv || 0)) return res.status(401).json({ error: "Not authenticated" });
   req.userId = payload.userId;
   next();
 }

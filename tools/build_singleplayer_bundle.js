@@ -22,6 +22,7 @@ const OUT_FILE = path.join(__dirname, "..", "docs", "game", "bundle.js");
 // browser script instead of `node scenario.js`, and fs/path don't exist in a browser at all.
 const MODULES = [
   "harness.js",
+  "moveCatalog.js",
   "tiers.js",
   "tactics.js",
   "scenario.js",
@@ -31,6 +32,7 @@ const MODULES = [
   "coinLadders.js",
   "characterNames.js",
   "teams.js",
+  "inputRules.js",
   "bosses.js",
   "earlyGameTrack.js",
   "ai_presets.js",

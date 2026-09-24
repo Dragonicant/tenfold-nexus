@@ -2,6 +2,7 @@
 // real actions turn by turn, and check both the HTTP responses and the DB directly (the finished
 // battle row, reward balances). Requires the server to already be running on :3001 (node index.js).
 // Run: node manual_battle_test.js
+const { uid, testName } = require("./testNames.js");
 const { run, get } = require("../db.js");
 const manualBattleModule = require("../game/manualBattle.js");
 
@@ -44,7 +45,7 @@ async function playToCompletion(token, maxSteps = 60) {
 }
 
 async function main() {
-  const suffix = Date.now();
+  const suffix = uid();
 
   // --- Basic start/state/action shape, 1v1 ---
   const name1 = `manualtest1_${suffix}`;
@@ -109,7 +110,7 @@ async function main() {
   const token2 = await signup(name2);
   await makeActiveCharacter(token2, "Ranged", "Bow", 0);
 
-  const noRoster = await signup(`manualtest_noroster_${suffix}`);
+  const noRoster = await signup(`mt_noroster_${suffix}`);
   const noRosterStart = await api(noRoster, "/battle/manual/start", { method: "POST", body: JSON.stringify({ mode: "campaign" }) });
   check("Starting with no active roster is rejected (400)", noRosterStart.status === 400);
 

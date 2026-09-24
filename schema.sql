@@ -10,6 +10,11 @@ CREATE TABLE IF NOT EXISTS users (
   username TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,   -- scrypt hash, see auth.js
   password_salt TEXT NOT NULL,
+  token_version INTEGER NOT NULL DEFAULT 0, -- bumped to revoke all existing login tokens (see auth.js)
+  -- Which tier the token ladders fight at (see index.js's ladderTierFor): NULL = always your
+  -- current tier. A lower tier is a fallback when your current one is too hard -- it pays that
+  -- tier's rewards and uses that tier's team size and rules.
+  ladder_tier INTEGER,
   coin INTEGER NOT NULL DEFAULT 100,   -- starting coin; real starting economy TBD
   magic_tokens INTEGER NOT NULL DEFAULT 0,
   melee_tokens INTEGER NOT NULL DEFAULT 0,
@@ -170,16 +175,39 @@ CREATE TABLE IF NOT EXISTS ladder_streaks (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- The FIRST time each account beat each tier's boss (campaign level 10 of that tier), for the
+-- /admin player inspector's "how long did the tier N boss take from account creation" view. One row
+-- per (user, tier), written with INSERT OR IGNORE so a replayed win -- the Tier 10 boss can be
+-- beaten again forever, see game/tiers.js's advanceCampaign -- never moves the timestamp. Kept as
+-- its own table rather than derived from `battles` on read, so it survives any future battle-log
+-- pruning; db.js backfills it once from `battles` for wins that predate this table.
+CREATE TABLE IF NOT EXISTS boss_clears (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  tier INTEGER NOT NULL,
+  cleared_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, tier)
+);
+
 -- One global room for now -- there's no concept of guilds/parties/DMs yet, and DESIGN.md's own
 -- community poll found chat scored low (players lean on Discord instead), so this starts as the
 -- simplest real thing rather than building infrastructure for a social feature nobody's asked
 -- for yet. `username` is denormalized (not just user_id) so reading the log never needs a JOIN.
+--
+-- A row with user_id NULL is a SYSTEM announcement (e.g. a duel result), not something a player
+-- typed. Its content is structured `event_json` rather than prose in `body`, so the wording
+-- lives in strings.js (STRINGS.chat.event) like every other piece of UI copy. `subject_a_id`/
+-- `subject_b_id` are the players an announcement is ABOUT -- account deletion erases every
+-- announcement naming the deleted user through these (right to erasure), since their username
+-- is baked into event_json.
 CREATE TABLE IF NOT EXISTS chat_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL REFERENCES users(id),
+  user_id INTEGER REFERENCES users(id),
   username TEXT NOT NULL,
   body TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  event_json TEXT,
+  subject_a_id INTEGER REFERENCES users(id),
+  subject_b_id INTEGER REFERENCES users(id)
 );
 
 -- Token market: a real price-time-priority order book (buy/sell orders for magic_tokens/

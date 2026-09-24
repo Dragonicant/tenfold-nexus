@@ -3,6 +3,7 @@
 // something a fast test should depend on), then exercise the actual matching engine exactly the
 // way a browser would call it. Requires the server to already be running on :3001 (node index.js).
 // Run: node market_test.js
+const { uid, testName } = require("./testNames.js");
 const { run, get } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -34,9 +35,9 @@ function userRow(username) {
 }
 
 async function main() {
-  const suffix = Date.now();
-  const sellerName = `market_seller_${suffix}`;
-  const buyerName = `market_buyer_${suffix}`;
+  const suffix = uid();
+  const sellerName = `mkt_seller_${suffix}`;
+  const buyerName = `mkt_buyer_${suffix}`;
   const sellerToken = await signup(sellerName);
   const buyerToken = await signup(buyerName);
   seedBalance(sellerName, { magic_tokens: 50, coin: 0 });

@@ -2,6 +2,7 @@
 // database directly -- this touches irreversible data deletion, so it gets the same real-server-
 // plus-real-DB-assertion treatment as market_test.js. Requires the server to already be running
 // on :3001 (node index.js). Run: node account_deletion_test.js
+const { uid, testName } = require("./testNames.js");
 const { get, all, run } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -23,9 +24,9 @@ async function api(token, path, options = {}) {
 }
 
 async function main() {
-  const suffix = Date.now();
+  const suffix = uid();
   const nameA = `deleteme_${suffix}`;
-  const nameB = `counterparty_${suffix}`;
+  const nameB = `cparty_${suffix}`;
   const tokenA = await signup(nameA);
   const tokenB = await signup(nameB);
   const userA = get("SELECT id FROM users WHERE username = ?", [nameA]);
@@ -41,13 +42,29 @@ async function main() {
   // price unique to this test run (not a round number like 1 or 5) so it can only match against
   // the order this test itself places, never a leftover resting order from some earlier run
   // against this same shared dev database.
-  const uniquePrice = (suffix % 100000) + 1000;
+  const uniquePrice = (Date.now() % 100000) + 1000;
   run("UPDATE users SET magic_tokens = 5 WHERE id = ?", [userA.id]);
   await api(tokenA, "/market/orders", { method: "POST", body: JSON.stringify({ side: "sell", tokenType: "Magic", quantity: 1, price: uniquePrice }) });
   run("UPDATE users SET coin = 1000000 WHERE id = ?", [userB.id]);
   await api(tokenB, "/market/orders", { method: "POST", body: JSON.stringify({ side: "buy", tokenType: "Magic", quantity: 1, price: uniquePrice }) });
   const tradeBefore = get("SELECT * FROM market_trades WHERE buyer_id = ? AND seller_id = ?", [userB.id, userA.id]);
   check("Sanity: the A/B trade actually happened before we test deletion", !!tradeBefore, "");
+
+  // A real duel between A and B (A forfeits at once), so chat has a system announcement naming
+  // both -- it must be announced, and then erased along with A (it carries A's username).
+  await api(tokenB, "/characters", { method: "POST", body: JSON.stringify({ cls: "Ranged", aff: "Bow" }) });
+  const charA = get("SELECT id FROM characters WHERE user_id = ?", [userA.id]);
+  const charB = get("SELECT id FROM characters WHERE user_id = ?", [userB.id]);
+  const challenge = await api(tokenA, "/duel/challenges", { method: "POST", body: JSON.stringify({ targetUserId: userB.id, characterIds: [charA.id] }) });
+  const accepted = await api(tokenB, `/duel/challenges/${challenge.data.challenge && challenge.data.challenge.id}/accept`, { method: "POST", body: JSON.stringify({ characterIds: [charB.id] }) });
+  check("Sanity: A and B are in a live duel", accepted.status === 200, JSON.stringify(accepted.data));
+  await api(tokenA, "/duel/battle/forfeit", { method: "POST" });
+  const chat = await api(tokenB, "/chat/messages");
+  const announcement = (chat.data.messages || []).find((m) => m.event && m.event.type === "duel_result" && m.event.players.includes(nameA));
+  check("A resolved duel is announced in chat", !!announcement, JSON.stringify(chat.data).slice(0, 300));
+  check("The announcement names the right winner, loser and forfeit",
+    announcement && announcement.user_id === null && announcement.event.winner === nameB && announcement.event.loser === nameA && announcement.event.forfeit === true,
+    JSON.stringify(announcement));
 
   check("A has at least one character before deletion", all("SELECT * FROM characters WHERE user_id = ?", [userA.id]).length > 0);
   check("A has at least one chat message before deletion", all("SELECT * FROM chat_messages WHERE user_id = ?", [userA.id]).length > 0);
@@ -65,6 +82,8 @@ async function main() {
   check("User A's characters are gone", all("SELECT * FROM characters WHERE user_id = ?", [userA.id]).length === 0);
   check("User A's battles are gone", all("SELECT * FROM battles WHERE user_id = ?", [userA.id]).length === 0);
   check("User A's chat messages are gone", all("SELECT * FROM chat_messages WHERE user_id = ?", [userA.id]).length === 0);
+  check("B's copy of the duel survives, unlinked from A", all("SELECT * FROM battles WHERE user_id = ? AND opponent_kind = 'pvp_user'", [userB.id]).length > 0 && all("SELECT * FROM battles WHERE opponent_user_id = ?", [userA.id]).length === 0);
+  check("Duel announcements naming A are gone", all("SELECT * FROM chat_messages WHERE subject_a_id = ? OR subject_b_id = ?", [userA.id, userA.id]).length === 0);
   check("User A's market orders are gone", all("SELECT * FROM market_orders WHERE user_id = ?", [userA.id]).length === 0);
 
   // --- The shared trade record (also B's legitimate data) must survive intact ---

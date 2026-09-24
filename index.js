@@ -3,16 +3,19 @@ const compression = require("compression");
 const { run, get, all, transaction, db } = require("./db.js");
 const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth.js");
 const { runBattle, runBattleFromTeams, replayBattleFromLog, instantiateSide, mirrorBattleResult } = require("./game/battleEngine.js");
-const { generateCampaignTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
+const { generateCampaignLevelTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
 const { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
 const {
   CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
   parseUnlocks, parseTactics, validateRuleList, upgradeLegacyTargets,
 } = require("./game/tactics.js");
 const { cleanCharacterName } = require("./game/characterNames.js");
-const { snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
-const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality } = require("./game/tiers.js");
+const { MAX_TEAMS, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
+const { isValidSlotPosition, creationLoadoutError, tutorialKeyError } = require("./game/inputRules.js");
+const { moveCatalog } = require("./game/moveCatalog.js");
+const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality } = require("./game/tiers.js");
 const duelChallenges = require("./duelChallenges.js");
+const duelBattles = require("./duelBattles.js");
 const { bossTeamFor } = require("./game/bosses.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
 const { abilityOptions, classOfAffinity } = require("./game/harness.js");
@@ -41,6 +44,12 @@ app.set("etag", false);
 // edge compression doesn't help with (that's the edge-to-browser leg, a separate hop).
 app.use(compression());
 app.use(express.json());
+// Keep the address bar clean: "/" already serves index.html, so send old bookmarks/links to
+// "/index.html" to "/" instead of leaving the filename showing. Query string (if any) is kept.
+app.get("/index.html", (req, res) => {
+  const q = req.originalUrl.indexOf("?");
+  res.redirect(301, q === -1 ? "/" : "/" + req.originalUrl.slice(q));
+});
 app.use(express.static(require("path").join(__dirname, "public"), {
   // Conditional caching (ETag/Last-Modified) is already on by default -- this just adds an
   // explicit Cache-Control so browsers actually revalidate instead of possibly using a stale
@@ -184,9 +193,15 @@ if (!process.env.ADMIN_TOKEN) {
   console.log(`[admin] No ADMIN_TOKEN set -- generated one for this run.`);
   console.log(`[admin] Dashboard token: ${ADMIN_TOKEN}`);
 }
+// Header only -- a ?token= query parameter used to work too, but URLs end up in browser history,
+// Cloudflare's request logs and Referer headers. admin.html and the replay viewer's GM mode both
+// send the header already. Compared in constant time, like auth.js's token signatures.
+const ADMIN_TOKEN_BUF = Buffer.from(ADMIN_TOKEN);
 function requireAdmin(req, res, next) {
-  const token = req.headers["x-admin-token"] || req.query.token;
-  if (token !== ADMIN_TOKEN) return res.status(403).json({ error: "Admin token required" });
+  const given = Buffer.from(String(req.headers["x-admin-token"] || ""));
+  if (given.length !== ADMIN_TOKEN_BUF.length || !require("crypto").timingSafeEqual(given, ADMIN_TOKEN_BUF)) {
+    return res.status(403).json({ error: "Admin token required" });
+  }
   next();
 }
 app.get("/admin", (req, res) => res.sendFile(require("path").join(__dirname, "admin.html")));
@@ -257,7 +272,15 @@ app.get("/admin/players/:id", requireAdmin, (req, res) => {
     [user.id, user.id, user.id, user.id]
   );
   const streak = get("SELECT ladder_class, tier, depth, decision_deadline, pending_intent FROM ladder_streaks WHERE user_id = ?", [user.id]);
-  res.json({ user, roster, battles, openOrders, trades, streak: streak || null });
+  // First clear of each tier boss, with the elapsed time since account creation computed in SQL
+  // (both columns are the same datetime('now') UTC text format, so julianday() diffs them exactly).
+  const bossClears = all(
+    `SELECT tier, cleared_at,
+       CAST(ROUND((julianday(cleared_at) - julianday(?)) * 86400) AS INTEGER) AS secondsSinceCreation
+     FROM boss_clears WHERE user_id = ? ORDER BY tier`,
+    [user.created_at, user.id]
+  );
+  res.json({ user, roster, battles, openOrders, trades, streak: streak || null, bossClears });
 });
 
 // Same expansion GET /battles/:id does for the requesting player's own battles, just admin-scoped
@@ -301,6 +324,9 @@ function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, resu
     startTeamL: result.startTeamL, startActiveL: result.startActiveL,
     startTeamR: result.startTeamR, startActiveR: result.startActiveR,
     actionLog: result.actionLog,
+    // A forfeited live duel (duelBattles.js) ends before its actionLog reaches a winner -- flagged so
+    // expandLeanRecord trusts the stored winner instead of the replay's "draw".
+    forfeit: result.forfeit || undefined,
   };
   const saved = run(
     "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, ?, ?, ?, ?)",
@@ -318,7 +344,7 @@ function saveDuelBattle(challenger, target, opponentRef, result) {
   const forTarget = saveBattle(target.id, "pvp_user", opponentRef, target.username, challenger.username, mirrorBattleResult(result));
   run("UPDATE battles SET opponent_user_id = ? WHERE id = ?", [target.id, forChallenger.battleId]);
   run("UPDATE battles SET opponent_user_id = ? WHERE id = ?", [challenger.id, forTarget.battleId]);
-  return { targetBattleId: forTarget.battleId };
+  return { challengerBattleId: forChallenger.battleId, targetBattleId: forTarget.battleId };
 }
 // Expands a stored lean record (see saveBattle above) back into the full {title, leftName,
 // rightName, winner, initial, turns} shape battle-replay-viewer.html/replayFormat.js already
@@ -327,7 +353,7 @@ function saveDuelBattle(challenger, target, opponentRef, result) {
 // summarizeLeanTeams below.
 function expandLeanRecord(lean) {
   const expanded = replayBattleFromLog(lean.startTeamL, lean.startActiveL, lean.startTeamR, lean.startActiveR, lean.actionLog);
-  return { title: lean.title, leftName: lean.leftName, rightName: lean.rightName, winner: expanded.winner, initial: expanded.initial, turns: expanded.turnRecords };
+  return { title: lean.title, leftName: lean.leftName, rightName: lean.rightName, winner: lean.forfeit ? lean.winner : expanded.winner, initial: expanded.initial, turns: expanded.turnRecords };
 }
 
 // Summarizes a stored LEAN battle record (see saveBattle) into what each side's team actually
@@ -366,9 +392,15 @@ function summarizeLeanTeams(lean) {
 // generated fresh by rosterGenerator.js, never carry this or a meaningful level) and
 // `tacticsRules` (only attached once this specific character has actually unlocked Tactics,
 // i.e. level 11+ -- a locked character's tactics_json, if any, is simply never read into battle).
-// `basicsOnly` (Tier 1 campaign/ladder format) still zeroes out boots/slot3/slot4/special exactly
-// as every existing call site already did by hand; this just centralizes that instead of repeating
-// the same five-field object shape at every call site.
+// `basicsOnly` (Tier 1 campaign/ladder format) forces a fully bare kit regardless of level -- Tier
+// 1's own environmental rule ("no equipment exists yet"). Boots and Slot 2/3/4/Special are all
+// gated by THIS character's own level (game/tiers.js's KIT_UNLOCK_LEVELS: 11/21/31/41) -- per-
+// fighter investment. The AI's own kit grows on a separate, account-TIER-based schedule instead
+// (KIT_TIER_UNLOCKS in game/tiers.js, applied in rosterGenerator.js) -- the two are deliberately
+// different axes: tier is what the announcement popup and the AI's kit react to, level is what
+// actually unlocks a specific fighter's own use of the slot. A fighter's level cap is itself capped
+// by campaign_levels_beaten, so e.g. level 21 can only ever be reached once the Tier 2 boss is
+// already beaten (already Tier 3) -- basicsOnly and these level gates can never actually conflict.
 function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
   // A player character ALWAYS acts by its Tactics -- never the NPC heuristic scorer, which is what
   // used to make unconfigured characters switch out and pick moves on their own. Below level 11
@@ -378,10 +410,10 @@ function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
   return {
     charId: c.id, // Tactics' switch rules point at a character, not a roster position
     cls: c.cls, aff: c.aff,
-    boots: basicsOnly ? null : c.boots,
-    slot3: basicsOnly ? null : c.slot3,
-    slot4: basicsOnly ? null : c.slot4,
-    special: basicsOnly ? null : c.special,
+    boots: c.level >= 11 ? c.boots : null,
+    slot3: (!basicsOnly && c.level >= KIT_UNLOCK_LEVELS.slot3) ? c.slot3 : null,
+    slot4: (!basicsOnly && c.level >= KIT_UNLOCK_LEVELS.slot4) ? c.slot4 : null,
+    special: (!basicsOnly && c.level >= KIT_UNLOCK_LEVELS.special) ? c.special : null,
     level: c.level,
     basicsOnly,
     isPlayerCharacter: true,
@@ -392,7 +424,7 @@ function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
 // ---- Static game data ----
 // The 12 evolutionarily-extracted AI presets (4 archetypes x Easy/Medium/Hard), see
 // tools/extract_ai_presets.js. Not wired into any opponent-generation endpoint yet -- campaign
-// and ladder attempts still use generateCampaignTeam/generateLadderTeam's procedural generation.
+// and ladder attempts still use generateCampaignLevelTeam/generateLadderTeam's procedural generation.
 // This just makes the presets fetchable so a client (e.g. a "Quick Match vs preset" mode, which
 // battle-prototype.jsx's own setup screen already has client-side) has something to call.
 app.get("/ai-presets", (req, res) => {
@@ -409,17 +441,38 @@ app.get("/ability-options/:cls/:aff", (req, res) => {
   res.json({ options: abilityOptions({ cls, aff }) });
 });
 
+// Every move in the game with its real numbers, for the Guide's Move Compendium -- computed from
+// harness.js's tables once at startup (game/moveCatalog.js), since they never change at runtime.
+const MOVE_CATALOG = moveCatalog();
+app.get("/moves", (req, res) => {
+  res.json({ moves: MOVE_CATALOG });
+});
+
 // ---- Accounts ----
+// Usernames show up in chat, the leaderboard and duel challenges, so they're restricted to plain
+// ASCII letters/digits/_/- (no lookalike Unicode, no invisible or trailing whitespace), 3-20
+// characters, unique regardless of case ("Bob" can't sign up next to "bob"), and can't claim a
+// name that reads as staff or the system. Applied at signup only -- existing accounts keep
+// whatever name they already have and log in exactly as before.
+const USERNAME_RE = /^[A-Za-z0-9_-]{3,20}$/;
+const RESERVED_USERNAMES = new Set(["system", "admin", "administrator", "mod", "moderator", "gm", "staff", "support", "tenfold", "server"]);
+function usernameError(username) {
+  if (typeof username !== "string" || !USERNAME_RE.test(username)) return "Username must be 3-20 characters: letters, numbers, _ or -";
+  if (RESERVED_USERNAMES.has(username.toLowerCase())) return "That username is reserved";
+  return null;
+}
+
 app.post("/signup", authLimiter, async (req, res) => {
   const { username, password } = req.body || {};
-  if (!username || typeof username !== "string" || username.length < 3) return res.status(400).json({ error: "Username must be at least 3 characters" });
+  const nameErr = usernameError(username);
+  if (nameErr) return res.status(400).json({ error: nameErr });
   if (!password || typeof password !== "string" || password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters" });
-  if (get("SELECT id FROM users WHERE username = ?", [username])) return res.status(409).json({ error: "Username already taken" });
+  if (get("SELECT id FROM users WHERE username = ? COLLATE NOCASE", [username])) return res.status(409).json({ error: "Username already taken" });
 
   const { hash, salt } = await hashPassword(password);
   const result = run("INSERT INTO users (username, password_hash, password_salt) VALUES (?, ?, ?)", [username, hash, salt]);
   const userId = Number(result.lastInsertRowid);
-  const token = signToken({ userId });
+  const token = signToken({ userId, tv: 0 });
   res.status(201).json({ token, user: { id: userId, username, coin: 100, magic_tokens: 0, melee_tokens: 0, ranged_tokens: 0, tier: 1, level: 1 } });
 });
 
@@ -429,16 +482,16 @@ app.post("/login", authLimiter, async (req, res) => {
   if (!user || !(await verifyPassword(password || "", user.password_hash, user.password_salt))) {
     return res.status(401).json({ error: "Invalid username or password" });
   }
-  const token = signToken({ userId: user.id });
+  const token = signToken({ userId: user.id, tv: user.token_version });
   res.json({ token, user: { id: user.id, username: user.username, coin: user.coin, magic_tokens: user.magic_tokens, melee_tokens: user.melee_tokens, ranged_tokens: user.ranged_tokens, tier: user.tier, level: user.level } });
 });
 
 app.get("/me", requireAuth, (req, res) => {
   settleAccount(req.userId);
-  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, repeat_notice, tutorials_seen FROM users WHERE id = ?", [req.userId]);
+  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, repeat_notice, tutorials_seen, ladder_tier FROM users WHERE id = ?", [req.userId]);
   if (!user) return res.status(404).json({ error: "User not found" });
   const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId]);
-  res.json({ user: { ...user, tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: DEV_TOOLS_ENABLED }, roster });
+  res.json({ user: { ...user, ladderTier: ladderTierFor(user), tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: devToolsAllowed(req) }, roster });
 });
 
 // Marks one tutorial-popup key as permanently shown for this account (see STRINGS.tutorial and
@@ -446,9 +499,10 @@ app.get("/me", requireAuth, (req, res) => {
 // decides to show a popup without worrying about double-firing on a retried request.
 app.post("/tutorials/seen", requireAuth, (req, res) => {
   const { key } = req.body || {};
-  if (!key || typeof key !== "string") return res.status(400).json({ error: "key is required" });
   const user = get("SELECT tutorials_seen FROM users WHERE id = ?", [req.userId]);
   const seen = JSON.parse(user.tutorials_seen || "[]");
+  const keyErr = tutorialKeyError(key, seen);
+  if (keyErr) return res.status(400).json({ error: keyErr });
   if (!seen.includes(key)) {
     seen.push(key);
     run("UPDATE users SET tutorials_seen = ? WHERE id = ?", [JSON.stringify(seen), req.userId]);
@@ -461,6 +515,8 @@ app.post("/characters", requireAuth, (req, res) => {
   const { cls, aff, boots } = req.body || {};
   if (!VALID_CLASSES[cls] || !VALID_CLASSES[cls].includes(aff)) return res.status(400).json({ error: `Invalid class/affinity combination: ${cls}/${aff}` });
   if (!VALID_BOOTS.includes(boots || "Power")) return res.status(400).json({ error: "Invalid boots" });
+  const loadoutErr = creationLoadoutError(abilityOptions({ cls, aff }), req.body);
+  if (loadoutErr) return res.status(400).json({ error: loadoutErr });
 
   const hasAnyCharacter = get("SELECT id FROM characters WHERE user_id = ? LIMIT 1", [req.userId]);
 
@@ -542,6 +598,7 @@ app.post("/characters/:id/activate", requireAuth, (req, res) => {
   const character = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
   if (!character) return res.status(404).json({ error: "Character not found" });
   const { slotPosition } = req.body || {};
+  if (!isValidSlotPosition(slotPosition)) return res.status(400).json({ error: "Slot position must be a whole number, or null to bench" });
   const user = get("SELECT tier FROM users WHERE id = ?", [req.userId]);
   if (slotPosition !== null && (slotPosition < 0 || slotPosition >= teamSizeForTier(user.tier))) {
     return res.status(400).json({ error: `Slot position must be within your current team size (0-${teamSizeForTier(user.tier) - 1})` });
@@ -627,6 +684,7 @@ app.get("/teams", requireAuth, (req, res) => res.json(teamsPayload(req.userId)))
 app.post("/teams", requireAuth, (req, res) => {
   syncActiveTeam(req.userId);
   const existing = all("SELECT name FROM teams WHERE user_id = ?", [req.userId]);
+  if (existing.length >= MAX_TEAMS) return res.status(400).json({ error: `You can have at most ${MAX_TEAMS} teams -- delete one first` });
   run("INSERT INTO teams (user_id, name, active, members_json) VALUES (?, ?, 0, '[]')", [req.userId, nextTeamName(existing)]);
   res.status(201).json(teamsPayload(req.userId));
 });
@@ -736,8 +794,9 @@ app.post("/battle/vs-ai", requireAuth, (req, res) => {
 // ---- Tier 1 (levels 1-9): the hand-authored early-game track, not procedural generation ----
 // See EARLY_GAME_TRACK_DESIGN_v2.md and game/earlyGameTrack.js -- a brand-new player's first tier
 // is a fixed, per-starter curriculum (same opponent every attempt at a given level, two free
-// teammates granted along the way) instead of generateCampaignTeam's random opponent. Tier 2+
-// still uses the original procedural campaign untouched.
+// teammates granted along the way), keyed off the player's own starting affinity. Tier 2+ is also
+// fixed per (tier, level) now (see generateCampaignLevelTeam in rosterGenerator.js), just tier-wide
+// instead of per-starter, and procedurally generated rather than hand-authored.
 
 // Locks in the early-track "starter" the first time it's needed: whichever character currently
 // sits in slot 0. This has to be captured once and persisted, not re-derived from slot 0 on every
@@ -819,6 +878,14 @@ function campaignAttemptIllegality(userId, user) {
   return null;
 }
 
+// Called after any campaign WIN (auto-resolved or manual) with the pre-fight `user` row: if that
+// fight was a tier boss (level 10), stamps the account's first clear of that tier for /admin.
+// INSERT OR IGNORE -- only the first clear counts; re-beating the Tier 10 boss changes nothing.
+function recordBossClear(userId, user) {
+  if (user.level !== 10) return;
+  run("INSERT OR IGNORE INTO boss_clears (user_id, tier) VALUES (?, ?)", [userId, user.tier]);
+}
+
 // Runs the actual campaign fight and its rewards/progression -- shared by the live endpoint below
 // and settleAccount firing a queued attempt while the player was away. Always starts a fresh
 // cooldown at `atMs` (see startCooldown), win or lose -- every fight costs the same wait, there's
@@ -832,7 +899,9 @@ function runCampaignBattle(userId, user, atMs) {
     ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(userId, user.level));
   } else {
     teamL = roster.slice(0, teamSizeForTier(user.tier)).map((c) => toPlayerFighterSetup(c));
-    teamR = generateCampaignTeam(teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) })); // enemy level: see campaignEnemyLevel
+    // Level 10 is the boss (overwritten unconditionally below) -- generateCampaignLevelTeam only
+    // covers 1-9, so skip it here rather than calling it with a level it explicitly rejects.
+    teamR = user.level === 10 ? [] : generateCampaignLevelTeam(user.tier, user.level, teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
   }
   if (user.tier >= 2 && user.level === 10) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js) replaces the procedural team
   const result = runBattle(teamL, teamR);
@@ -847,6 +916,7 @@ function runCampaignBattle(userId, user, atMs) {
     // procedural, boss included) -- it's what caps how high a character's own level can be
     // raised to, see /characters/:id/levelup below.
     run("UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1 WHERE id = ?", [coinAwarded, newTier, newLevel, userId]);
+    recordBossClear(userId, user);
   }
   startCooldown(userId, atMs);
   return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tier: newTier, level: newLevel, opponentAff, teammatesGranted };
@@ -939,6 +1009,19 @@ function describeCooldown(userId, user) {
   return { endsAt: user.cooldown_ends_at, queued: repeat ? null : queuedRow, repeat, notice };
 }
 
+// The tier the token ladders fight at: the player's chosen lower tier (users.ladder_tier), or their
+// current tier when none is chosen. A stored value that's no longer below the current tier falls
+// back to the current tier, so it can never point above it.
+function ladderTierFor(user) {
+  const t = user.ladder_tier;
+  return Number.isInteger(t) && t >= 1 && t < user.tier ? t : user.tier;
+}
+// Coin ladders follow the same choice, but don't exist below COIN_LADDER_MIN_TIER -- picking Tier 1
+// runs coin ladders at their lowest tier instead.
+function coinTierFor(user) {
+  return Math.max(ladderTierFor(user), COIN_LADDER_MIN_TIER);
+}
+
 function ladderRosterTeam(userId, tier) {
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [userId]);
   if (roster.length < MIN_TEAM_SIZE) return null;
@@ -1004,7 +1087,7 @@ function fireQueuedFreshAction(userId, user, queued, atMs) {
     return;
   }
   if (queued.kind === "ladder") {
-    const teamL = ladderRosterTeam(userId, user.tier);
+    const teamL = ladderRosterTeam(userId, ladderTierFor(user));
     if (teamL && LADDER_TOKEN_COLUMN[queued.cls]) {
       runFreshLadderStreak(userId, user, queued.cls, teamL, atMs);
       return;
@@ -1013,7 +1096,7 @@ function fireQueuedFreshAction(userId, user, queued, atMs) {
   if (queued.kind === "coin") {
     const illegal = coinRunIllegality(userId, user, queued.cls);
     if (!illegal) {
-      const teamL = ladderRosterTeam(userId, user.tier);
+      const teamL = ladderRosterTeam(userId, coinTierFor(user));
       runCoinLadder(userId, user, queued.cls, teamL, atMs);
       return;
     }
@@ -1072,50 +1155,57 @@ function coinRunIllegality(userId, user, role) {
   if (user.tier < COIN_LADDER_MIN_TIER) return { status: 403, reason: "tier", error: `Coin ladders unlock at Tier ${COIN_LADDER_MIN_TIER}` };
   const rosterCount = get("SELECT COUNT(*) AS n FROM characters WHERE user_id = ? AND slot_position IS NOT NULL", [userId]).n;
   if (rosterCount < MIN_TEAM_SIZE) return { status: 400, reason: "roster", error: "You have no active fighters -- put at least one character on your team" };
-  const need = tokenCost(user.tier);
+  const need = tokenCost(coinTierFor(user));
   const have = user[LADDER_TOKEN_COLUMN[def.token]];
   if (have < need) return { status: 402, reason: "tokens", role, token: def.token, need, have, error: `A ${role} coin run costs ${need} ${def.token} tokens -- you have ${have}` };
   return null;
 }
 function spendCoinRunTokens(userId, user, role) {
   const col = LADDER_TOKEN_COLUMN[COIN_LADDERS[role].token];
-  run(`UPDATE users SET ${col} = ${col} - ? WHERE id = ?`, [tokenCost(user.tier), userId]);
+  run(`UPDATE users SET ${col} = ${col} - ? WHERE id = ?`, [tokenCost(coinTierFor(user)), userId]);
 }
+// teamL must have been built for coinTierFor(user) (ladderRosterTeam) -- same as the token ladders.
 function runCoinLadder(userId, user, role, teamL, atMs) {
+  const tier = coinTierFor(user);
   spendCoinRunTokens(userId, user, role); // consumed on entry -- a loss still costs them
-  const teamR = withLadderLevel(generateCoinLadderTeam(role, teamSizeForTier(user.tier)), user.tier);
+  const teamR = withLadderLevel(generateCoinLadderTeam(role, teamSizeForTier(tier)), tier);
   const result = runBattle(teamL, teamR);
-  const { battleId, record } = saveBattle(userId, `coin_${role.toLowerCase()}`, `tier${user.tier}`, user.username, `${role} Coin Ladder T${user.tier}`, result);
+  const { battleId, record } = saveBattle(userId, `coin_${role.toLowerCase()}`, `tier${tier}`, user.username, `${role} Coin Ladder T${tier}`, result);
   let coinAwarded = 0;
   if (result.winner === "L") {
-    coinAwarded = coinPayout(role, user.tier); // coin is paid only on a win
+    coinAwarded = coinPayout(role, tier); // coin is paid only on a win
     run("UPDATE users SET coin = coin + ? WHERE id = ?", [coinAwarded, userId]);
   }
   startCooldown(userId, atMs);
-  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tokensSpent: tokenCost(user.tier), spentTokenType: COIN_LADDERS[role].token };
+  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tokensSpent: tokenCost(tier), spentTokenType: COIN_LADDERS[role].token };
 }
 
-// True once any fighter this account owns has reached BANK_PUSH_UNLOCK_LEVEL (game/ladderStreaks.js).
+// FROZEN (owner's call): Bank/Push and Ladder Policy are built but not properly implemented yet --
+// hardcoded false for now so every ladder win just pays out and ends, same as it already did below
+// BANK_PUSH_UNLOCK_LEVEL. Nothing else needed to change: /ladder/streak/policy and
+// /ladder/streak/decide both already 403 once this is false, and the client hides the Ladder
+// Policy panel and the bankPushUnlocked tutorial popup the same way. To re-enable properly later,
+// revert this to `const row = get(...); return !!row && row.maxLevel >= BANK_PUSH_UNLOCK_LEVEL;`
 function bankPushUnlocked(userId) {
-  const row = get("SELECT MAX(level) AS maxLevel FROM characters WHERE user_id = ?", [userId]);
-  return !!row && row.maxLevel >= BANK_PUSH_UNLOCK_LEVEL;
+  return false;
 }
 
 function runFreshLadderStreak(userId, user, cls, teamL, atMs) {
-  const teamR = withLadderLevel(generateStreakOpponent(cls, teamSizeForTier(user.tier), 1), user.tier);
+  const tier = ladderTierFor(user); // teamL must have been built for this same tier (ladderRosterTeam)
+  const teamR = withLadderLevel(generateStreakOpponent(cls, teamSizeForTier(tier), 1), tier);
   const result = runBattle(teamL, teamR);
-  const { battleId, record } = saveBattle(userId, `ladder_${cls.toLowerCase()}_streak`, `tier${user.tier}_depth1`, user.username, `${cls} Ladder Streak T${user.tier} D1`, result);
+  const { battleId, record } = saveBattle(userId, `ladder_${cls.toLowerCase()}_streak`, `tier${tier}_depth1`, user.username, `${cls} Ladder T${tier}`, result);
 
   let tokensAwarded = 0, streak = null;
   if (result.winner === "L") {
-    tokensAwarded = streakReward(user.tier, 1);
+    tokensAwarded = streakReward(tier, 1);
     const dropColumn = LADDER_TOKEN_COLUMN[LADDER_DROPS[cls]];
     run(`UPDATE users SET ${dropColumn} = ${dropColumn} + ? WHERE id = ?`, [tokensAwarded, userId]);
     // Locked until level 51: the win just pays out and ends -- no Bank/Push decision opens.
     if (bankPushUnlocked(userId)) {
       run(
         "INSERT INTO ladder_streaks (user_id, ladder_class, tier, depth, team_state_json, active_l, decision_deadline) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [userId, cls, user.tier, 1, JSON.stringify(result.finalTeamL), result.finalActiveL, new Date(atMs + TICK_INTERVAL_MS).toISOString()]
+        [userId, cls, tier, 1, JSON.stringify(result.finalTeamL), result.finalActiveL, new Date(atMs + TICK_INTERVAL_MS).toISOString()]
       );
       streak = describeStreak(get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]), get("SELECT * FROM users WHERE id = ?", [userId]));
     }
@@ -1136,13 +1226,24 @@ app.post("/ladder/streak/start", requireAuth, (req, res) => {
   if (existing) applyStreakDecision(req.userId, get("SELECT * FROM users WHERE id = ?", [req.userId]), existing, "bank", Date.now());
 
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
-  const teamL = ladderRosterTeam(req.userId, user.tier);
+  const teamL = ladderRosterTeam(req.userId, ladderTierFor(user));
   if (!teamL) return res.status(400).json({ error: "You have no active fighters -- put at least one character on your team" });
 
   const gate = readyOrQueue(req.userId, user, "ladder", cls);
   if (!gate.ready) return res.json({ queued: true, kind: "ladder", cls, cooldownEndsAt: gate.cooldownEndsAt });
 
   res.json(runFreshLadderStreak(req.userId, user, cls, teamL, Date.now()));
+});
+
+// Picks which tier the token ladders fight at (see ladderTierFor): any tier from 1 up to your
+// current one. Choosing your current tier stores NULL, so the ladder keeps following you up as you
+// advance instead of staying pinned there.
+app.post("/ladder/tier", requireAuth, (req, res) => {
+  const { tier } = req.body || {};
+  const user = get("SELECT tier FROM users WHERE id = ?", [req.userId]);
+  if (!Number.isInteger(tier) || tier < 1 || tier > user.tier) return res.status(400).json({ error: `Ladder tier must be between 1 and ${user.tier}` });
+  run("UPDATE users SET ladder_tier = ? WHERE id = ?", [tier === user.tier ? null : tier, req.userId]);
+  res.json({ ladderTier: tier });
 });
 
 // Stops the idle-game repeat (see startCooldown) -- whatever's already running finishes, but
@@ -1166,7 +1267,7 @@ app.post("/ladder/coin/start", requireAuth, (req, res) => {
 
   const gate = readyOrQueue(req.userId, user, "coin", role);
   if (!gate.ready) return res.json({ queued: true, kind: "coin", cls: role, cooldownEndsAt: gate.cooldownEndsAt });
-  res.json(runCoinLadder(req.userId, user, role, ladderRosterTeam(req.userId, user.tier), Date.now()));
+  res.json(runCoinLadder(req.userId, user, role, ladderRosterTeam(req.userId, coinTierFor(user)), Date.now()));
 });
 
 app.get("/ladder/streak/status", requireAuth, (req, res) => {
@@ -1322,6 +1423,9 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
   if (mode === "coin") spendCoinRunTokens(req.userId, user, cls); // consumed on entry, even if the fight is forfeited or lost
 
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
+  // Token and coin ladders fight at the player's chosen ladder tier (ladderTierFor/coinTierFor),
+  // with that tier's team size, enemy level and rewards; campaign always uses the current tier.
+  const ladderTier = mode === "coin" ? coinTierFor(user) : ladderTierFor(user);
   if (mode === "campaign" && user.tier === 1 && user.level === 10) {
     ({ teamL, teamR, opponentAff } = buildTier1BossAttempt(req.userId));
   } else if (mode === "campaign" && user.tier === 1) {
@@ -1329,17 +1433,20 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
   } else {
     // Ladder at tier 1 is basics-only for both sides (campaign at tier 1 never reaches here --
     // it's already routed to buildTier1BossAttempt/buildEarlyTrackAttempt above).
-    const basicsOnly = mode === "ladder" && user.tier === 1;
-    teamL = roster.slice(0, teamSizeForTier(user.tier)).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
-    teamR = mode === "coin" ? withLadderLevel(generateCoinLadderTeam(cls, teamSizeForTier(user.tier)), user.tier) : mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, teamSizeForTier(user.tier)), user.tier) : generateCampaignTeam(teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+    const basicsOnly = mode === "ladder" && ladderTier === 1;
+    const fightTier = mode === "campaign" ? user.tier : ladderTier;
+    teamL = roster.slice(0, teamSizeForTier(fightTier)).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
+    // Level 10 is the boss (overwritten unconditionally below) -- generateCampaignLevelTeam only
+    // covers 1-9, so skip it here rather than calling it with a level it explicitly rejects.
+    teamR = mode === "coin" ? withLadderLevel(generateCoinLadderTeam(cls, teamSizeForTier(ladderTier)), ladderTier) : mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, teamSizeForTier(ladderTier)), ladderTier) : user.level === 10 ? [] : generateCampaignLevelTeam(user.tier, user.level, teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
     if (mode === "campaign" && user.level === 10) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js)
   }
   const meta = {
-    mode, ladderClass: cls || null,
+    mode, ladderClass: cls || null, ladderTier,
     leftName: user.username,
-    rightName: mode === "coin" ? `${cls} Coin Ladder T${user.tier}` : mode === "ladder" ? `${cls} Ladder T${user.tier}` : `Campaign T${user.tier} L${user.level}`,
+    rightName: mode === "coin" ? `${cls} Coin Ladder T${ladderTier}` : mode === "ladder" ? `${cls} Ladder T${ladderTier}` : `Campaign T${user.tier} L${user.level}`,
     opponentKind: mode === "coin" ? `coin_${cls.toLowerCase()}` : mode === "ladder" ? `ladder_${cls.toLowerCase()}` : "campaign",
-    opponentRef: mode === "coin" || mode === "ladder" ? `tier${user.tier}` : `tier${user.tier}_level${user.level}`,
+    opponentRef: mode === "coin" || mode === "ladder" ? `tier${ladderTier}` : `tier${user.tier}_level${user.level}`,
     opponentAff, teammatesGranted,
   };
   const state = manualBattle.startSession(req.userId, teamL, teamR, meta);
@@ -1375,21 +1482,22 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
     // procedural, boss included) -- it's what caps how high a character's own level can be
     // raised to, see /characters/:id/levelup below.
     run("UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1 WHERE id = ?", [coinAwarded, newTier, newLevel, req.userId]);
+        recordBossClear(req.userId, user);
       }
     } else if (session.meta.mode === "coin") {
       if (winner === "L") { // coin only on a win (the tokens were already spent when the battle started)
-        coinAwarded = coinPayout(session.meta.ladderClass, user.tier);
+        coinAwarded = coinPayout(session.meta.ladderClass, session.meta.ladderTier || user.tier); // the tier it was fought at
         run("UPDATE users SET coin = coin + ? WHERE id = ?", [coinAwarded, req.userId]);
       }
     } else if (winner === "L") {
-      tokensAwarded = user.tier;
+      tokensAwarded = session.meta.ladderTier || user.tier; // the tier it was fought at, not the current one
       const dropColumn = LADDER_TOKEN_COLUMN[LADDER_DROPS[session.meta.ladderClass]];
       run(`UPDATE users SET ${dropColumn} = ${dropColumn} + ? WHERE id = ?`, [tokensAwarded, req.userId]);
     }
 
     const updated = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens, tier, level FROM users WHERE id = ?", [req.userId]);
     const isCoinRun = session.meta.mode === "coin";
-    res.json({ finished: true, battleId, winner, record, coinAwarded, tokensAwarded, tokensSpent: isCoinRun ? tokenCost(user.tier) : 0, spentTokenType: isCoinRun ? COIN_LADDERS[session.meta.ladderClass].token : null, tokenType: tokensAwarded ? LADDER_DROPS[session.meta.ladderClass] : null, user: updated, opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [] });
+    res.json({ finished: true, battleId, winner, record, coinAwarded, tokensAwarded, tokensSpent: isCoinRun ? tokenCost(session.meta.ladderTier || user.tier) : 0, spentTokenType: isCoinRun ? COIN_LADDERS[session.meta.ladderClass].token : null, tokenType: tokensAwarded ? LADDER_DROPS[session.meta.ladderClass] : null, user: updated, opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [] });
   } catch (e) {
     if (e instanceof manualBattle.ManualBattleError) return res.status(e.status).json({ error: e.message });
     throw e;
@@ -1428,7 +1536,9 @@ app.get("/battles/:id", requireAuth, (req, res) => {
 // team for the duel from their FULL owned roster (not just their current PvE active slots) via
 // characterIds, same validation shape as every other "does this id belong to me" check above.
 // No reward for winning -- purely a battles-table entry and bragging rights, so two cooperating
-// accounts can't farm coin by dueling each other on repeat. ----
+// accounts can't farm coin by dueling each other on repeat -- and, for the same reason, no cooldown:
+// a duel never touches the ring or the queued idle action, so it can't interfere with either.
+// Accepting starts a LIVE turn-by-turn duel (duelBattles.js) that both players play by hand. ----
 function ownedCharacterSetup(userId, characterIds) {
   const rows = all(
     `SELECT * FROM characters WHERE user_id = ? AND id IN (${characterIds.map(() => "?").join(",")})`,
@@ -1450,7 +1560,7 @@ app.get("/duel/matchup/:userId", requireAuth, (req, res) => {
 });
 
 app.get("/duel/challenges", requireAuth, (req, res) => {
-  res.json({ incoming: duelChallenges.incomingFor(req.userId), outgoing: duelChallenges.outgoingFor(req.userId) });
+  res.json({ incoming: duelChallenges.incomingFor(req.userId), outgoing: duelChallenges.outgoingFor(req.userId), inDuel: duelBattles.activeFor(req.userId) });
 });
 
 app.post("/duel/challenges", requireAuth, (req, res) => {
@@ -1485,13 +1595,8 @@ app.post("/duel/challenges/:id/accept", requireAuth, (req, res) => {
   const challenger = get("SELECT * FROM users WHERE id = ?", [challenge.challengerId]);
   const target = get("SELECT * FROM users WHERE id = ?", [challenge.targetId]);
   if (!challenger) { duelChallenges.remove(challenge.id); return res.status(404).json({ error: "That player no longer exists" }); }
-  // Same gate every other battle-starting action already applies (isReady/startCooldown above) --
-  // a duel is no exception just because it was scheduled a moment (or minutes) earlier by a
-  // challenge. The challenge stays pending (not consumed) on a cooldown refusal, so accepting can
-  // just be retried once whichever side is busy frees up, instead of the challenge being silently
-  // lost.
-  if (!isReady(challenger)) return res.status(409).json({ error: `${challenger.username} is still on cooldown -- try accepting again in a moment` });
-  if (!isReady(target)) return res.status(409).json({ error: "You're still on cooldown -- wait for your ring to finish" });
+  if (duelBattles.activeFor(challenger.id)) return res.status(409).json({ error: `${challenger.username} is already in a duel -- try again once it's over` });
+  if (duelBattles.activeFor(target.id)) return res.status(409).json({ error: "You're already in a duel -- finish it first" });
 
   let teamL, teamR;
   try {
@@ -1502,18 +1607,66 @@ app.post("/duel/challenges/:id/accept", requireAuth, (req, res) => {
     return res.status(400).json({ error: e.message });
   }
 
-  const result = runBattle(teamL, teamR);
-  // Two rows, one per participant (see saveDuelBattle) -- each already stores L/R from that row's
-  // own user's perspective, exactly like every other opponent_kind, so the challenger discovers
-  // their own battleId the same way they'd discover any battle that resolved while they weren't
-  // watching: polling GET /battles and finding a new opponent_kind: 'pvp_user' row (same
-  // "battles that fired while away" pattern the cooldown ring already uses), not a value pushed
-  // to them here -- this response only goes to the accepter (the target).
-  const { targetBattleId } = saveDuelBattle(challenger, target, `tier${challenge.tier}`, result);
-  startCooldown(challenger.id, Date.now());
-  startCooldown(target.id, Date.now());
+  // Two battle rows once it ends, one per participant (see saveDuelBattle) -- each stores L/R from
+  // that row's own user's perspective, so battle history and replays work unmodified for both.
+  duelBattles.start({
+    challenger, target, teamLSetup: teamL, teamRSetup: teamR, tier: challenge.tier, teamSize: challenge.teamSize,
+    onFinish: (duel, result) => {
+      const ids = saveDuelBattle(challenger, target, `tier${duel.tier}`, result);
+      announceDuelResult(challenger, target, duel, result);
+      return { L: ids.challengerBattleId, R: ids.targetBattleId };
+    },
+  });
   duelChallenges.remove(challenge.id);
-  res.json({ battleId: targetBattleId });
+  res.json({ state: duelBattles.getState(req.userId) });
+});
+// See duelBattles.js's sweep -- resolves abandoned duels on time so their announcement isn't late.
+setInterval(() => duelBattles.sweep(), 5000).unref();
+
+// Posts a duel's result to the global chat as a system announcement (see schema.sql's comment on
+// chat_messages). Only structured facts are stored -- the wording is STRINGS.chat.event.duelResult.
+// `winner`/`forfeitedBy` are rewritten from the engine's L/R sides into usernames here so the
+// client never has to know which player was the challenger.
+function announceDuelResult(challenger, target, duel, result) {
+  const nameOf = (side) => (side === "L" ? challenger.username : target.username);
+  const event = {
+    type: "duel_result", tier: duel.tier, teamSize: duel.teamSize,
+    players: [challenger.username, target.username],
+    winner: result.winner === "draw" ? null : nameOf(result.winner),
+    loser: result.winner === "draw" ? null : nameOf(result.winner === "L" ? "R" : "L"),
+    forfeit: !!result.forfeit,
+  };
+  run(
+    "INSERT INTO chat_messages (user_id, username, body, event_json, subject_a_id, subject_b_id) VALUES (NULL, '', '', ?, ?, ?)",
+    [JSON.stringify(event), challenger.id, target.id]
+  );
+}
+
+// The live duel the requesting player is in, from their own perspective (see duelBattles.js's
+// describe). Once it's over this returns the result exactly once -- { finished: true, winner,
+// battleId } -- and 404s after that, the same "no session" shape /battle/manual/state uses.
+app.get("/duel/battle", requireAuth, (req, res) => {
+  const state = duelBattles.getState(req.userId);
+  if (!state) return res.status(404).json({ error: "No duel in progress" });
+  res.json({ state });
+});
+
+app.post("/duel/battle/action", requireAuth, (req, res) => {
+  try {
+    res.json({ state: duelBattles.submit(req.userId, (req.body || {}).actionId) });
+  } catch (e) {
+    if (e instanceof duelBattles.DuelBattleError) return res.status(e.status).json({ error: e.message });
+    throw e;
+  }
+});
+
+app.post("/duel/battle/forfeit", requireAuth, (req, res) => {
+  try {
+    res.json({ state: duelBattles.forfeit(req.userId) });
+  } catch (e) {
+    if (e instanceof duelBattles.DuelBattleError) return res.status(e.status).json({ error: e.message });
+    throw e;
+  }
 });
 
 app.post("/duel/challenges/:id/decline", requireAuth, (req, res) => {
@@ -1534,9 +1687,11 @@ app.post("/duel/challenges/:id/cancel", requireAuth, (req, res) => {
 const CHAT_BODY_MAX_LENGTH = 500;
 app.get("/chat/messages", requireAuth, (req, res) => {
   const sinceId = parseInt(req.query.sinceId, 10) || 0;
-  const messages = sinceId
-    ? all("SELECT id, user_id, username, body, created_at FROM chat_messages WHERE id > ? ORDER BY id ASC LIMIT 200", [sinceId])
-    : all("SELECT id, user_id, username, body, created_at FROM chat_messages ORDER BY id DESC LIMIT 50").reverse();
+  const rows = sinceId
+    ? all("SELECT id, user_id, username, body, created_at, event_json FROM chat_messages WHERE id > ? ORDER BY id ASC LIMIT 200", [sinceId])
+    : all("SELECT id, user_id, username, body, created_at, event_json FROM chat_messages ORDER BY id DESC LIMIT 50").reverse();
+  // `event` is present only on system announcements (user_id null) -- see announceDuelResult.
+  const messages = rows.map(({ event_json, ...m }) => (event_json ? { ...m, event: JSON.parse(event_json) } : m));
   res.json({ messages });
 });
 
@@ -1695,8 +1850,12 @@ app.post("/account/password", requireAuth, async (req, res) => {
   }
 
   const { hash, salt } = await hashPassword(newPassword);
-  run("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?", [hash, salt, req.userId]);
-  res.json({ ok: true });
+  // Bumping token_version logs out every other session (see auth.js's requireAuth) -- the point of
+  // changing a password is usually that someone else might have access. This session gets a fresh
+  // token at the new version so the person changing it stays logged in.
+  run("UPDATE users SET password_hash = ?, password_salt = ?, token_version = token_version + 1 WHERE id = ?", [hash, salt, req.userId]);
+  const { token_version } = get("SELECT token_version FROM users WHERE id = ?", [req.userId]);
+  res.json({ ok: true, token: signToken({ userId: req.userId, tv: token_version }) });
 });
 
 // Right-to-erasure: fully deletes a user's own account and every row that's exclusively theirs.
@@ -1720,10 +1879,16 @@ app.post("/account/delete", requireAuth, async (req, res) => {
 
   transaction(() => {
     run("DELETE FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+    run("DELETE FROM boss_clears WHERE user_id = ?", [req.userId]);
     run("DELETE FROM teams WHERE user_id = ?", [req.userId]);
     run("DELETE FROM characters WHERE user_id = ?", [req.userId]);
     run("DELETE FROM battles WHERE user_id = ?", [req.userId]);
+    // The OTHER player's copy of a duel (see saveDuelBattle) is their history, not ours -- kept,
+    // like market_trades, but unlinked from this account (or the users DELETE below fails its FK).
+    run("UPDATE battles SET opponent_user_id = NULL WHERE opponent_user_id = ?", [req.userId]);
     run("DELETE FROM chat_messages WHERE user_id = ?", [req.userId]);
+    // System announcements (duel results) name this user in event_json, so they go too.
+    run("DELETE FROM chat_messages WHERE subject_a_id = ? OR subject_b_id = ?", [req.userId, req.userId]);
     run("UPDATE market_trades SET buyer_id = NULL WHERE buyer_id = ?", [req.userId]);
     run("UPDATE market_trades SET seller_id = NULL WHERE seller_id = ?", [req.userId]);
     run("UPDATE market_trades SET buy_order_id = NULL WHERE buy_order_id IN (SELECT id FROM market_orders WHERE user_id = ?)", [req.userId]);
@@ -1740,9 +1905,16 @@ app.post("/account/delete", requireAuth, async (req, res) => {
 // purely to skip the pacing the whole ring/queue system (see ladder-streak-system-spec.md) is
 // built to enforce, so it must never be reachable once real players are involved. `devToolsEnabled`
 // is surfaced on /me so the frontend only shows the control when the server will actually honor it. ----
+//
+// Also only ever honored for a request made on this machine itself (isExemptLocalCaller: loopback
+// with no Cloudflare header) -- local scripts like tools/playbot.js and tools/loadtest.js, or a
+// browser on localhost. Real players always arrive through the Cloudflare Tunnel, which always
+// sets cf-connecting-ip, so even a live server accidentally started without NODE_ENV=production
+// won't let anyone on the internet skip their cooldown from the console.
 const DEV_TOOLS_ENABLED = process.env.NODE_ENV !== "production";
+function devToolsAllowed(req) { return DEV_TOOLS_ENABLED && isExemptLocalCaller(req); }
 app.post("/dev/reset-cooldown", requireAuth, (req, res) => {
-  if (!DEV_TOOLS_ENABLED) return res.status(403).json({ error: "Dev tools are disabled (NODE_ENV=production)" });
+  if (!devToolsAllowed(req)) return res.status(403).json({ error: "Dev tools are disabled (production, or not a local request)" });
   run("DELETE FROM ladder_streaks WHERE user_id = ?", [req.userId]);
   run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL WHERE id = ?", [req.userId]);
   res.json({ ok: true });
@@ -1761,8 +1933,27 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3001;
+// Loopback only by default. Real traffic arrives through the Cloudflare Tunnel (cloudflared on this
+// same machine forwards tenfold.nexus to localhost:3001), so nothing outside this PC needs to reach
+// the port directly -- and if something could, it would bypass Cloudflare entirely and could send
+// its own fake cf-connecting-ip header on every request to dodge the rate limiter above (including
+// the login-guessing limit). Both IPv4 and IPv6 loopback, since "localhost" can resolve to either.
+// Set HOST (e.g. HOST=0.0.0.0) only if you deliberately need LAN/direct access.
+const HOSTS = process.env.HOST ? [process.env.HOST] : ["127.0.0.1", "::1"];
 if (require.main === module) {
-  const server = app.listen(PORT, () => console.log(`Server listening on :${PORT}`));
+  const servers = HOSTS.map((host) => {
+    const s = app.listen(PORT, host, () => console.log(`Server listening on ${host.includes(":") ? `[${host}]` : host}:${PORT}`));
+    // A machine with IPv6 disabled can't bind ::1 -- that's fine as long as IPv4 loopback works.
+    s.on("error", (err) => {
+      if (host === "::1" && HOSTS.length > 1 && (err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT")) {
+        console.warn(`[listen] Skipping ${host}: ${err.code}`);
+        return;
+      }
+      throw err;
+    });
+    return s;
+  });
+  const server = { close(cb) { let left = servers.length; servers.forEach((s) => s.close(() => { if (--left === 0) cb(); })); } };
   // Graceful shutdown: pm2 sends SIGTERM on `pm2 stop`/restart/reload, and SIGINT is plain
   // Ctrl+C -- without handling these, a restart just kills whatever requests happen to be
   // in-flight mid-response instead of letting them finish. server.close() stops accepting NEW

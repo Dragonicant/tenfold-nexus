@@ -44,6 +44,30 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   `);
 })();
 
+// One-time migration for chat_messages created before system announcements existed (see
+// schema.sql): user_id goes from NOT NULL to nullable, which -- same as market_trades above --
+// needs recreate-and-copy, and the three announcement columns come along for the ride.
+(function migrateChatSystemMessages() {
+  const cols = db.prepare("PRAGMA table_info(chat_messages)").all();
+  if (cols.some((c) => c.name === "event_json")) return;
+  db.exec(`
+    CREATE TABLE chat_messages_migrated (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER REFERENCES users(id),
+      username TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      event_json TEXT,
+      subject_a_id INTEGER REFERENCES users(id),
+      subject_b_id INTEGER REFERENCES users(id)
+    );
+    INSERT INTO chat_messages_migrated (id, user_id, username, body, created_at)
+      SELECT id, user_id, username, body, created_at FROM chat_messages;
+    DROP TABLE chat_messages;
+    ALTER TABLE chat_messages_migrated RENAME TO chat_messages;
+  `);
+})();
+
 // One-time migration adding the Tier 1 early-game-track columns to `users` (see schema.sql) --
 // plain ADD COLUMN works fine here (unlike the NOT NULL change above, these are new nullable/
 // defaulted columns), still guarded so it's a no-op once already applied.
@@ -123,6 +147,27 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   }
 })();
 
+// users.token_version (see schema.sql and auth.js's requireAuth): bumped to revoke every token
+// signed before it. Existing accounts start at 0, matching tokens that predate the field.
+(function migrateTokenVersionColumn() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  if (!cols.some((c) => c.name === "token_version")) {
+    db.exec("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0");
+  }
+})();
+
+// One-time migration adding users.ladder_tier (see schema.sql) -- a new nullable column, so a plain
+// ADD COLUMN is safe, same as the migrations above.
+(function migrateLadderTierColumn() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  if (!cols.some((c) => c.name === "ladder_tier")) db.exec("ALTER TABLE users ADD COLUMN ladder_tier INTEGER");
+})();
+
+// Benches any character whose slot_position isn't a whole number. POST /characters/:id/activate
+// used to store whatever the request sent (0.5, "abc", even HTML); game/inputRules.js now rejects
+// that, and this clears out anything saved before it did. Runs every boot; a no-op once clean.
+db.exec("UPDATE characters SET slot_position = NULL WHERE slot_position IS NOT NULL AND typeof(slot_position) <> 'integer'");
+
 // One-time migration adding battles.opponent_user_id (see schema.sql) -- a new nullable column,
 // plain ADD COLUMN is safe here, same as every other migration above.
 (function migrateBattlesOpponentUserIdColumn() {
@@ -130,6 +175,21 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   if (!cols.some((c) => c.name === "opponent_user_id")) {
     db.exec("ALTER TABLE battles ADD COLUMN opponent_user_id INTEGER REFERENCES users(id)");
   }
+})();
+
+// One-time backfill of boss_clears (see schema.sql) from boss wins already in `battles`, so accounts
+// that beat bosses before the table existed still show a clear time in /admin. A campaign battle's
+// opponent_ref is `tier{N}_level{L}` (index.js's saveBattle callers); the earliest winning level-10
+// fight per tier is the first clear. INSERT OR IGNORE keeps it idempotent -- once a row exists
+// (backfilled or recorded live) it's never touched again, so this is safe to run on every startup.
+(function backfillBossClears() {
+  db.exec(`
+    INSERT OR IGNORE INTO boss_clears (user_id, tier, cleared_at)
+    SELECT user_id, CAST(substr(opponent_ref, 5, instr(opponent_ref, '_') - 5) AS INTEGER), MIN(created_at)
+    FROM battles
+    WHERE opponent_kind = 'campaign' AND winner = 'L' AND opponent_ref LIKE 'tier%\\_level10' ESCAPE '\\'
+    GROUP BY user_id, opponent_ref
+  `);
 })();
 
 // db.prepare(sql) parses and query-plans the SQL text -- real CPU work, not just a lookup.

@@ -24,8 +24,9 @@
 
 const GM = window.GameModules;
 const { classOfAffinity, abilityOptions } = GM["harness.js"];
+const { moveCatalog } = GM["moveCatalog.js"];
 const { runBattle, runBattleFromTeams, instantiateSide } = GM["battleEngine.js"];
-const { generateCampaignTeam, generateLadderTeam, generateStreakOpponent } = GM["rosterGenerator.js"];
+const { generateCampaignLevelTeam, generateLadderTeam, generateStreakOpponent } = GM["rosterGenerator.js"];
 const {
   LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction,
 } = GM["ladderStreaks.js"];
@@ -37,8 +38,9 @@ const { AI_PRESETS } = GM["ai_presets.js"];
 const { TRACK: EARLY_TRACK, entryFor: earlyTrackEntryFor, bossOpponentFor: earlyTrackBossOpponentFor } = GM["earlyGameTrack.js"];
 const manualBattle = GM["manualBattle.js"];
 const { cleanCharacterName } = GM["characterNames.js"];
-const { snapshotMembers, loadMembers, nextTeamName, describeTeam } = GM["teams.js"];
-const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, teamSizeForTier, advanceCampaign, newFighterIllegality } = GM["tiers.js"];
+const { MAX_TEAMS, snapshotMembers, loadMembers, nextTeamName, describeTeam } = GM["teams.js"];
+const { isValidSlotPosition, creationLoadoutError, tutorialKeyError } = GM["inputRules.js"];
+const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, advanceCampaign, newFighterIllegality } = GM["tiers.js"];
 const { bossTeamFor } = GM["bosses.js"];
 const { COIN_LADDER_MIN_TIER, COIN_LADDERS, coinPayout, tokenCost, generateCoinLadderTeam } = GM["coinLadders.js"];
 
@@ -147,6 +149,15 @@ function activeRoster(save) {
 function findCharacter(save, id) {
   return save.characters.find((c) => String(c.id) === String(id)) || null;
 }
+// `basicsOnly` (Tier 1 campaign/ladder format) forces a fully bare kit regardless of level -- Tier
+// 1's own environmental rule ("no equipment exists yet"). Boots and Slot 2/3/4/Special are all
+// gated by THIS character's own level (game/tiers.js's KIT_UNLOCK_LEVELS: 11/21/31/41) -- per-
+// fighter investment. The AI's own kit grows on a separate, account-TIER-based schedule instead
+// (KIT_TIER_UNLOCKS in game/tiers.js, applied in rosterGenerator.js) -- the two are deliberately
+// different axes: tier is what the announcement popup and the AI's kit react to, level is what
+// actually unlocks a specific fighter's own use of the slot. A fighter's level cap is itself capped
+// by campaign_levels_beaten, so e.g. level 21 can only ever be reached once the Tier 2 boss is
+// already beaten (already Tier 3) -- basicsOnly and these level gates can never actually conflict.
 function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
   // A player character ALWAYS acts by its Tactics -- never the NPC heuristic scorer, which is what
   // used to make unconfigured characters switch out and pick moves on their own. Below level 11
@@ -156,10 +167,10 @@ function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
   return {
     charId: c.id, // Tactics' switch rules point at a character, not a roster position
     cls: c.cls, aff: c.aff,
-    boots: basicsOnly ? null : c.boots,
-    slot3: basicsOnly ? null : c.slot3,
-    slot4: basicsOnly ? null : c.slot4,
-    special: basicsOnly ? null : c.special,
+    boots: c.level >= 11 ? c.boots : null,
+    slot3: (!basicsOnly && c.level >= KIT_UNLOCK_LEVELS.slot3) ? c.slot3 : null,
+    slot4: (!basicsOnly && c.level >= KIT_UNLOCK_LEVELS.slot4) ? c.slot4 : null,
+    special: (!basicsOnly && c.level >= KIT_UNLOCK_LEVELS.special) ? c.special : null,
     level: c.level,
     basicsOnly,
     isPlayerCharacter: true,
@@ -310,7 +321,9 @@ function runCampaignBattle(save, atMs) {
     ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(save, user.level));
   } else {
     teamL = roster.slice(0, teamSizeForTier(user.tier)).map((c) => toPlayerFighterSetup(c));
-    teamR = generateCampaignTeam(teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) })); // enemy level: see campaignEnemyLevel
+    // Level 10 is the boss (overwritten unconditionally below) -- generateCampaignLevelTeam only
+    // covers 1-9, so skip it here rather than calling it with a level it explicitly rejects.
+    teamR = user.level === 10 ? [] : generateCampaignLevelTeam(user.tier, user.level, teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
   }
   if (user.tier >= 2 && user.level === 10) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js) replaces the procedural team
   const result = runBattle(teamL, teamR);
@@ -327,6 +340,15 @@ function runCampaignBattle(save, atMs) {
 }
 
 // ---- Offline pacing catch-up (see index.js's settleAccount) ----
+// Same as index.js's ladderTierFor: the chosen lower ladder tier, or the current tier.
+function ladderTierFor(user) {
+  const t = user.ladder_tier;
+  return Number.isInteger(t) && t >= 1 && t < user.tier ? t : user.tier;
+}
+// Same as index.js's coinTierFor: coin ladders follow the choice but never go below their unlock tier.
+function coinTierFor(user) {
+  return Math.max(ladderTierFor(user), COIN_LADDER_MIN_TIER);
+}
 function ladderRosterTeam(save, tier) {
   const roster = activeRoster(save);
   if (roster.length < MIN_TEAM_SIZE) return null;
@@ -358,24 +380,28 @@ function applyStreakDecision(save, action, atMs) {
   return { action: "push", won: true, depth, tokensAwarded };
 }
 // True once any owned fighter has reached BANK_PUSH_UNLOCK_LEVEL (game/ladderStreaks.js).
+// FROZEN (owner's call): Bank/Push and Ladder Policy are built but not properly implemented yet --
+// mirrors index.js's own hardcoded-false freeze. To re-enable properly later, revert this to
+// `return save.characters.some((c) => c.level >= BANK_PUSH_UNLOCK_LEVEL);`
 function bankPushUnlocked(save) {
-  return save.characters.some((c) => c.level >= BANK_PUSH_UNLOCK_LEVEL);
+  return false;
 }
 
 function runFreshLadderStreak(save, cls, teamL, atMs) {
   const user = save.user;
-  const teamR = withLadderLevel(generateStreakOpponent(cls, teamSizeForTier(user.tier), 1), user.tier);
+  const tier = ladderTierFor(user); // teamL must have been built for this same tier (ladderRosterTeam)
+  const teamR = withLadderLevel(generateStreakOpponent(cls, teamSizeForTier(tier), 1), tier);
   const result = runBattle(teamL, teamR);
-  const { battleId, record } = saveBattle(save, `ladder_${cls.toLowerCase()}_streak`, `tier${user.tier}_depth1`, user.username, `${cls} Ladder Streak T${user.tier} D1`, result);
+  const { battleId, record } = saveBattle(save, `ladder_${cls.toLowerCase()}_streak`, `tier${tier}_depth1`, user.username, `${cls} Ladder T${tier}`, result);
 
   let tokensAwarded = 0, streak = null;
   if (result.winner === "L") {
-    tokensAwarded = streakReward(user.tier, 1);
+    tokensAwarded = streakReward(tier, 1);
     user[LADDER_TOKEN_COLUMN[LADDER_DROPS[cls]]] += tokensAwarded; // drops the countered class's token
     // Locked until level 51: the win just pays out and ends -- no Bank/Push decision opens.
     if (bankPushUnlocked(save)) {
       save.ladderStreak = {
-        ladder_class: cls, tier: user.tier, depth: 1,
+        ladder_class: cls, tier, depth: 1,
         team_state_json: JSON.stringify(result.finalTeamL), active_l: result.finalActiveL,
         decision_deadline: new Date(atMs + TICK_INTERVAL_MS).toISOString(), pending_intent: null,
       };
@@ -393,27 +419,28 @@ function coinRunIllegality(save, role) {
   if (!def) return { reason: "invalid", error: "Coin ladder must be Stall, Breaker, or Speedster" };
   if (user.tier < COIN_LADDER_MIN_TIER) return { reason: "tier", error: `Coin ladders unlock at Tier ${COIN_LADDER_MIN_TIER}` };
   if (activeRoster(save).length < MIN_TEAM_SIZE) return { reason: "roster", error: "You have no active fighters -- put at least one character on your team" };
-  const need = tokenCost(user.tier);
+  const need = tokenCost(coinTierFor(user));
   const have = user[LADDER_TOKEN_COLUMN[def.token]];
   if (have < need) return { reason: "tokens", role, token: def.token, need, have, error: `A ${role} coin run costs ${need} ${def.token} tokens -- you have ${have}` };
   return null;
 }
 function spendCoinRunTokens(save, role) {
-  save.user[LADDER_TOKEN_COLUMN[COIN_LADDERS[role].token]] -= tokenCost(save.user.tier);
+  save.user[LADDER_TOKEN_COLUMN[COIN_LADDERS[role].token]] -= tokenCost(coinTierFor(save.user));
 }
 function runCoinLadder(save, role, teamL, atMs) {
   const user = save.user;
+  const tier = coinTierFor(user); // teamL must have been built for this same tier (ladderRosterTeam)
   spendCoinRunTokens(save, role); // consumed on entry -- a loss still costs them
-  const teamR = withLadderLevel(generateCoinLadderTeam(role, teamSizeForTier(user.tier)), user.tier);
+  const teamR = withLadderLevel(generateCoinLadderTeam(role, teamSizeForTier(tier)), tier);
   const result = runBattle(teamL, teamR);
-  const { battleId, record } = saveBattle(save, `coin_${role.toLowerCase()}`, `tier${user.tier}`, user.username, `${role} Coin Ladder T${user.tier}`, result);
+  const { battleId, record } = saveBattle(save, `coin_${role.toLowerCase()}`, `tier${tier}`, user.username, `${role} Coin Ladder T${tier}`, result);
   let coinAwarded = 0;
   if (result.winner === "L") {
-    coinAwarded = coinPayout(role, user.tier); // coin is paid only on a win
+    coinAwarded = coinPayout(role, tier); // coin is paid only on a win
     user.coin += coinAwarded;
   }
   startCooldown(save, atMs);
-  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tokensSpent: tokenCost(user.tier), spentTokenType: COIN_LADDERS[role].token };
+  return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tokensSpent: tokenCost(tier), spentTokenType: COIN_LADDERS[role].token };
 }
 
 function fireQueuedFreshAction(save, queued, atMs) {
@@ -422,7 +449,7 @@ function fireQueuedFreshAction(save, queued, atMs) {
     return;
   }
   if (queued.kind === "ladder") {
-    const teamL = ladderRosterTeam(save, save.user.tier);
+    const teamL = ladderRosterTeam(save, ladderTierFor(save.user));
     if (teamL && LADDER_TOKEN_COLUMN[queued.cls]) {
       runFreshLadderStreak(save, queued.cls, teamL, atMs);
       return;
@@ -431,7 +458,7 @@ function fireQueuedFreshAction(save, queued, atMs) {
   if (queued.kind === "coin") {
     const illegal = coinRunIllegality(save, queued.cls);
     if (!illegal) {
-      runCoinLadder(save, queued.cls, ladderRosterTeam(save, save.user.tier), atMs);
+      runCoinLadder(save, queued.cls, ladderRosterTeam(save, coinTierFor(save.user)), atMs);
       return;
     }
     // Can't fire (out of tokens, roster shrank...): the repeat stops itself and leaves a notice.
@@ -476,6 +503,10 @@ function settleAccount(save) {
 
 route("GET", "/ai-presets", () => ({ presets: AI_PRESETS }));
 
+// Mirrors GET /moves in index.js -- the Move Compendium's data, from the same game/moveCatalog.js.
+const MOVE_CATALOG = moveCatalog();
+route("GET", "/moves", () => ({ moves: MOVE_CATALOG }));
+
 route("GET", "/ability-options/:cls/:aff", ({ params }) => {
   const { cls, aff } = params;
   if (!VALID_CLASSES[cls] || !VALID_CLASSES[cls].includes(aff)) throw new ApiError(`Invalid class/affinity combination: ${cls}/${aff}`);
@@ -500,7 +531,7 @@ route("GET", "/me", ({ save }) => {
   settleAccount(save);
   const { id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, tutorials_seen } = save.user;
   return {
-    user: { id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, tutorials_seen: tutorials_seen || [], cooldown: describeCooldown(save), devToolsEnabled: true },
+    user: { id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, ladderTier: ladderTierFor(save.user), tutorials_seen: tutorials_seen || [], cooldown: describeCooldown(save), devToolsEnabled: true },
     roster: save.characters.slice().sort((a, b) => (a.slot_position === null) - (b.slot_position === null) || (a.slot_position || 0) - (b.slot_position || 0)),
   };
 });
@@ -509,8 +540,9 @@ route("GET", "/me", ({ save }) => {
 // save's permanent seen-list.
 route("POST", "/tutorials/seen", ({ save, body }) => {
   const { key } = body || {};
-  if (!key || typeof key !== "string") throw new ApiError("key is required");
   if (!save.user.tutorials_seen) save.user.tutorials_seen = [];
+  const keyErr = tutorialKeyError(key, save.user.tutorials_seen);
+  if (keyErr) throw new ApiError(keyErr);
   if (!save.user.tutorials_seen.includes(key)) save.user.tutorials_seen.push(key);
   return { tutorials_seen: save.user.tutorials_seen };
 });
@@ -520,6 +552,8 @@ route("POST", "/characters", ({ save, body }) => {
   const { cls, aff, boots } = body || {};
   if (!VALID_CLASSES[cls] || !VALID_CLASSES[cls].includes(aff)) throw new ApiError(`Invalid class/affinity combination: ${cls}/${aff}`);
   if (!VALID_BOOTS.includes(boots || "Power")) throw new ApiError("Invalid boots");
+  const loadoutErr = creationLoadoutError(abilityOptions({ cls, aff }), body);
+  if (loadoutErr) throw new ApiError(loadoutErr);
 
   const hasAnyCharacter = save.characters.length > 0;
   // Every character after the free starter costs coin and needs Tier 2 (game/tiers.js).
@@ -580,6 +614,7 @@ route("POST", "/characters/:id/activate", ({ save, params, body }) => {
   const character = findCharacter(save, params.id);
   if (!character) throw new ApiError("Character not found");
   const { slotPosition } = body || {};
+  if (!isValidSlotPosition(slotPosition)) throw new ApiError("Slot position must be a whole number, or null to bench");
   if (slotPosition !== null && (slotPosition < 0 || slotPosition >= teamSizeForTier(save.user.tier))) {
     throw new ApiError(`Slot position must be within your current team size (0-${teamSizeForTier(save.user.tier) - 1})`);
   }
@@ -637,6 +672,7 @@ route("GET", "/teams", ({ save }) => teamsPayload(save));
 // A new team starts EMPTY (no fielded characters, blank tactics) and isn't activated.
 route("POST", "/teams", ({ save }) => {
   syncActiveTeam(save);
+  if (save.teams.length >= MAX_TEAMS) throw new ApiError(`You can have at most ${MAX_TEAMS} teams -- delete one first`);
   save.teams.push({ id: save.nextTeamId++, name: nextTeamName(save.teams), active: false, members: [] });
   return teamsPayload(save);
 });
@@ -741,13 +777,21 @@ route("POST", "/ladder/streak/start", ({ save, body }) => {
   // token already earned) instead of refusing -- in the idle-repeat model the player shouldn't have to
   // hunt down the streak panel to change what they're doing.
   if (save.ladderStreak) applyStreakDecision(save, "bank", Date.now());
-  const teamL = ladderRosterTeam(save, save.user.tier);
+  const teamL = ladderRosterTeam(save, ladderTierFor(save.user));
   if (!teamL) throw new ApiError("You have no active fighters -- put at least one character on your team");
   const gate = readyOrQueue(save, "ladder", cls);
   if (!gate.ready) return { queued: true, kind: "ladder", cls, cooldownEndsAt: gate.cooldownEndsAt };
   return runFreshLadderStreak(save, cls, teamL, Date.now());
 });
 
+// Same as index.js's POST /ladder/tier: choosing the current tier clears the choice (null), so the
+// ladder follows you up as you advance.
+route("POST", "/ladder/tier", ({ save, body }) => {
+  const { tier } = body || {};
+  if (!Number.isInteger(tier) || tier < 1 || tier > save.user.tier) throw new ApiError(`Ladder tier must be between 1 and ${save.user.tier}`);
+  save.user.ladder_tier = tier === save.user.tier ? null : tier;
+  return { ladderTier: tier };
+});
 route("POST", "/repeat/stop", ({ save }) => {
   save.user.queued_action_json = null;
   save.user.repeat_notice = null;
@@ -762,7 +806,7 @@ route("POST", "/ladder/coin/start", ({ save, body }) => {
   if (illegal) throw new ApiError(illegal.error);
   const gate = readyOrQueue(save, "coin", role);
   if (!gate.ready) return { queued: true, kind: "coin", cls: role, cooldownEndsAt: gate.cooldownEndsAt };
-  return runCoinLadder(save, role, ladderRosterTeam(save, save.user.tier), Date.now());
+  return runCoinLadder(save, role, ladderRosterTeam(save, coinTierFor(save.user)), Date.now());
 });
 
 route("GET", "/ladder/streak/status", ({ save }) => {
@@ -878,22 +922,30 @@ route("POST", "/battle/manual/start", ({ save, body }) => {
   if (mode === "coin") spendCoinRunTokens(save, cls); // consumed on entry, even if the fight is forfeited or lost
 
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
+  // Token and coin ladders fight at the player's chosen ladder tier (ladderTierFor/coinTierFor) --
+  // same as index.js; campaign always uses the current tier.
+  const ladderTier = mode === "coin" ? coinTierFor(user) : ladderTierFor(user);
   if (mode === "campaign" && user.tier === 1 && user.level === 10) {
     ({ teamL, teamR, opponentAff } = buildTier1BossAttempt(save));
   } else if (mode === "campaign" && user.tier === 1) {
     ({ teamL, teamR, opponentAff, teammatesGranted } = buildEarlyTrackAttempt(save, user.level));
   } else {
-    const basicsOnly = mode === "ladder" && user.tier === 1;
-    teamL = roster.slice(0, teamSizeForTier(user.tier)).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
-    teamR = mode === "coin" ? withLadderLevel(generateCoinLadderTeam(cls, teamSizeForTier(user.tier)), user.tier) : mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, teamSizeForTier(user.tier)), user.tier) : generateCampaignTeam(teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+    // A token ladder fights at the player's chosen ladder tier (ladderTierFor), with that tier's
+    // team size/rules -- same as index.js.
+    const basicsOnly = mode === "ladder" && ladderTier === 1;
+    const fightTier = mode === "campaign" ? user.tier : ladderTier;
+    teamL = roster.slice(0, teamSizeForTier(fightTier)).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
+    // Level 10 is the boss (overwritten unconditionally below) -- generateCampaignLevelTeam only
+    // covers 1-9, so skip it here rather than calling it with a level it explicitly rejects.
+    teamR = mode === "coin" ? withLadderLevel(generateCoinLadderTeam(cls, teamSizeForTier(ladderTier)), ladderTier) : mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, teamSizeForTier(ladderTier)), ladderTier) : user.level === 10 ? [] : generateCampaignLevelTeam(user.tier, user.level, teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
     if (mode === "campaign" && user.level === 10) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js)
   }
   const meta = {
-    mode, ladderClass: cls || null,
+    mode, ladderClass: cls || null, ladderTier,
     leftName: user.username,
-    rightName: mode === "coin" ? `${cls} Coin Ladder T${user.tier}` : mode === "ladder" ? `${cls} Ladder T${user.tier}` : `Campaign T${user.tier} L${user.level}`,
+    rightName: mode === "coin" ? `${cls} Coin Ladder T${ladderTier}` : mode === "ladder" ? `${cls} Ladder T${ladderTier}` : `Campaign T${user.tier} L${user.level}`,
     opponentKind: mode === "coin" ? `coin_${cls.toLowerCase()}` : mode === "ladder" ? `ladder_${cls.toLowerCase()}` : "campaign",
-    opponentRef: mode === "coin" || mode === "ladder" ? `tier${user.tier}` : `tier${user.tier}_level${user.level}`,
+    opponentRef: mode === "coin" || mode === "ladder" ? `tier${ladderTier}` : `tier${user.tier}_level${user.level}`,
     opponentAff, teammatesGranted,
   };
   const state = manualBattle.startSession(LOCAL_USER_ID, teamL, teamR, meta);
@@ -927,15 +979,15 @@ route("POST", "/battle/manual/action", ({ save, body }) => {
     }
   } else if (session.meta.mode === "coin") {
     if (winner === "L") { // coin only on a win (the tokens were already spent when the battle started)
-      coinAwarded = coinPayout(session.meta.ladderClass, user.tier);
+      coinAwarded = coinPayout(session.meta.ladderClass, session.meta.ladderTier || user.tier); // the tier it was fought at
       user.coin += coinAwarded;
     }
   } else if (winner === "L") {
-    tokensAwarded = user.tier;
+    tokensAwarded = session.meta.ladderTier || user.tier; // the tier it was fought at, not the current one
     user[LADDER_TOKEN_COLUMN[LADDER_DROPS[session.meta.ladderClass]]] += tokensAwarded;
   }
   return {
-    finished: true, battleId, winner, record, coinAwarded, tokensAwarded, tokensSpent: session.meta.mode === "coin" ? tokenCost(user.tier) : 0, spentTokenType: session.meta.mode === "coin" ? COIN_LADDERS[session.meta.ladderClass].token : null, tokenType: tokensAwarded ? LADDER_DROPS[session.meta.ladderClass] : null,
+    finished: true, battleId, winner, record, coinAwarded, tokensAwarded, tokensSpent: session.meta.mode === "coin" ? tokenCost(session.meta.ladderTier || user.tier) : 0, spentTokenType: session.meta.mode === "coin" ? COIN_LADDERS[session.meta.ladderClass].token : null, tokenType: tokensAwarded ? LADDER_DROPS[session.meta.ladderClass] : null,
     user: { coin: user.coin, magic_tokens: user.magic_tokens, melee_tokens: user.melee_tokens, ranged_tokens: user.ranged_tokens, tier: user.tier, level: user.level },
     opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [],
   };
@@ -974,7 +1026,7 @@ route("POST", "/chat/messages", () => {
 route("GET", "/duel/matchup/:userId", () => {
   throw new ApiError(STRINGS.singleplayer.duelOfflineNotice);
 });
-route("GET", "/duel/challenges", () => ({ incoming: [], outgoing: [] }));
+route("GET", "/duel/challenges", () => ({ incoming: [], outgoing: [], inDuel: false }));
 route("POST", "/duel/challenges", () => {
   throw new ApiError(STRINGS.singleplayer.duelOfflineNotice);
 });
@@ -986,6 +1038,18 @@ route("POST", "/duel/challenges/:id/decline", () => {
 });
 route("POST", "/duel/challenges/:id/cancel", () => {
   throw new ApiError("Challenge not found");
+});
+// The live turn-by-turn duel itself (index.js's /duel/battle*, duelBattles.js) -- never reachable
+// here since no challenge can ever be accepted, so these answer the way the server does for a
+// player who isn't in a duel.
+route("GET", "/duel/battle", () => {
+  throw new ApiError("No duel in progress");
+});
+route("POST", "/duel/battle/action", () => {
+  throw new ApiError("No duel in progress");
+});
+route("POST", "/duel/battle/forfeit", () => {
+  throw new ApiError("No duel in progress");
 });
 
 // ---- Token market: same reasoning as chat -- a real order book needs real counterparties. ----

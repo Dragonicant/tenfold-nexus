@@ -31,6 +31,7 @@
 // Supports both --flag=value and --flag value (a bare --flag with no value, e.g. --hammer, is a
 // boolean true) -- consuming the next argv entry only when the current one has no "=" of its own
 // AND isn't itself another --flag, so "--hammer --users 5" doesn't swallow "--users" as hammer's value.
+const { uid, testName } = require("../tests/testNames.js");
 const argv = process.argv.slice(2);
 const args = {};
 for (let i = 0; i < argv.length; i++) {
@@ -80,7 +81,7 @@ function authed(token) {
 // One virtual player's whole lifecycle: sign up, build a starter character, then loop realistic
 // actions (poll /me, poll chat, occasionally fight) until the test's overall deadline.
 async function runVirtualUser(id, deadline) {
-  const username = `loadtest_${Date.now()}_${id}_${Math.floor(Math.random() * 1e6)}`;
+  const username = testName(`lt${id}`);
   const signup = await call("/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: "loadtest123" }) });
   if (!signup.ok) { stats.signupFailures++; return; }
   const api = authed(signup.data.token);

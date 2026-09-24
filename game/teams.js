@@ -55,4 +55,8 @@ function describeTeam(team, members) {
   return { id: team.id, name: team.name, active: !!team.active, size: members.filter((m) => m.slotPosition !== null).length };
 }
 
-module.exports = { snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam };
+// Cap on saved team slots per account -- well past any real use, but stops a scripted loop from
+// creating unlimited rows.
+const MAX_TEAMS = 10;
+
+module.exports = { MAX_TEAMS, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam };

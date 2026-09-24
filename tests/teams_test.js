@@ -2,6 +2,7 @@
 // tactics, the same character can sit in several teams with different tactics in each, and
 // switching restores each team exactly. Requires the server already running on :3001
 // (node index.js). Run: node tests/teams_test.js
+const { uid, testName } = require("./testNames.js");
 const { run: dbRun } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -11,7 +12,7 @@ function check(name, cond, detail) {
 
 const BASE = "http://localhost:3001";
 async function main() {
-  const username = `teams_${Date.now()}`;
+  const username = testName("teams");
   const signup = await (await fetch(`${BASE}/signup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: "password123" }) })).json();
   const H = { "Content-Type": "application/json", Authorization: `Bearer ${signup.token}` };
   const call = async (method, path, body) => {

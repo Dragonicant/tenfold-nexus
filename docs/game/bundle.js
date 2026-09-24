@@ -223,12 +223,21 @@ function canAfford(fighter, action) {
   return fighter.mana >= manaCostOf(action);
 }
 
+// The Speed change a move applies to its own user on the turn it's used. Basics carry it as data
+// (speedMod); three signatures hardcode theirs by effect. Kept as its own function so the Move
+// Compendium and the manual-battle buttons (game/moveCatalog.js) show exactly what the engine uses.
+function actionSpeedMod(action) {
+  if (!action) return 0;
+  if (action.isBasic) return action.speedMod || 0;
+  if (action.effect === "impale") return -1;
+  if (action.effect === "natures_callus" || action.effect === "riposte") return -9;
+  return 0;
+}
+
 function computeTurnSpeed(fighter, action) {
   let s = getStatusSpeedMod(fighter);
   if (fighter.boots) s += BOOTS[fighter.boots].speed;
-  if (action.isBasic && action.speedMod) s += action.speedMod;
-  if (action.effect === "impale") s -= 1;
-  if (action.effect === "natures_callus" || action.effect === "riposte") s -= 9;
+  s += actionSpeedMod(action);
   return s;
 }
 
@@ -238,15 +247,22 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
     events.push(`${action.name} is blocked by Protect!`);
     return { events, damage: 0, healed: 0 };
   }
+  // powerNotes: every adjustment folded into `power`, in order, so the damage line can show where
+  // the number came from instead of an unexplained total -- a Water basic's first-strike +20% used
+  // to read exactly like Power Boots. Parsed back out by replayFormat.js's parseDamageLine.
   let power = action.power;
-  if (action.tag === "power_if_second" && actsSecond) power *= 1 + action.tagValue;
-  if (action.tag === "power_if_first" && actsFirst) power *= 1 + action.tagValue;
-  if (action.effect === "snipe" && actsFirst) power *= 1.4;
-  if (action.effect === "impale" && actsFirst) power += 40; // "still faster despite the self-penalty"
-  if (powerReduction) power *= 1 - powerReduction;
-  if (attacker.boots) power *= BOOTS[attacker.boots].powerMult;
-  power *= getPowerMult(attacker);
-  if (attacker.braceArmed) { power *= 2.0; events.push("Brace payoff: +100% Power!"); }
+  const powerNotes = [];
+  const noteMult = (label, m) => { if (m !== 1) powerNotes.push(`${label} x${Math.round(m * 100) / 100}`); };
+  if (action.tag === "power_if_second" && actsSecond) { power *= 1 + action.tagValue; noteMult("Second strike", 1 + action.tagValue); }
+  if (action.tag === "power_if_first" && actsFirst) { power *= 1 + action.tagValue; noteMult("First strike", 1 + action.tagValue); }
+  if (action.effect === "snipe" && actsFirst) { power *= 1.4; noteMult("Snipe", 1.4); }
+  if (action.effect === "impale" && actsFirst) { power += 40; powerNotes.push("Impale +40"); } // "still faster despite the self-penalty"
+  if (powerReduction) { power *= 1 - powerReduction; noteMult("Reduced", 1 - powerReduction); }
+  if (attacker.boots) { power *= BOOTS[attacker.boots].powerMult; noteMult(BOOTS[attacker.boots].label, BOOTS[attacker.boots].powerMult); }
+  const statusPowerMult = getPowerMult(attacker);
+  power *= statusPowerMult;
+  noteMult("Status effects", statusPowerMult);
+  if (attacker.braceArmed) { power *= 2.0; noteMult("Brace", 2); events.push("Brace payoff: +100% Power!"); }
   let mysticMult = 1;
   if (attacker.mysticArmed) { mysticMult = 1.5; }
 
@@ -287,7 +303,8 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
   // own scoring into thinking a huge hit was worthless immediately after arming it -- see the
   // ai_decision_audit.js findings).
 
-  const parts = [`Power ${Math.round(power)}`, `100/Def(${Math.round(defender.defense * defMult)})`];
+  const powerText = `Power ${Math.round(power)}${powerNotes.length ? ` (base ${action.power}, ${powerNotes.join(", ")})` : ""}`;
+  const parts = [powerText, `100/Def(${Math.round(defender.defense * defMult)})`];
   const multParts = [];
   if (saab !== 1) multParts.push(`SAAB x${saab}`);
   if (cMult !== 1) multParts.push(`Class x${cMult}`);
@@ -1199,7 +1216,79 @@ const AI_PRESETS = [
     return { left, right, turnLog, winner: left.hp <= 0 || right.hp <= 0 ? (left.hp <= 0 && right.hp <= 0 ? "draw" : (left.hp <= 0 ? "R" : "L")) : null, leftFirst, orderWasPriorityDetermined };
   }
 
-module.exports = { makeFighter, abilityOptions, resolveTurnHarness, resolveAttack, computeTurnSpeed, canAfford, manaCostOf, initAiKnowledge, updateBootsBelief, updateAbilityKnowledge, scoreOneMove, scoreSwitch, scoreForcedSwitchCandidate, scoreAiCandidates, computeBalancedCores, bestDefensiveCompletion, PLAYSTYLES, randomTeam, classOfAffinity, randomSetupSlotForAffWithPlaystyle, weightedChoice, CLASSES, BASICS, CLASS_ABILITIES, GENERIC_ABILITIES, SIGNATURES, SPECIALS, BOOTS };
+module.exports = { makeFighter, abilityOptions, resolveTurnHarness, resolveAttack, computeTurnSpeed, actionSpeedMod, canAfford, manaCostOf, initAiKnowledge, updateBootsBelief, updateAbilityKnowledge, scoreOneMove, scoreSwitch, scoreForcedSwitchCandidate, scoreAiCandidates, computeBalancedCores, bestDefensiveCompletion, PLAYSTYLES, randomTeam, classOfAffinity, randomSetupSlotForAffWithPlaystyle, weightedChoice, CLASSES, BASICS, CLASS_ABILITIES, GENERIC_ABILITIES, SIGNATURES, SPECIALS, BOOTS };
+
+return module.exports;
+})();
+
+// ---- game/moveCatalog.js ----
+__modules["moveCatalog.js"] = (function () {
+var module = { exports: {} };
+// Player-facing move data for the Guide's Move Compendium and the manual-battle move buttons,
+// derived straight from harness.js's ability tables -- never a hand-typed copy of the numbers.
+// Shared by the real server (GET /moves, manualBattle.js's legal actions) and the single-player
+// build (docs/game/bundle.js), so both builds show identical stats.
+//
+// Descriptions are NOT here: player-facing wording lives in strings.js (STRINGS.moves), keyed by
+// each move's `key` below, per the project's all-copy-in-strings.js rule.
+const { CLASSES, BASICS, CLASS_ABILITIES, GENERIC_ABILITIES, SIGNATURES, SPECIALS, actionSpeedMod, classOfAffinity } = __modules["harness.js"];
+
+// Stable per-move key. Ability ids are already unique across every pool except basics, whose
+// in-battle id depends on who's using it ("basic_own" for your own affinity's, "basic_Fire" for
+// another one in Slot 3) -- so basics are keyed by their affinity instead.
+function moveKey(action) {
+  return action.isBasic ? `basic_${action.aff}` : action.id;
+}
+
+const SIGNATURE_IDS = new Set(Object.values(SIGNATURES).map((s) => s.id));
+const CLASS_ABILITY_CLS = {};
+for (const [cls, list] of Object.entries(CLASS_ABILITIES)) for (const a of list) CLASS_ABILITY_CLS[a.id] = cls;
+const GENERIC_IDS = new Set(GENERIC_ABILITIES.map((a) => a.id));
+const SPECIAL_IDS = new Set(SPECIALS.map((a) => a.id));
+const SIGNATURE_AFF = {};
+for (const [aff, s] of Object.entries(SIGNATURES)) SIGNATURE_AFF[s.id] = aff;
+
+// Which slot a move lives in -- drives grouping, the unlock level shown, and the card's accent.
+function moveKind(action) {
+  if (action.isBasic) return "basic";
+  if (SIGNATURE_IDS.has(action.id)) return "signature";
+  if (CLASS_ABILITY_CLS[action.id]) return "class";
+  if (GENERIC_IDS.has(action.id)) return "generic";
+  if (SPECIAL_IDS.has(action.id)) return "special";
+  return "other";
+}
+
+// The display fields for one engine action (an abilityOptions() entry, or a live fighter's move).
+// Power is 0 for moves that don't deal direct damage; speedMod is what the engine actually applies.
+function moveInfo(action) {
+  const kind = moveKind(action);
+  const aff = action.isBasic ? action.aff : kind === "signature" ? SIGNATURE_AFF[action.id] : null;
+  const cls = aff ? classOfAffinity(aff) : kind === "class" ? CLASS_ABILITY_CLS[action.id] : null;
+  return {
+    key: moveKey(action),
+    kind,
+    name: action.name,
+    aff,
+    cls,
+    manaCost: action.manaCost ?? 0,
+    power: action.power || 0,
+    speedMod: actionSpeedMod(action),
+    priority: !!action.priority,
+    hpCost: action.hpCost || 0,
+  };
+}
+
+// Every move in the game, in compendium order: basics and signatures by class then affinity,
+// class abilities by class, then the shared generic and special pools.
+function moveCatalog() {
+  const affOrder = Object.values(CLASSES).flatMap((c) => c.affinities);
+  const basics = affOrder.map((aff) => moveInfo({ ...BASICS[aff], id: `basic_${aff}`, isBasic: true, aff }));
+  const signatures = affOrder.filter((aff) => SIGNATURES[aff]).map((aff) => moveInfo(SIGNATURES[aff]));
+  const classMoves = Object.keys(CLASSES).flatMap((cls) => CLASS_ABILITIES[cls].map((a) => moveInfo(a)));
+  return [...basics, ...signatures, ...classMoves, ...GENERIC_ABILITIES.map(moveInfo), ...SPECIALS.map(moveInfo)];
+}
+
+module.exports = { moveKey, moveKind, moveInfo, moveCatalog };
 
 return module.exports;
 })();
@@ -1252,9 +1341,21 @@ function newFighterIllegality(user) {
 }
 
 // Character level at which each kit layer opens up for a PLAYER's fighter (NPCs and bosses are
-// defined with exactly the kit their level allows instead -- see game/bosses.js). Tactics itself
-// also unlocks at 11 (game/tactics.js). Each threshold is "beat the previous tier's boss".
+// defined with exactly the kit their level allows instead -- see game/bosses.js). Tactics and
+// Boots also unlock at 11 (see game/tactics.js and index.js's toPlayerFighterSetup). Each
+// threshold's account-tier equivalent (KIT_TIER_UNLOCKS below) is always ALREADY satisfied by the
+// time a character actually reaches it -- a fighter's level cap is capped by
+// campaign_levels_beaten, so e.g. level 21 requires having beaten 20 campaign levels, which is
+// exactly "beaten the Tier 2 boss," i.e. already Tier 3 -- so there's no need to check both; level
+// alone is the real, sufficient gate for the PLAYER's own fighters.
 const KIT_UNLOCK_LEVELS = { slot2: 11, slot3: 21, slot4: 31, special: 41 };
+
+// Account TIER at which the AI starts using Slot 3/4/Special too (owner's call -- see
+// rosterGenerator.js's slotFor, which scales generated opponents' kits on this schedule, and the
+// matching tutorial-popup triggers in index.html: the announcement fires once the ACCOUNT reaches
+// the tier, separately from any one fighter's own level-based unlock above). Purely a display/AI
+// concern -- not used to gate the player's own kit, see KIT_UNLOCK_LEVELS above for that.
+const KIT_TIER_UNLOCKS = { slot3: 3, slot4: 4, special: 5 };
 
 // Is `slot` (slot2 | slot3 | slot4 | special) still locked for this fighter? Only real player
 // characters (`isPlayerCharacter`) are ever gated -- generated opponents carry no meaningful level.
@@ -1262,7 +1363,7 @@ function kitLocked(fighter, slot) {
   return !!fighter.isPlayerCharacter && fighter.level < KIT_UNLOCK_LEVELS[slot];
 }
 
-module.exports = { MAX_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality, kitLocked };
+module.exports = { MAX_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality, kitLocked };
 
 return module.exports;
 })();
@@ -1787,14 +1888,18 @@ const { kitLocked } = __modules["tiers.js"];
 // battle can be replayed in battle-replay-viewer.html exactly like an AI-preset matchup can --
 // this is what schema.sql's turn_log_json comment already promises ("matches the shape
 // capture_battle.js already produces") but wasn't actually true until this was added.
+//
+// `persists`: non-volatile -- survives switching out (only Cleanse removes it). The rest are
+// volatile and clear on switch-out. replayFormat.js's PERSISTENT_STATUSES mirrors this for the
+// pages' status chips; tests/tests.js checks the two agree.
 const STATUS_FLAGS = [
-  { key: "frozen", label: "Frozen" },
-  { key: "stunnedActive", label: "Stunned" },
-  { key: "chilled", label: "Chilled" },
-  { key: "slowActive", label: "Slowed" },
-  { key: "hamstrungActive", label: "Hamstrung" },
-  { key: "grappleActive", label: "Grappled" },
-  { key: "toxinActive", label: "Toxin" },
+  { key: "frozen", label: "Frozen", persists: true },
+  { key: "stunnedActive", label: "Stunned", persists: true },
+  { key: "chilled", label: "Chilled", persists: false },
+  { key: "slowActive", label: "Slowed", persists: false },
+  { key: "hamstrungActive", label: "Hamstrung", persists: false },
+  { key: "grappleActive", label: "Grappled", persists: false },
+  { key: "toxinActive", label: "Toxin", persists: true },
 ];
 function statusTagsFor(fighter) {
   return STATUS_FLAGS.filter(({ key }) => fighter[key]).map(({ label }) => label);
@@ -1819,20 +1924,25 @@ function computeFighterMoves(f) {
   // own basic only. Not just "no slot3/slot4 configured" -- Signature is otherwise always free
   // and unconditional, so it has to be excluded explicitly here, not by omission upstream.
   if (f.basicsOnly) return [opts.slot1];
-  const s3 = kitLocked(f, "slot3") ? null : opts.slot3choices.find((a) => a.id === f.slot3Id);
-  const s4 = kitLocked(f, "slot4") ? null : opts.slot4choices.find((a) => a.id === f.slot4Id);
-  // Signature unlocks at level 11, the same level Tactics does (see tactics-system-spec.md) --
-  // gated only for real player characters (`isPlayerCharacter`, set by index.js when building a
-  // battle setup from an owned `characters` row). Procedurally generated NPC opponents never carry
-  // that flag and never carry a meaningful `level` either (rosterGenerator.js doesn't set one, so
-  // it defaults to makeFighter's `level = 1`) -- gating on level here unconditionally would have
-  // silently stripped Signature from every NPC in the game instead of just under-11 players.
-  // The same gating covers Slot 3 (21), Slot 4 (31) and Special (41) -- see game/tiers.js.
+  // Slot 3/4 aren't gated here at all -- f.slot3Id/f.slot4Id simply won't be set yet if the
+  // account's tier hasn't reached KIT_TIER_UNLOCKS.slot3/slot4 (see toPlayerFighterSetup in
+  // index.js/localApi.js for the player side, rosterGenerator.js's slotFor for NPCs), so an
+  // unlocked id just fails to .find() and drops out below. No account tier exists on a battle-time
+  // fighter object to check here even if it wanted to.
+  const s3 = opts.slot3choices.find((a) => a.id === f.slot3Id);
+  const s4 = opts.slot4choices.find((a) => a.id === f.slot4Id);
+  // Signature unlocks at level 11, the same level Tactics and Boots do (see tactics-system-spec.md
+  // and index.js's toPlayerFighterSetup) -- gated only for real player characters
+  // (`isPlayerCharacter`, set by index.js when building a battle setup from an owned `characters`
+  // row). Procedurally generated NPC opponents never carry that flag and never carry a meaningful
+  // `level` either (rosterGenerator.js doesn't set one, so it defaults to makeFighter's
+  // `level = 1`) -- gating on level here unconditionally would have silently stripped Signature
+  // from every NPC in the game instead of just under-11 players.
   const signatureLocked = kitLocked(f, "slot2");
   return [opts.slot1, signatureLocked ? null : opts.slot2, s3, s4].filter(Boolean);
 }
 function computeFighterSpecial(f) {
-  if (f.basicsOnly || kitLocked(f, "special")) return null;
+  if (f.basicsOnly) return null;
   const opts = abilityOptions({ cls: f.cls, aff: f.aff });
   return !f.specialUsed ? opts.specialChoices.find((a) => a.id === f.specialId) : null;
 }
@@ -2081,13 +2191,14 @@ function mirrorBattleResult(result) {
     startTeamR: result.startTeamL, startActiveR: result.startActiveL,
     finalTeamL: result.finalTeamR, finalActiveL: result.finalActiveR,
     finalTeamR: result.finalTeamL, finalActiveR: result.finalActiveL,
+    forfeit: result.forfeit, // a forfeited duel's winner isn't derivable from its actionLog (see index.js's expandLeanRecord)
   };
 }
 
 module.exports = {
   runBattle, runBattleFromTeams, replayBattleFromLog, instantiateTeams, instantiateSide, snapshotSide,
   computeFighterMoves, computeFighterSpecial, computeSwitchTargets,
-  chooseAction, chooseForcedSwitch, resolveSubmittedActionId, mirrorBattleResult,
+  chooseAction, chooseForcedSwitch, resolveSubmittedActionId, mirrorBattleResult, STATUS_FLAGS,
 };
 
 return module.exports;
@@ -2107,6 +2218,13 @@ var module = { exports: {} };
 // mechanism not yet designed. The `difficultySeed` param exists so callers get a stable,
 // reproducible roster (same seed -> same roster) without this module inventing a difficulty
 // curve it hasn't been given a spec for. Wire in the real mechanism here once it's designed.
+//
+// generateLadderTeam/generateCampaignTeam/generateStreakOpponent all default that seed to
+// Date.now() -- a genuinely fresh opponent every call is the point of farming/streaking (and of
+// bosses.js's placeholderBoss, generateCampaignTeam's only remaining caller). Actual campaign
+// LEVELS (1-9) no longer use generateCampaignTeam at all -- generateCampaignLevelTeam (below)
+// deliberately never touches Date.now(): those are fixed forever, the same opponent for every
+// player, keyed purely off (tier, level) -- see its own comment for why.
 const { CLASSES, abilityOptions } = __modules["harness.js"];
 
 const REAL_CLASSES = ["Magic", "Melee", "Ranged"]; // Wark excluded as a CORE class (it has only
@@ -2136,8 +2254,23 @@ function pickBoots(rng) {
 // chosen Slot 3/4/Special -- boots still change Defense/Speed even for a basics-only fighter
 // (see makeFighter in harness.js), so leaving boots assigned would silently break the "every
 // fight comes down purely to class, affinity, and base stats" guarantee Tier 1 promises.
-function slotFor(cls, aff, rng, basicsOnly) {
-  return { cls, aff, boots: basicsOnly ? null : pickBoots(rng), slot3: null, slot4: null, special: null, basicsOnly };
+//
+// Kit completeness scales with team size, which doubles as tier (see top-of-file comment): Tier 3
+// opponents start carrying a real Slot 3 pick, Tier 4 adds Slot 4, Tier 5 adds Special -- the same
+// tiers the player's own Slot 3/4/Special now unlock at (see game/tiers.js), so the AI's kit grows
+// alongside the player's rather than staying Slot 1/2-only forever. basicsOnly (Tier 1) overrides
+// this to fully bare, same as it already does for boots.
+function slotFor(cls, aff, rng, basicsOnly, teamSize = 0) {
+  const opts = !basicsOnly && teamSize >= 3 ? abilityOptions({ cls, aff }) : null;
+  const pick = (choices) => (opts && choices.length ? choices[Math.floor(rng() * choices.length)].id : null);
+  return {
+    cls, aff,
+    boots: basicsOnly ? null : pickBoots(rng),
+    slot3: teamSize >= 3 ? pick(opts.slot3choices) : null,
+    slot4: teamSize >= 4 ? pick(opts.slot4choices) : null,
+    special: teamSize >= 5 ? pick(opts.specialChoices) : null,
+    basicsOnly,
+  };
 }
 
 // Generates a legal, class-appropriate roster for a farming ladder (locked to one class) at a
@@ -2153,36 +2286,72 @@ function generateLadderTeam(ladderClass, teamSize, difficultySeed = Date.now()) 
   const classAffs = CLASSES[ladderClass].affinities; // exactly 3
 
   if (teamSize <= 3) {
-    return shuffle(rng, classAffs).slice(0, teamSize).map((aff) => slotFor(ladderClass, aff, rng, basicsOnly));
+    return shuffle(rng, classAffs).slice(0, teamSize).map((aff) => slotFor(ladderClass, aff, rng, basicsOnly, teamSize));
   }
   // teamSize 4 or 5: all 3 core affinities, plus (teamSize - 3) picks from OUTSIDE this class.
-  const core = classAffs.map((aff) => slotFor(ladderClass, aff, rng, basicsOnly));
+  const core = classAffs.map((aff) => slotFor(ladderClass, aff, rng, basicsOnly, teamSize));
   const outsidePool = ALL_AFFINITIES.filter((x) => x.cls !== ladderClass);
-  const outsidePicks = shuffle(rng, outsidePool).slice(0, teamSize - 3).map((x) => slotFor(x.cls, x.aff, rng, basicsOnly));
+  const outsidePicks = shuffle(rng, outsidePool).slice(0, teamSize - 3).map((x) => slotFor(x.cls, x.aff, rng, basicsOnly, teamSize));
   return [...core, ...outsidePicks];
 }
 
-// Generates a generic procedural opponent for MAIN CAMPAIGN levels (not class-locked to a
-// ladder) -- levels 1-9 within a tier. Tier 10 is the hand-authored boss and is NOT this
-// function's job; callers should branch to boss content separately.
+// Generic procedural roster, genuinely random each call (Date.now()-seeded by default) -- kept
+// around specifically for game/bosses.js's placeholderBoss (Tiers 5-10, which don't have a real
+// hand-authored boss script yet), which explicitly wants a fresh roll, not a fixed one. The
+// campaign LEVELS themselves (1-9) no longer use this -- see generateCampaignLevelTeam below.
 function generateCampaignTeam(teamSize, difficultySeed = Date.now()) {
   if (teamSize < 1 || teamSize > 5) throw new Error(`teamSize must be 1-5, got: ${teamSize}`);
   const rng = mulberry32(difficultySeed);
-  // No class-lock here -- ensure the real class-guarantee (Magic/Melee/Ranged present) once
-  // teamSize allows it, same invariant the rest of this codebase already enforces everywhere.
   const picks = [];
   const used = new Set();
   const guaranteed = teamSize >= 3 ? shuffle(rng, REAL_CLASSES) : [];
   for (const cls of guaranteed.slice(0, teamSize)) {
     const aff = shuffle(rng, CLASSES[cls].affinities.filter((a) => !used.has(a)))[0];
     used.add(aff);
-    picks.push(slotFor(cls, aff, rng));
+    picks.push(slotFor(cls, aff, rng, false, teamSize));
   }
   while (picks.length < teamSize) {
     const candidates = ALL_AFFINITIES.filter((x) => !used.has(x.aff));
     const pick = shuffle(rng, candidates)[0];
     used.add(pick.aff);
-    picks.push(slotFor(pick.cls, pick.aff, rng));
+    picks.push(slotFor(pick.cls, pick.aff, rng, false, teamSize));
+  }
+  return picks;
+}
+
+// Deterministic, tier-wide opponent for MAIN CAMPAIGN levels 1-9 (not class-locked to a ladder;
+// 10 is the hand-authored boss, see game/bosses.js -- not this function's job). Owner's call: the
+// same (tier, level) always produces the exact same opponent, for every player, forever -- no
+// Date.now() anywhere in this path, so there's nothing to "pre-generate and store" separately,
+// this pure function already IS the fixed schedule. "Ensure some level of even distribution"
+// instead of pure chance: the 9 real affinities are cycled through, once each, as one level's
+// GUARANTEED first pick -- the same idea game/earlyGameTrack.js already uses for Tier 1 (every
+// starter sees each of the other 9 affinities exactly once), just tier-wide here instead of
+// per-starter. The cycle ORDER is itself seeded by `tier` alone (one cheap 9-item shuffle), kept
+// separate from the per-level seed so a single level's request never needs all 9 levels' full
+// rosters computed just to answer it.
+const NINE_REAL_AFFINITIES = ALL_AFFINITIES.filter((a) => a.cls !== "Wark");
+function generateCampaignLevelTeam(tier, level, teamSize) {
+  if (level < 1 || level > 9) throw new Error(`Campaign level must be 1-9 (10 is the boss), got: ${level}`);
+  if (teamSize < 1 || teamSize > 5) throw new Error(`teamSize must be 1-5, got: ${teamSize}`);
+  const cycle = shuffle(mulberry32(tier * 1000003), NINE_REAL_AFFINITIES);
+  const feature = cycle[level - 1];
+  const rng = mulberry32(tier * 1000003 + level);
+  const used = new Set([feature.aff]);
+  const picks = [slotFor(feature.cls, feature.aff, rng, false, teamSize)];
+  // Same class-guarantee + outside-fill shape the old per-attempt generator used, just starting
+  // from the featured pick instead of an unconstrained first one.
+  const remainingClasses = teamSize >= 3 ? shuffle(rng, REAL_CLASSES.filter((c) => c !== feature.cls)) : [];
+  for (const cls of remainingClasses.slice(0, teamSize - 1)) {
+    const aff = shuffle(rng, CLASSES[cls].affinities.filter((a) => !used.has(a)))[0];
+    used.add(aff);
+    picks.push(slotFor(cls, aff, rng, false, teamSize));
+  }
+  while (picks.length < teamSize) {
+    const candidates = ALL_AFFINITIES.filter((x) => !used.has(x.aff));
+    const pick = shuffle(rng, candidates)[0];
+    used.add(pick.aff);
+    picks.push(slotFor(pick.cls, pick.aff, rng, false, teamSize));
   }
   return picks;
 }
@@ -2223,7 +2392,7 @@ function generateStreakOpponent(ladderClass, teamSize, depth, difficultySeed = D
   });
 }
 
-module.exports = { generateLadderTeam, generateCampaignTeam, generateStreakOpponent, REAL_CLASSES };
+module.exports = { generateLadderTeam, generateCampaignTeam, generateCampaignLevelTeam, generateStreakOpponent, REAL_CLASSES };
 
 return module.exports;
 })();
@@ -2514,7 +2683,52 @@ function describeTeam(team, members) {
   return { id: team.id, name: team.name, active: !!team.active, size: members.filter((m) => m.slotPosition !== null).length };
 }
 
-module.exports = { snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam };
+// Cap on saved team slots per account -- well past any real use, but stops a scripted loop from
+// creating unlimited rows.
+const MAX_TEAMS = 10;
+
+module.exports = { MAX_TEAMS, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam };
+
+return module.exports;
+})();
+
+// ---- game/inputRules.js ----
+__modules["inputRules.js"] = (function () {
+var module = { exports: {} };
+// Request-shape rules shared by the real server (index.js) and the single-player build
+// (docs/js/localApi.js), so both reject the same malformed input. These guard against a player
+// hand-crafting requests from the browser console -- the UI itself never sends anything these
+// would reject.
+
+// A fielded character's slot is a whole-number team position, or null for the bench. Anything
+// else (0.5, "0", an HTML string...) used to get stored as-is: fractions and text dodged the
+// "one character per slot" check, and a string slot was later printed unescaped by admin.html.
+function isValidSlotPosition(v) {
+  return v === null || Number.isInteger(v);
+}
+
+// POST /characters accepts an optional initial Slot 3/4/Special -- the same per-class choice lists
+// POST /characters/:id/loadout already enforces. `opts` is harness.js's abilityOptions() result.
+// Returns an error message, or null when every given choice is legal.
+function creationLoadoutError(opts, { slot3, slot4, special }) {
+  if (slot3 != null && !opts.slot3choices.some((a) => a.id === slot3)) return `Invalid Slot 3 choice: ${slot3}`;
+  if (slot4 != null && !opts.slot4choices.some((a) => a.id === slot4)) return `Invalid Slot 4 choice: ${slot4}`;
+  if (special != null && !opts.specialChoices.some((a) => a.id === special)) return `Invalid Special choice: ${special}`;
+  return null;
+}
+
+// Tutorial keys are short ids like "tactics_unlock"; the caps just stop the seen-list from being
+// used as unlimited free storage (one request could otherwise append ~100KB, forever).
+const TUTORIAL_KEY_MAX_LENGTH = 64;
+const MAX_TUTORIALS_SEEN = 200;
+function tutorialKeyError(key, seen) {
+  if (!key || typeof key !== "string") return "key is required";
+  if (key.length > TUTORIAL_KEY_MAX_LENGTH) return `key must be ${TUTORIAL_KEY_MAX_LENGTH} characters or fewer`;
+  if (!seen.includes(key) && seen.length >= MAX_TUTORIALS_SEEN) return "Too many tutorial keys recorded";
+  return null;
+}
+
+module.exports = { isValidSlotPosition, creationLoadoutError, TUTORIAL_KEY_MAX_LENGTH, MAX_TUTORIALS_SEEN, tutorialKeyError };
 
 return module.exports;
 })();
@@ -3448,6 +3662,7 @@ const {
 } = __modules["battleEngine.js"];
 const { resolveTeamTurn } = __modules["scenario.js"];
 const { canAfford } = __modules["harness.js"];
+const { moveInfo } = __modules["moveCatalog.js"];
 
 const sessions = new Map();
 
@@ -3464,12 +3679,15 @@ class ManualBattleError extends Error {
 // itself checks, not re-derived client-side, so the client's button-graying can never drift out
 // of sync with what the server will actually accept.
 function buildLegalActions(fighter, activeIdx, team) {
+  // moveInfo adds the display fields (key, kind, affinity, power, speed, priority) the move buttons
+  // render -- the same ones the Guide's Move Compendium shows (game/moveCatalog.js). `id` stays the
+  // engine's action id, which is what gets submitted back.
   const moves = computeFighterMoves(fighter).map((a) => ({
-    id: a.id, name: a.name, manaCost: a.manaCost ?? 0, note: a.note || "", affordable: canAfford(fighter, a),
+    ...moveInfo(a), id: a.id, note: a.note || "", affordable: canAfford(fighter, a),
   }));
   const specialRaw = computeFighterSpecial(fighter);
   const special = specialRaw
-    ? { id: specialRaw.id, name: specialRaw.name, manaCost: specialRaw.manaCost ?? 0, note: specialRaw.note || "", affordable: canAfford(fighter, specialRaw) }
+    ? { ...moveInfo(specialRaw), id: specialRaw.id, note: specialRaw.note || "", affordable: canAfford(fighter, specialRaw) }
     : null;
   const switches = computeSwitchTargets(team, activeIdx)
     .filter((s) => !s.dead)
@@ -3618,7 +3836,9 @@ function submitAction(userId, actionId) {
   return { finished: false, state: describeState(session) };
 }
 
-module.exports = { startSession, getSession, submitAction, forfeitSession, ManualBattleError };
+// buildLegalActions/redactedOpponentSnapshot are also used by the server-only PvP duel sessions
+// (duelBattles.js) -- same legality and hidden-information rules, just with a human on both sides.
+module.exports = { startSession, getSession, submitAction, forfeitSession, ManualBattleError, buildLegalActions, redactedOpponentSnapshot };
 
 return module.exports;
 })();
