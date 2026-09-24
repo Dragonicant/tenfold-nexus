@@ -35,6 +35,10 @@ function userRow(username) {
 }
 
 async function main() {
+  // Every check below expects exact fills at fixed prices on an EMPTY Magic book. On the shared dev
+  // database, orders left behind by a run that crashed partway (or by tools/seed_market.js's demo
+  // bots) would cross with them and cascade into failures, so clear the Magic book first.
+  run("UPDATE market_orders SET remaining = 0, status = 'cancelled' WHERE status = 'open' AND token_type = 'Magic'");
   const suffix = uid();
   const sellerName = `mkt_seller_${suffix}`;
   const buyerName = `mkt_buyer_${suffix}`;

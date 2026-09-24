@@ -58,6 +58,8 @@ const STRINGS = {
     errorPasswordTooShort: "Password must be at least 6 characters.",
     errorAgeNotConfirmed: "You must confirm you are 13 or older to create an account.",
     errorPolicyNotAgreed: "You must agree to the Privacy Policy to create an account.",
+    // Shown above the login form when a login ends while the game is open (index.html's handleSessionExpired).
+    sessionExpired: "Your login expired, so you've been signed out. Log in again to pick up where you left off.",
   },
 
   privacy: {
@@ -211,6 +213,10 @@ const STRINGS = {
     tokensSpent: (n, type) => `-${n} ${type} ${n === 1 ? "token" : "tokens"}`,
     repeatStoppedTokens: (role, need, token, have) => `Repeat stopped: a ${role} coin run needs ${need} ${token} tokens and you have ${have}.`,
     repeatStoppedOther: "Repeat stopped: that action can't be started any more.",
+    // The offline limit (game/ladderStreaks.js's MAX_CATCHUP_MS) -- keep the hours in sync with it.
+    // A manual coin run whose fight was lost to a server restart/page reload, not to the player.
+    manualRunRefunded: (amount, token) => `Your manual coin run was interrupted before it finished, so its ${amount} ${token} tokens were refunded.`,
+    repeatStoppedOfflineLimit: "Repeat paused: you were away for more than 26 hours, so it stopped there. Start any fight to pick it back up.",
   },
 
   ladderStreak: {
@@ -660,6 +666,13 @@ const STRINGS = {
     // Local-only convenience for testing the cooldown ring without waiting out the real minute
     // or hand-editing the DB -- only rendered at all when /me reports the server will honor it
     // (see index.js's DEV_TOOLS_ENABLED, off by default in production).
+  },
+
+  // The "Updating..." overlay shown while the server restarts for a deploy (index.html's
+  // showUpdatingOverlay). The full-page version players see on a fresh load is public/maintenance.html.
+  maintenance: {
+    title: "Update in progress",
+    body: "We're installing an update -- this usually takes a few seconds. The game will reload by itself when it's back.",
   },
 
   chat: {

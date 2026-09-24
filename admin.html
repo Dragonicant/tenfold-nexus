@@ -72,6 +72,12 @@
   .loss { color: var(--bad); }
   .draw { color: var(--muted); }
   .side-buy { color: var(--good); }
+  /* GM write tools (password reset, chat deletion) */
+  button.gm-btn { background: none; border: 1px solid var(--border); color: var(--text); padding: 5px 10px; border-radius: 5px; font-size: 12px; cursor: pointer; }
+  button.gm-btn.danger { border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+  button.gm-btn:disabled { opacity: 0.5; cursor: default; }
+  .gm-result { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+  .gm-result code { font-size: 15px; user-select: all; }
   .side-sell { color: var(--warn); }
   .detail-section { margin-bottom: 18px; }
   .detail-header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -96,6 +102,7 @@
   <nav class="tabs">
     <button id="tab-btn-health" class="active">Server Health</button>
     <button id="tab-btn-players">Players</button>
+    <button id="tab-btn-chat">Chat</button>
   </nav>
   <main>
 
@@ -157,6 +164,13 @@
       </div>
     </div>
 
+    <div id="tab-chat" class="tab-panel">
+      <div class="panel">
+        <h3>Chat moderation (newest 200)</h3>
+        <div class="scroll-list" id="chat-list"><div class="empty">Loading&hellip;</div></div>
+      </div>
+    </div>
+
   </main>
 </div>
 
@@ -170,6 +184,7 @@ function showApp() { gate.style.display = "none"; app.style.display = "block"; }
 function showGate(msg) { gate.style.display = "flex"; app.style.display = "none"; document.getElementById("gate-error").textContent = msg || ""; }
 function esc(s) { return String(s == null ? "" : s).replace(/</g, "&lt;"); }
 function authedFetch(path) { return fetch(path, { headers: { "X-Admin-Token": token } }); }
+function authedPost(path) { return fetch(path, { method: "POST", headers: { "X-Admin-Token": token } }); }
 
 document.getElementById("token-submit").onclick = submitToken;
 document.getElementById("token-input").addEventListener("keydown", (e) => { if (e.key === "Enter") submitToken(); });
@@ -186,6 +201,7 @@ function submitToken() {
 const tabs = {
   health: { btn: document.getElementById("tab-btn-health"), panel: document.getElementById("tab-health") },
   players: { btn: document.getElementById("tab-btn-players"), panel: document.getElementById("tab-players") },
+  chat: { btn: document.getElementById("tab-btn-chat"), panel: document.getElementById("tab-chat") },
 };
 function showTab(name) {
   for (const key in tabs) {
@@ -193,9 +209,38 @@ function showTab(name) {
     tabs[key].panel.classList.toggle("active", key === name);
   }
   if (name === "players" && !playersLoadedOnce) loadPlayers();
+  if (name === "chat") loadChat();
 }
 tabs.health.btn.onclick = () => showTab("health");
 tabs.players.btn.onclick = () => showTab("players");
+tabs.chat.btn.onclick = () => showTab("chat");
+
+// ==================== Chat tab: read + delete messages ====================
+async function loadChat() {
+  const list = document.getElementById("chat-list");
+  try {
+    const res = await authedFetch("/admin/chat");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const { messages } = await res.json();
+    if (!messages.length) { list.innerHTML = '<div class="empty">No messages.</div>'; return; }
+    list.innerHTML = `<table><thead><tr><th>When</th><th>Who</th><th>Message</th><th></th></tr></thead><tbody>${messages.map((m) => `
+      <tr>
+        <td>${new Date(m.created_at + "Z").toLocaleString()}</td>
+        <td>${m.user_id == null ? '<span class="badge">system</span>' : esc(m.username)}</td>
+        <td>${m.event_json ? '<span class="badge">announcement</span> ' + esc(m.event_json) : esc(m.body)}</td>
+        <td><button class="gm-btn danger" data-delete-chat="${m.id}">Delete</button></td>
+      </tr>`).join("")}</tbody></table>`;
+  } catch (e) {
+    list.innerHTML = `<div class="empty">Couldn't load chat (${esc(e.message)}).</div>`;
+  }
+}
+document.getElementById("chat-list").addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-delete-chat]");
+  if (!btn || !confirm("Delete this message for everyone?")) return;
+  btn.disabled = true;
+  const res = await authedPost(`/admin/chat/${btn.getAttribute("data-delete-chat")}/delete`);
+  if (res.ok) btn.closest("tr").remove(); else { btn.disabled = false; alert("Delete failed (HTTP " + res.status + ")"); }
+});
 
 // ==================== Server Health tab (unchanged behavior) ====================
 function fmtDuration(sec) {
@@ -414,6 +459,12 @@ function renderPlayerDetail(data) {
     ${streak ? `<div class="detail-section"><h3>Pending ladder streak decision</h3><p>${esc(streak.ladder_class)} Tier ${streak.tier}, depth ${streak.depth}${streak.pending_intent ? " (committed to " + esc(streak.pending_intent) + ")" : ""} -- decides by ${new Date(streak.decision_deadline).toLocaleString()}</p></div>` : ""}
 
     <div class="detail-section">
+      <h3>Account</h3>
+      <button class="gm-btn danger" id="gm-reset-password">Reset password</button>
+      <div id="gm-reset-result"></div>
+    </div>
+
+    <div class="detail-section">
       <h3>Tier boss clears (${bossClears.length}/10)</h3>
       <table><thead><tr><th>Boss</th><th>First cleared</th><th>Since account created</th><th>Since previous clear</th></tr></thead><tbody>${bossRows}</tbody></table>
     </div>
@@ -438,6 +489,20 @@ function renderPlayerDetail(data) {
       <div class="scroll-list"><table><thead><tr><th>Side</th><th>With</th><th>Token</th><th>Qty @ Price</th><th>When</th></tr></thead><tbody>${tradeRows}</tbody></table></div>
     </div>
   `;
+
+  // No email on accounts, so this is the only way back in after a forgotten password. The new
+  // password is shown once, here; the player is signed out everywhere and should change it in Settings.
+  document.getElementById("gm-reset-password").onclick = async (e) => {
+    if (!confirm(`Reset ${user.username}'s password? They'll be signed out everywhere.`)) return;
+    e.target.disabled = true;
+    const out = document.getElementById("gm-reset-result");
+    const res = await authedPost(`/admin/players/${user.id}/reset-password`);
+    const data = await res.json().catch(() => ({}));
+    out.innerHTML = res.ok
+      ? `<div class="gm-result">Temporary password for <b>${esc(data.username)}</b>: <code>${esc(data.tempPassword)}</code><br>Give it to them privately -- it won't be shown again. They should change it in Settings after logging in.</div>`
+      : `<div class="gm-result">Reset failed: ${esc(data.error || res.status)}</div>`;
+    e.target.disabled = false;
+  };
 }
 
 if (token) { poll(); } else { showGate(); }

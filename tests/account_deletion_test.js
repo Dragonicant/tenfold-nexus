@@ -38,16 +38,17 @@ async function main() {
   await api(tokenA, "/chat/messages", { method: "POST", body: JSON.stringify({ body: "hello, I will soon be deleted" }) });
 
   // A real trade between A and B, so market_trades has a row naming BOTH of them -- this is the
-  // case that must survive A's deletion intact, since it's also B's legitimate data. Uses a
-  // price unique to this test run (not a round number like 1 or 5) so it can only match against
-  // the order this test itself places, never a leftover resting order from some earlier run
-  // against this same shared dev database.
-  const uniquePrice = (Date.now() % 100000) + 1000;
-  run("UPDATE users SET magic_tokens = 5 WHERE id = ?", [userA.id]);
-  await api(tokenA, "/market/orders", { method: "POST", body: JSON.stringify({ side: "sell", tokenType: "Magic", quantity: 1, price: uniquePrice }) });
-  run("UPDATE users SET coin = 1000000 WHERE id = ?", [userB.id]);
-  await api(tokenB, "/market/orders", { method: "POST", body: JSON.stringify({ side: "buy", tokenType: "Magic", quantity: 1, price: uniquePrice }) });
-  const tradeBefore = get("SELECT * FROM market_trades WHERE buyer_id = ? AND seller_id = ?", [userB.id, userA.id]);
+  // case that must survive A's deletion intact, since it's also B's legitimate data. A bids
+  // ABOVE every bid already resting on this shared dev database's book, then B sells at that
+  // price: a sell fills against the highest bid first, so it can only match A's -- whatever other
+  // orders (earlier runs, tools/seed_market.js) happen to be sitting there.
+  const topBid = get("SELECT MAX(price) AS p FROM market_orders WHERE status = 'open' AND side = 'buy' AND token_type = 'Magic'").p || 0;
+  const tradePrice = topBid + 1;
+  run("UPDATE users SET coin = ? WHERE id = ?", [tradePrice + 1000, userA.id]);
+  await api(tokenA, "/market/orders", { method: "POST", body: JSON.stringify({ side: "buy", tokenType: "Magic", quantity: 1, price: tradePrice }) });
+  run("UPDATE users SET magic_tokens = 5 WHERE id = ?", [userB.id]);
+  await api(tokenB, "/market/orders", { method: "POST", body: JSON.stringify({ side: "sell", tokenType: "Magic", quantity: 1, price: tradePrice }) });
+  const tradeBefore = get("SELECT * FROM market_trades WHERE buyer_id = ? AND seller_id = ?", [userA.id, userB.id]);
   check("Sanity: the A/B trade actually happened before we test deletion", !!tradeBefore, "");
 
   // A real duel between A and B (A forfeits at once), so chat has a system announcement naming
@@ -99,6 +100,25 @@ async function main() {
   // --- The account is genuinely gone, not just hidden ---
   const reloginAttempt = await fetch(`${BASE}/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: nameA, password: "password123" }) });
   check("Logging in as the deleted account fails", reloginAttempt.status === 401, `status=${reloginAttempt.status}`);
+
+  // --- Deleting an account DURING a live duel ends the duel cleanly (it used to leave a duel whose
+  // finish failed its foreign key -- a 500 for the opponent, or a crash from the duel sweep timer) ---
+  const nameC = `middue_${suffix}`, nameD = `midopp_${suffix}`;
+  const tokenC = await signup(nameC), tokenD = await signup(nameD);
+  const userC = get("SELECT id FROM users WHERE username = ?", [nameC]);
+  const userD = get("SELECT id FROM users WHERE username = ?", [nameD]);
+  await api(tokenC, "/characters", { method: "POST", body: JSON.stringify({ cls: "Magic", aff: "Fire" }) });
+  await api(tokenD, "/characters", { method: "POST", body: JSON.stringify({ cls: "Ranged", aff: "Bow" }) });
+  const charC = get("SELECT id FROM characters WHERE user_id = ?", [userC.id]);
+  const charD = get("SELECT id FROM characters WHERE user_id = ?", [userD.id]);
+  const midChallenge = await api(tokenC, "/duel/challenges", { method: "POST", body: JSON.stringify({ targetUserId: userD.id, characterIds: [charC.id] }) });
+  await api(tokenD, `/duel/challenges/${midChallenge.data.challenge.id}/accept`, { method: "POST", body: JSON.stringify({ characterIds: [charD.id] }) });
+  const midDelete = await api(tokenC, "/account/delete", { method: "POST", body: JSON.stringify({ password: "password123" }) });
+  check("Deleting an account mid-duel succeeds", midDelete.status === 200, JSON.stringify(midDelete.data));
+  const oppView = await api(tokenD, "/duel/battle");
+  check("The opponent sees the duel as won by forfeit, not stuck", oppView.status === 200 && oppView.data.state.finished && oppView.data.state.winner === "L" && oppView.data.state.forfeit === "opponent", JSON.stringify(oppView.data));
+  check("The opponent's copy of that duel survives, unlinked", all("SELECT * FROM battles WHERE user_id = ? AND opponent_kind = 'pvp_user'", [userD.id]).length === 1 && all("SELECT * FROM battles WHERE opponent_user_id = ?", [userC.id]).length === 0);
+  await api(tokenD, "/account/delete", { method: "POST", body: JSON.stringify({ password: "password123" }) });
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exitCode = failed ? 1 : 0;

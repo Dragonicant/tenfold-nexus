@@ -28,7 +28,7 @@ const { moveCatalog } = GM["moveCatalog.js"];
 const { runBattle, runBattleFromTeams, instantiateSide } = GM["battleEngine.js"];
 const { generateCampaignLevelTeam, generateLadderTeam, generateStreakOpponent } = GM["rosterGenerator.js"];
 const {
-  LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction,
+  LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction,
 } = GM["ladderStreaks.js"];
 const {
   CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
@@ -59,7 +59,7 @@ const LOCAL_USER_ID = 1; // exactly one save, one "user" -- this ID only exists 
 // Map-keyed-by-userId sessions work unmodified, same as every other game/*.js module here.
 
 const SAVE_KEY = "pbbg_singleplayer_save_v1";
-const MAX_STORED_BATTLES = 50; // the /battles list only shows this many; older replays aren't kept
+const MAX_STORED_BATTLES = 100; // same cap as index.js -- the /battles list shows the newest 50; older replays aren't kept
 
 // SQLite's own datetime('now') format ("YYYY-MM-DD HH:MM:SS", UTC, no 'T'/'Z') -- index.html's
 // chat timestamp parser (`sqliteUtc.replace(" ", "T") + "Z"`) expects exactly this shape, so
@@ -196,7 +196,7 @@ function saveBattle(save, opponentKind, opponentRef, leftName, rightName, result
     id: battleId, opponent_kind: opponentKind, opponent_ref: opponentRef, winner: result.winner,
     turn_log_json: JSON.stringify(leanRecord), created_at: nowSqlite(),
   });
-  // Newest first, so this drops the oldest. Matches the 50 the history list shows.
+  // Newest first, so this drops the oldest (same cap as index.js's pruneBattles).
   if (save.battles.length > MAX_STORED_BATTLES) save.battles.length = MAX_STORED_BATTLES;
   const record = { title: leanRecord.title, leftName, rightName, winner: result.winner, initial: result.initial, turns: result.turnRecords };
   return { battleId, record };
@@ -242,14 +242,17 @@ function readyOrQueue(save, kind, cls) {
   save.user.queued_action_json = JSON.stringify({ kind, cls: cls || null, repeat: true });
   save.user.repeat_notice = null; // starting anything clears an old "repeat stopped" notice
   if (isReady(save.user)) return { ready: true };
-  return { ready: false, cooldownEndsAt: save.user.cooldown_ends_at };
+  return { ready: false, cooldownEndsAt: save.user.cooldown_ends_at, serverNow: new Date().toISOString() };
 }
+// `serverNow` matches index.js's response shape (there it corrects for a player's clock being off;
+// here the "server" IS the player's browser, so the offset is always zero).
 function describeCooldown(save) {
+  const serverNow = new Date().toISOString();
   const queuedRow = save.user.queued_action_json ? JSON.parse(save.user.queued_action_json) : null;
   const repeat = queuedRow && queuedRow.repeat ? queuedRow : null;
   const notice = save.user.repeat_notice || null;
-  if (save.ladderStreak) return { endsAt: save.ladderStreak.decision_deadline, queued: save.ladderStreak.pending_intent === "push" ? { kind: "push" } : null, repeat, notice };
-  return { endsAt: save.user.cooldown_ends_at, queued: repeat ? null : queuedRow, repeat, notice };
+  if (save.ladderStreak) return { endsAt: save.ladderStreak.decision_deadline, serverNow, queued: save.ladderStreak.pending_intent === "push" ? { kind: "push" } : null, repeat, notice };
+  return { endsAt: save.user.cooldown_ends_at, serverNow, queued: repeat ? null : queuedRow, repeat, notice };
 }
 function describeStreak(save) {
   const row = save.ladderStreak;
@@ -488,6 +491,15 @@ function settleAccount(save) {
     if (cooldownEndsMs > nowMs) return;
 
     if (user.queued_action_json) {
+      // The offline limit -- same rule as index.js's settleAccount: a repeat stops, with a notice,
+      // instead of firing a ring more than MAX_CATCHUP_MS after the player was last active.
+      const lastActiveMs = user.last_active_at ? Date.parse(user.last_active_at) : null;
+      if (lastActiveMs !== null && cooldownEndsMs - lastActiveMs > MAX_CATCHUP_MS) {
+        user.cooldown_ends_at = null;
+        user.queued_action_json = null;
+        user.repeat_notice = { reason: "offline_limit" };
+        return;
+      }
       fireQueuedFreshAction(save, JSON.parse(user.queued_action_json), cooldownEndsMs);
     } else {
       user.cooldown_ends_at = null;
@@ -765,7 +777,7 @@ route("POST", "/campaign/attempt", ({ save }) => {
   const illegal = campaignAttemptIllegality(save);
   if (illegal) throw new ApiError(illegal);
   const gate = readyOrQueue(save, "campaign", null);
-  if (!gate.ready) return { queued: true, kind: "campaign", cooldownEndsAt: gate.cooldownEndsAt };
+  if (!gate.ready) return { queued: true, kind: "campaign", cooldownEndsAt: gate.cooldownEndsAt, serverNow: gate.serverNow };
   return runCampaignBattle(save, Date.now());
 });
 
@@ -780,7 +792,7 @@ route("POST", "/ladder/streak/start", ({ save, body }) => {
   const teamL = ladderRosterTeam(save, ladderTierFor(save.user));
   if (!teamL) throw new ApiError("You have no active fighters -- put at least one character on your team");
   const gate = readyOrQueue(save, "ladder", cls);
-  if (!gate.ready) return { queued: true, kind: "ladder", cls, cooldownEndsAt: gate.cooldownEndsAt };
+  if (!gate.ready) return { queued: true, kind: "ladder", cls, cooldownEndsAt: gate.cooldownEndsAt, serverNow: gate.serverNow };
   return runFreshLadderStreak(save, cls, teamL, Date.now());
 });
 
@@ -805,7 +817,7 @@ route("POST", "/ladder/coin/start", ({ save, body }) => {
   const illegal = coinRunIllegality(save, role);
   if (illegal) throw new ApiError(illegal.error);
   const gate = readyOrQueue(save, "coin", role);
-  if (!gate.ready) return { queued: true, kind: "coin", cls: role, cooldownEndsAt: gate.cooldownEndsAt };
+  if (!gate.ready) return { queued: true, kind: "coin", cls: role, cooldownEndsAt: gate.cooldownEndsAt, serverNow: gate.serverNow };
   return runCoinLadder(save, role, ladderRosterTeam(save, coinTierFor(save.user)), Date.now());
 });
 
@@ -920,6 +932,9 @@ route("POST", "/battle/manual/start", ({ save, body }) => {
   user.queued_action_json = null; // a hands-on battle ends any idle-game repeat
   user.repeat_notice = null;
   if (mode === "coin") spendCoinRunTokens(save, cls); // consumed on entry, even if the fight is forfeited or lost
+  // Escrowed while the fight is live, same as index.js: a page reload kills this build's in-memory
+  // manual fight, and would otherwise eat the tokens. Starting another manual battle drops it.
+  user.manual_coin_escrow = mode === "coin" ? { token: COIN_LADDERS[cls].token, amount: tokenCost(coinTierFor(user)) } : null;
 
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
   // Token and coin ladders fight at the player's chosen ladder tier (ladderTierFor/coinTierFor) --
@@ -962,6 +977,7 @@ route("POST", "/battle/manual/action", ({ save, body }) => {
   if (!outcome.finished) return { finished: false, state: outcome.state };
 
   const { session, winner } = outcome;
+  save.user.manual_coin_escrow = null; // the fight really happened
   const user = save.user;
   const result = {
     winner, initial: session.initial, turnRecords: session.turnRecords, actionLog: session.actionLog,
@@ -992,8 +1008,9 @@ route("POST", "/battle/manual/action", ({ save, body }) => {
     opponentAff: session.meta.opponentAff || null, teammatesGranted: session.meta.teammatesGranted || [],
   };
 });
-route("POST", "/battle/manual/forfeit", () => {
+route("POST", "/battle/manual/forfeit", ({ save }) => {
   manualBattle.forfeitSession(LOCAL_USER_ID);
+  save.user.manual_coin_escrow = null; // a forfeit keeps the spend
   return { ok: true };
 });
 
@@ -1092,6 +1109,7 @@ route("POST", "/dev/reset-cooldown", ({ save }) => {
 // fetch-based version: `await api(path, options)` resolves with the parsed JSON body, or throws a
 // plain Error whose `.message` is the user-facing reason (never a raw fetch-style Response).
 // =================================================================================================
+let escrowCheckedThisPage = false; // see the manual-coin-escrow refund in api() below
 async function api(path, options = {}) {
   const [pathname, queryString] = path.split("?");
   const query = Object.fromEntries(new URLSearchParams(queryString || ""));
@@ -1102,6 +1120,17 @@ async function api(path, options = {}) {
   if (!matched) throw new Error(`No local route for ${method} ${pathname}`);
 
   const save = loadSave();
+  // First call since this page loaded: no manual fight can be live yet (they're in-memory), so any
+  // escrow still recorded belongs to one the reload killed -- refund it, like index.js does at boot.
+  if (save && save.user && !escrowCheckedThisPage) {
+    escrowCheckedThisPage = true;
+    const escrow = save.user.manual_coin_escrow;
+    if (escrow && LADDER_TOKEN_COLUMN[escrow.token] && escrow.amount > 0) {
+      save.user[LADDER_TOKEN_COLUMN[escrow.token]] += escrow.amount;
+      save.user.repeat_notice = { reason: "coin_refund", token: escrow.token, amount: escrow.amount };
+    }
+    save.user.manual_coin_escrow = null;
+  }
   if (!save && pathname !== "/signup") throw new Error("No local save yet -- start a new game first");
 
   // Deliberately NOT awaited: every handler is synchronous, and there must be no yield point
@@ -1127,6 +1156,9 @@ async function api(path, options = {}) {
     const { __wiped, ...rest } = responseBody;
     return rest;
   }
+  // Recorded AFTER the handler ran: its settleAccount must judge missed rings against when the
+  // player last used the game, not this very call (see index.js's requireAuth for the same rule).
+  if (save.user) save.user.last_active_at = new Date().toISOString();
   persistSave(save);
   return responseBody || {};
 }

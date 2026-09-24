@@ -139,5 +139,20 @@ const bow = { cls: "Ranged", aff: "Bow", boots: "Power", slot3: null, slot4: nul
   check("sweep never finishes the same duel twice", saved.length === 1);
 }
 
+// ---- A duel whose onFinish throws (e.g. a failed save) is reported, never thrown out of sweep --
+// sweep runs on a timer, where an uncaught throw would crash the whole server ----
+{
+  const t0 = 10_000_000;
+  duelBattles.start({
+    challenger: { id: nextUserId++, username: "Eve" }, target: { id: nextUserId++, username: "Fay" },
+    teamLSetup: [fire], teamRSetup: [nature], tier: 1, teamSize: 1,
+    onFinish: () => { throw new Error("save failed"); },
+  }, t0);
+  const errors = [];
+  let threw = false;
+  try { duelBattles.sweep(t0 + duelBattles.TURN_MS * (duelBattles.MAX_TURNS + 5), (e) => errors.push(e)); } catch { threw = true; }
+  check("sweep survives a duel whose finish throws", !threw && errors.length === 1 && errors[0].message === "save failed", `threw=${threw} errors=${errors.length}`);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

@@ -6,8 +6,8 @@ module.exports = {
   apps: [
     {
       // PRODUCTION ONLY -- this runs from the separate prod checkout (see CLAUDE.md's "Production"
-      // section), never from the dev folder. Its own name/port so it can't collide with a dev
-      // server on 3001.
+      // section), never from the dev folder. The GAME server: restarted by every deploy, on 3101
+      // behind the gateway below (Cloudflare never talks to it directly).
       name: "tenfold-prod",
       script: "index.js",
       // Secrets (TOKEN_SECRET, ADMIN_TOKEN) come from the prod checkout's own gitignored
@@ -39,12 +39,31 @@ module.exports = {
       // from .env.production, see node_args above).
       env_production: {
         NODE_ENV: "production",
-        PORT: 3100,
+        PORT: 3101,
       },
       out_file: "logs/out.log",
       error_file: "logs/error.log",
       time: true, // timestamp every log line
       max_memory_restart: "500M",
+    },
+    {
+      // The front door Cloudflare talks to (port 3100). Never restarted by a deploy: while the
+      // game above restarts, it serves the "Update in progress" page / 503 maintenance instead of
+      // players getting Cloudflare's error page. See gateway.js.
+      name: "tenfold-gateway",
+      script: "gateway.js",
+      instances: 1,
+      exec_mode: "fork",
+      min_uptime: "30s",
+      max_restarts: 10,
+      restart_delay: 2000,
+      env_production: {
+        GATEWAY_PORT: 3100,
+        GAME_PORT: 3101,
+      },
+      out_file: "logs/gateway-out.log",
+      error_file: "logs/gateway-error.log",
+      time: true,
     },
   ],
 };

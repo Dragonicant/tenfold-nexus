@@ -29,6 +29,8 @@
     "test:duelbattle": "node tests/duel_battle_test.js",
     "test:boss": "node tests/boss_test.js",
     "test:security": "node tests/security_test.js",
+    "test:hardening": "node tests/hardening_test.js",
+    "test:gateway": "node tests/gateway_test.js",
     "playbot": "node tools/playbot.js",
     "test:playbot": "node tests/playbot_test.js",
     "loadtest": "node tools/loadtest.js",

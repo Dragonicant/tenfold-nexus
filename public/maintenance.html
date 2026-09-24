@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Served by gateway.js (never by the game server) while the game restarts for an update. Fully
+     self-contained on purpose: the game server that would serve fonts/images/strings.js is the thing
+     that's down. Hand-edit the copy here. It retries by itself every 5 seconds. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="5">
+<title>Tenfold: updating</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #020617; color: #e2e8f0; padding: 16px; box-sizing: border-box;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .card { max-width: 420px; text-align: center; }
+  .wordmark { font-family: Georgia, "Times New Roman", serif; font-size: 2.2rem; letter-spacing: 0.08em; margin: 0 0 18px; }
+  .wordmark span { color: #fbbf24; }
+  .spinner {
+    width: 34px; height: 34px; margin: 0 auto 18px; border-radius: 50%;
+    border: 3px solid #1e293b; border-top-color: #fbbf24; animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+  h1 { font-size: 1.15rem; margin: 0 0 8px; }
+  p { color: #94a3b8; font-size: 0.9rem; line-height: 1.5; margin: 0; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="wordmark">TENF<span>O</span>LD</div>
+    <div class="spinner" aria-hidden="true"></div>
+    <h1>Update in progress</h1>
+    <p>We're installing an update. This usually takes a few seconds. This page will reload by itself when the game is back.</p>
+  </div>
+</body>
+</html>

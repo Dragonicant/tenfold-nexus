@@ -48,6 +48,9 @@ const flags = [];
 function flag(kind, ctx, detail) {
   flags.push({ kind, battleId: ctx.battleId, turn: ctx.turn, side: ctx.side, aff: ctx.aff, detail });
 }
+// Not red flags -- legitimate plays worth counting (e.g. switching out with Mystic armed).
+const infoCounts = {};
+function info(kind) { infoCounts[kind] = (infoCounts[kind] || 0) + 1; }
 
 function checkWastedFullHeal(actionId, pre, ctx) {
   if (actionId === "self_heal" && pre.hp / pre.maxHp > 0.9) {
@@ -75,9 +78,19 @@ function checkReapplyingOpponentStatus(actionId, oppPre, ctx) {
 function checkRiposteWhiff(actionId, wasSuperEffectiveHitThisTurn, ctx) {
   if (actionId === "riposte" && !wasSuperEffectiveHitThisTurn) flag("riposte_whiff", ctx, `Riposte chosen without being hit super-effectively this turn (guaranteed whiff)`);
 }
-function checkUnfollowedWindow(logLine, ctx) {
-  if (logLine.includes("Vampirism's window closes unused")) flag("vampirism_wasted", ctx, `Vampirism primed then not followed by an attack`);
-  if (logLine.includes("Mystic's window closes unused")) flag("mystic_wasted", ctx, `Mystic armed then not followed by an attack`);
+// Not attacking right after priming Vampirism/Mystic is only a waste if the fighter stayed in and
+// used a non-damaging move instead -- switching out (e.g. to dodge a counter the payoff wasn't
+// worth eating) is a legitimate play, so it's counted separately as information, not flagged.
+function checkUnfollowedWindow(logLine, actionId, ctx) {
+  const switched = typeof actionId === "string" && actionId.startsWith("switch_");
+  if (logLine.includes("Vampirism's window closes unused")) {
+    if (switched) info("vampirism_switched_out"); else flag("vampirism_wasted", ctx, `Vampirism primed, then ${actionId} (a non-damaging move) instead of an attack`);
+  }
+  if (logLine.includes("Mystic's window closes unused")) {
+    // Not a total loss: Mystic's "next move is free" half still applied (a free Heal Other saves
+    // 100 mana) -- only the damage half (1.5x burn + lifesteal) went unused.
+    if (switched) info("mystic_switched_out"); else flag("mystic_wasted", ctx, `Mystic armed, then ${actionId} (a non-damaging move) instead of an attack -- it was free, but the 1.5x burn/lifesteal went unused`);
+  }
 }
 function checkBraceWasted(actionId, pre, postBraceArmed, ctx) {
   // NOTE: removed. Verified in harness.js that braceArmed only clears via Purge or actually
@@ -126,8 +139,8 @@ function auditOneBattle(teamLSetup, teamRSetup, battleId, maxTurns = 60) {
     checkRiposteWhiff(chosenR.id, superEffOnR, ctxR);
 
     for (const line of result.turnLog) {
-      if (line.startsWith("L:")) checkUnfollowedWindow(line, ctxL);
-      if (line.startsWith("R:")) checkUnfollowedWindow(line, ctxR);
+      if (line.startsWith("L:")) checkUnfollowedWindow(line, chosenL.id, ctxL);
+      if (line.startsWith("R:")) checkUnfollowedWindow(line, chosenR.id, ctxR);
     }
 
     const postL = result.teamL[result.activeL] || teamL[activeL];
@@ -162,8 +175,15 @@ function main() {
   for (const kind of kinds) {
     console.log(`${kind}: ${byKind[kind].length} occurrences`);
     byKind[kind].slice(0, 3).forEach((f) => console.log(`    battle ${f.battleId} turn ${f.turn} (${f.side}, ${f.aff}): ${f.detail}`));
+    // For a wasted Mystic/Vampirism window: which move burned it, since that points at the cause.
+    const followUps = {};
+    for (const f of byKind[kind]) { const m = f.detail.match(/, then (\S+) \(a non-damaging move\)/); if (m) followUps[m[1]] = (followUps[m[1]] || 0) + 1; }
+    if (Object.keys(followUps).length) console.log(`    burned by: ${Object.entries(followUps).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} x${v}`).join(", ")}`);
   }
   if (!kinds.length) console.log("No red flags found.");
+  const infoKinds = Object.keys(infoCounts);
+  if (infoKinds.length) console.log(`
+Not flagged (legitimate plays): ${infoKinds.map((k) => `${k} ${infoCounts[k]}`).join(", ")}`);
 }
 
 if (require.main === module) main();

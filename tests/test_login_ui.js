@@ -119,7 +119,7 @@ async function testRealSignupAndDashboard() {
   check("Selecting an affinity reveals a Lock in button", !!lockBtn);
   lockBtn.click();
 
-  const reachedDashboard = await waitFor(() => document.querySelector("h1")?.textContent.includes("Welcome, " + uniqueName));
+  const reachedDashboard = await waitFor(() => document.querySelector("h1 img")?.title.includes("Welcome, " + uniqueName));
   check("Locking in the first fighter proceeds to the dashboard", reachedDashboard, document.body.textContent.slice(0, 200));
   check("Dashboard shows starting coin (100)", document.body.textContent.includes("100"));
 
@@ -159,7 +159,7 @@ async function testLoginWrongPasswordThenCorrect(uniqueName) {
 
   type(document.getElementById("password"), "hunter22");
   document.querySelector("button.primary").click();
-  const loggedIn = await waitFor(() => document.querySelector("h1")?.textContent.includes("Welcome, " + uniqueName));
+  const loggedIn = await waitFor(() => document.querySelector("h1 img")?.title.includes("Welcome, " + uniqueName));
   check("Correct password after a failed attempt still logs in successfully", loggedIn);
   await wait(200); dom.window.close();
 }
@@ -204,7 +204,7 @@ async function testSessionRestoresOnFreshPageLoad(uniqueName) {
   // Simulate a fresh page load (new JSDOM instance) with that token already in localStorage,
   // exactly like a real browser tab reopening the page after the token was saved.
   const dom2 = newPage({ pbbg_token: token });
-  const restored = await waitFor(() => dom2.window.document.querySelector("h1")?.textContent.includes("Welcome, " + uniqueName));
+  const restored = await waitFor(() => dom2.window.document.querySelector("h1 img")?.title.includes("Welcome, " + uniqueName));
   check("A fresh page load with a valid stored token restores the session automatically, no re-login needed", restored);
 
   // And logging out should clear it and return to login on a subsequent load.

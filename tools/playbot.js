@@ -3,7 +3,8 @@
 // browser runs, loaded into a sandbox like tests/singleplayer_test.js does) and plays the campaign the way a
 // sensible person would, so we can measure whether the game loop is actually completable and how long it takes.
 //
-//   node tools/playbot.js --starter Fire --ticks 8000 [--stop-tier 3] [--seed 1] [--json]
+//   node tools/playbot.js --starter Fire --ticks 8000 [--stop-tier 3] [--seed 1] [--ladder-tier] [--json]
+//   --ladder-tier: let the bot drop to a lower ladder tier when that pays more tokens per run
 //
 // Every action (a campaign attempt, a ladder run, a coin run) counts as ONE TICK. It skips the real waiting by
 // using the dev cooldown reset, so N ticks = N minutes -- the single-player build's own tick length, which now
@@ -45,8 +46,9 @@ function bootGame() {
 }
 
 class PlayBot {
-  constructor({ starter = "Fire", maxTicks = 8000, stopTier = 0, seed = 1, log = console.log } = {}) {
+  constructor({ starter = "Fire", maxTicks = 8000, stopTier = 0, seed = 1, ladderTier = false, log = console.log } = {}) {
     Object.assign(this, { starter, maxTicks, stopTier, log });
+    this.opts = { ladderTier };
     this.rng = mulberry32(seed);
     const { GM, api } = bootGame();
     this.api = api; this.GM = GM;
@@ -304,10 +306,23 @@ class PlayBot {
     // Explore each candidate a few times, then exploit the best rate (re-exploring occasionally as levels change).
     const ids = cands.map((c) => ({ ids: c, r: this.rate(key(c), 0.5, 3), n: (this.bandit[key(c)] || { tries: 0 }).tries })).sort((a, b) => (a.n < 3 ? -1 : 0) - (b.n < 3 ? -1 : 0) || b.r - a.r)[0].ids;
     await this.applyLineup(ids);
+    // --ladder-tier: use the lower-tier picker (POST /ladder/tier) like a sensible player would --
+    // fight whichever tier has paid the most tokens per run so far (win rate x that tier's reward,
+    // which is the tier number), trying each tier a few times first.
+    let ladderTier = null;
+    if (this.opts.ladderTier) {
+      const tiers = Array.from({ length: m.user.tier }, (_, i) => i + 1);
+      const scored = tiers.map((t) => ({ t, n: (this.bandit[`ltier:${ladderCls}:${t}`] || { tries: 0 }).tries, ev: this.rate(`ltier:${ladderCls}:${t}`, 0.5, 3) * t }));
+      ladderTier = (scored.find((s) => s.n < 3) || scored.sort((a, b) => b.ev - a.ev)[0]).t;
+      await this.api("/ladder/tier", "POST", { tier: ladderTier }).catch(() => {});
+    }
     await this.tick();
     const r = await this.api("/ladder/streak/start", "POST", { cls: ladderCls }).catch((e) => ({ err: e.message }));
     this.stat.ladderRuns++;
-    if (!r.err) this.bump(key(ids), r.winner === "L");
+    if (!r.err) {
+      this.bump(key(ids), r.winner === "L");
+      if (ladderTier) this.bump(`ltier:${ladderCls}:${ladderTier}`, r.winner === "L");
+    }
     return r;
   }
   // Farm the token `tokenCls` for a while (or until `enough(m)`), by running the ladder that drops it.
@@ -545,7 +560,7 @@ if (require.main === module) {
   const args = process.argv.slice(2);
   const get = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : def; };
   const json = args.includes("--json");
-  run({ starter: get("starter", "Fire"), maxTicks: Number(get("ticks", 8000)), stopTier: Number(get("stop-tier", 0)), seed: Number(get("seed", 1)), log: json ? () => {} : console.log })
+  run({ starter: get("starter", "Fire"), maxTicks: Number(get("ticks", 8000)), stopTier: Number(get("stop-tier", 0)), seed: Number(get("seed", 1)), ladderTier: args.includes("--ladder-tier"), log: json ? () => {} : console.log })
     .then((s) => {
       if (json) console.log(JSON.stringify(s));
       else console.log(`\nEND: ${s.result} -- ${s.position} after ${s.ticks} ticks (${s.wins}/${s.attempts} campaign wins), coin ${s.coin}\nfighters: ${s.fighters.join(" | ")}\nstats: ${JSON.stringify({ ...s.stats, purchases: s.stats.purchases.length })}`);

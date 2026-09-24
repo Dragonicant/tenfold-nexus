@@ -20,9 +20,11 @@ const BANK_PUSH_UNLOCK_LEVEL = 51;
 const LADDER_DROPS = { Magic: "Melee", Melee: "Ranged", Ranged: "Magic" };
 
 const TICK_INTERVAL_MS = 1 * 60 * 1000;
+// The OFFLINE LIMIT: idle-repeat keeps auto-firing for at most this long after the player was last
+// active (users.last_active_at); past it the repeat stops with a notice. Also the hard safety bound
+// on settleAccount's catch-up loop (1560 steps), so a bug can never spin it forever.
 const MAX_CATCHUP_MS = 26 * 60 * 60 * 1000;
-const MAX_CATCHUP_STEPS = Math.floor(MAX_CATCHUP_MS / TICK_INTERVAL_MS); // 520 -- also the hard
-// safety bound on settleAccount's catch-up loop, so a bug can never spin it forever.
+const MAX_CATCHUP_STEPS = Math.floor(MAX_CATCHUP_MS / TICK_INTERVAL_MS); // 1560
 
 // Reward curve for winning at a given streak depth -- superlinear early (makes the first couple
 // of pushes clearly worth it), flattening at higher depth (never exponential), per the spec.

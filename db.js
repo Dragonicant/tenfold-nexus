@@ -158,6 +158,25 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
 
 // One-time migration adding users.ladder_tier (see schema.sql) -- a new nullable column, so a plain
 // ADD COLUMN is safe, same as the migrations above.
+// One-time migration adding users.last_active_at (see schema.sql). Existing players count as
+// active "now", so the new offline limit can't stop anyone's repeat the moment this ships.
+(function migrateLastActiveColumn() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  if (cols.some((c) => c.name === "last_active_at")) return;
+  db.exec("ALTER TABLE users ADD COLUMN last_active_at TEXT");
+  // Best guess at when each player was last around: an idle-repeat player's ring end time only
+  // moves when their account gets settled, which happens on their requests -- so a ring end in
+  // the past marks when they left. Everyone else counts as active now.
+  const now = new Date().toISOString();
+  db.prepare("UPDATE users SET last_active_at = CASE WHEN cooldown_ends_at IS NOT NULL AND cooldown_ends_at < ? THEN cooldown_ends_at ELSE ? END").run(now, now);
+})();
+
+// One-time migration adding users.manual_coin_escrow (see schema.sql) -- nullable, plain ADD COLUMN.
+(function migrateManualCoinEscrowColumn() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  if (!cols.some((c) => c.name === "manual_coin_escrow")) db.exec("ALTER TABLE users ADD COLUMN manual_coin_escrow TEXT");
+})();
+
 (function migrateLadderTierColumn() {
   const cols = db.prepare("PRAGMA table_info(users)").all();
   if (!cols.some((c) => c.name === "ladder_tier")) db.exec("ALTER TABLE users ADD COLUMN ladder_tier INTEGER");

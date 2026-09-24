@@ -3,7 +3,7 @@
 The public game runs from a **separate checkout**, not this folder:
 
 - **Where:** `C:\Users\drago\tenfold-prod` (a git clone of this repo, detached at the deployed commit)
-- **Port:** `3100` on loopback, run by pm2 as app `tenfold-prod` with `NODE_ENV=production`
+- **Ports:** `3100` = `gateway.js`, the front door (pm2 app `tenfold-gateway`), which is never restarted by a deploy. `3101` = the game server behind it (pm2 app `tenfold-prod`, `NODE_ENV=production`), which a deploy restarts. While the game restarts, the gateway serves `public/maintenance.html` to page loads and `503 {code:"maintenance"}` to API calls; the dashboard shows an "Updating..." overlay and reloads itself when the game is back. Both loopback only.
 - **Public URL:** `tenfold.nexus`, via the Cloudflare Tunnel (`~/.cloudflared/config.yml` ingress)
 - **Its own** `game.db` (real player data), `backups/`, and `.env.production` (TOKEN_SECRET/ADMIN_TOKEN, gitignored)
 

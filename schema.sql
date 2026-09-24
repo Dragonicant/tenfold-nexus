@@ -15,6 +15,15 @@ CREATE TABLE IF NOT EXISTS users (
   -- current tier. A lower tier is a fallback when your current one is too hard -- it pays that
   -- tier's rewards and uses that tier's team size and rules.
   ladder_tier INTEGER,
+  -- When this player last made an authenticated request (ISO, written at most once a minute by
+  -- auth.js's requireAuth). Idle-repeat stops auto-firing once a ring would fire more than
+  -- MAX_CATCHUP_MS (game/ladderStreaks.js) after this -- the offline limit.
+  last_active_at TEXT,
+  -- Tokens a live MANUAL coin run spent on entry, as JSON {token, amount}, while that fight is
+  -- still in progress (manual fights live only in server memory). Cleared when the fight ends,
+  -- is forfeited, or is replaced by another manual battle; still set at boot = the restart killed
+  -- the fight, so index.js refunds it.
+  manual_coin_escrow TEXT,
   coin INTEGER NOT NULL DEFAULT 100,   -- starting coin; real starting economy TBD
   magic_tokens INTEGER NOT NULL DEFAULT 0,
   melee_tokens INTEGER NOT NULL DEFAULT 0,

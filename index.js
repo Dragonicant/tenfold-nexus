@@ -4,7 +4,7 @@ const { run, get, all, transaction, db } = require("./db.js");
 const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth.js");
 const { runBattle, runBattleFromTeams, replayBattleFromLog, instantiateSide, mirrorBattleResult } = require("./game/battleEngine.js");
 const { generateCampaignLevelTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
-const { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
+const { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
 const {
   CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
   parseUnlocks, parseTactics, validateRuleList, upgradeLegacyTargets,
@@ -110,6 +110,17 @@ function rateLimiter({ windowMs, max, message }) {
 // the ladder-streak decision box every 5s, each firing 1-3 requests) even across a few open tabs,
 // while still catching a runaway script or scraper. Applied to everything.
 app.use(rateLimiter({ windowMs: 60_000, max: 300 }));
+// Requests currently being handled -- the offline catch-up worker (see runOfflineCatchupWorker) only
+// runs while this is 0. Registered before every route so it sees all of them.
+let inFlightRequests = 0;
+app.use((req, res, next) => {
+  inFlightRequests++;
+  let done = false;
+  const finish = () => { if (!done) { done = true; inFlightRequests--; } };
+  res.on("finish", finish);
+  res.on("close", finish);
+  next();
+});
 // Much stricter, and only on signup/login: scrypt is deliberately slow (see auth.js), so these
 // are the most expensive requests in the app to let someone spam, and a real player has no
 // reason to hit either more than a handful of times a minute.
@@ -286,6 +297,28 @@ app.get("/admin/players/:id", requireAdmin, (req, res) => {
 // Same expansion GET /battles/:id does for the requesting player's own battles, just admin-scoped
 // (any player's battle, not only req.userId's) -- reuses replayBattleFromLog, so this is real,
 // not a summary.
+// ---- GM write tools (admin token required, like everything under /admin). There's no email on
+// accounts, so a forgotten password can only be fixed by hand: this sets a random temporary
+// password, shown ONCE to the GM to pass on, and signs the player out everywhere (token_version)
+// -- they change it in Settings once back in. ----
+app.post("/admin/players/:id/reset-password", requireAdmin, async (req, res) => {
+  const user = get("SELECT id, username FROM users WHERE id = ?", [parseInt(req.params.id, 10)]);
+  if (!user) return res.status(404).json({ error: "Player not found" });
+  const tempPassword = require("crypto").randomBytes(9).toString("base64url"); // 12 characters
+  const { hash, salt } = await hashPassword(tempPassword);
+  run("UPDATE users SET password_hash = ?, password_salt = ?, token_version = token_version + 1 WHERE id = ?", [hash, salt, user.id]);
+  res.json({ username: user.username, tempPassword });
+});
+// Chat moderation: the newest messages (system announcements included), and deleting one.
+app.get("/admin/chat", requireAdmin, (req, res) => {
+  const messages = all("SELECT id, user_id, username, body, event_json, created_at FROM chat_messages ORDER BY id DESC LIMIT 200");
+  res.json({ messages });
+});
+app.post("/admin/chat/:id/delete", requireAdmin, (req, res) => {
+  const result = run("DELETE FROM chat_messages WHERE id = ?", [parseInt(req.params.id, 10)]);
+  if (!result.changes) return res.status(404).json({ error: "Message not found" });
+  res.json({ ok: true });
+});
 app.get("/admin/players/:playerId/battles/:battleId", requireAdmin, (req, res) => {
   const battle = get("SELECT * FROM battles WHERE id = ? AND user_id = ?", [req.params.battleId, req.params.playerId]);
   if (!battle) return res.status(404).json({ error: "Battle not found" });
@@ -318,6 +351,19 @@ const VALID_BOOTS = ["Fast", "Power", "Tank"];
 // just resolved this battle live already have that in memory, so returning it costs nothing and
 // means nothing downstream of "a battle just finished" (the inline replay, reward text) needs to
 // change at all. Only /battles/:id (fetching a PAST battle later) needs to reconstruct it.
+// Only a player's newest MAX_STORED_BATTLES battles are kept (docs/js/localApi.js keeps the same
+// number) -- idle-repeat alone writes a battle a minute, ~9 MB/player/day, and the history list
+// only ever shows the newest 50. Each player's copy of a duel is their own row, so pruning one
+// player's history never touches the other's.
+const MAX_STORED_BATTLES = 100;
+function pruneBattles(userId) {
+  run(
+    "DELETE FROM battles WHERE user_id = ? AND id < (SELECT MIN(id) FROM (SELECT id FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT ?))",
+    [userId, userId, MAX_STORED_BATTLES]
+  );
+}
+// On boot, trim any history that grew past the cap before it existed (a no-op once trimmed).
+for (const { user_id } of all("SELECT user_id FROM battles GROUP BY user_id HAVING COUNT(*) > ?", [MAX_STORED_BATTLES])) pruneBattles(user_id);
 function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, result) {
   const leanRecord = {
     title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner,
@@ -332,6 +378,7 @@ function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, resu
     "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, ?, ?, ?, ?)",
     [userId, opponentKind, opponentRef, result.winner, JSON.stringify(leanRecord)]
   );
+  pruneBattles(userId);
   const record = { title: leanRecord.title, leftName, rightName, winner: result.winner, initial: result.initial, turns: result.turnRecords };
   return { battleId: Number(saved.lastInsertRowid), record };
 }
@@ -470,7 +517,7 @@ app.post("/signup", authLimiter, async (req, res) => {
   if (get("SELECT id FROM users WHERE username = ? COLLATE NOCASE", [username])) return res.status(409).json({ error: "Username already taken" });
 
   const { hash, salt } = await hashPassword(password);
-  const result = run("INSERT INTO users (username, password_hash, password_salt) VALUES (?, ?, ?)", [username, hash, salt]);
+  const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at) VALUES (?, ?, ?, ?)", [username, hash, salt, new Date().toISOString()]);
   const userId = Number(result.lastInsertRowid);
   const token = signToken({ userId, tv: 0 });
   res.status(201).json({ token, user: { id: userId, username, coin: 100, magic_tokens: 0, melee_tokens: 0, ranged_tokens: 0, tier: 1, level: 1 } });
@@ -939,7 +986,7 @@ app.post("/campaign/attempt", requireAuth, (req, res) => {
   // the pacing this system exists to enforce. If the ring's still running, this queues the attempt
   // instead of refusing it outright -- it'll fire on its own the moment the ring finishes.
   const gate = readyOrQueue(req.userId, user, "campaign", null);
-  if (!gate.ready) return res.json({ queued: true, kind: "campaign", cooldownEndsAt: gate.cooldownEndsAt });
+  if (!gate.ready) return res.json({ queued: true, kind: "campaign", cooldownEndsAt: gate.cooldownEndsAt, serverNow: gate.serverNow });
 
   res.json(runCampaignBattle(req.userId, user, Date.now()));
 });
@@ -951,6 +998,16 @@ app.post("/campaign/attempt", requireAuth, (req, res) => {
 // battle-starting endpoint sitting around would just be a loophole around the tick economy the
 // whole point of this section is to enforce. See ladder-streak-system-spec.md. ----
 const LADDER_TOKEN_COLUMN = { Magic: "magic_tokens", Melee: "melee_tokens", Ranged: "ranged_tokens" };
+// On boot, refund every manual coin run whose fight the restart killed (manual fights live only
+// in memory, see schema.sql's manual_coin_escrow), and tell the player why via the notice box.
+for (const u of all("SELECT id, manual_coin_escrow FROM users WHERE manual_coin_escrow IS NOT NULL")) {
+  const { token, amount } = JSON.parse(u.manual_coin_escrow);
+  const col = LADDER_TOKEN_COLUMN[token];
+  if (col && Number.isInteger(amount) && amount > 0) {
+    run(`UPDATE users SET ${col} = ${col} + ?, repeat_notice = ? WHERE id = ?`, [amount, JSON.stringify({ reason: "coin_refund", token, amount }), u.id]);
+  }
+  run("UPDATE users SET manual_coin_escrow = NULL WHERE id = ?", [u.id]);
+}
 
 // ---- Battle pacing: a single cooldown ring, no stockpiled resource (see
 // ladder-streak-system-spec.md and schema.sql's comment on users.cooldown_ends_at). Every battle-
@@ -994,19 +1051,24 @@ function readyOrQueue(userId, user, kind, cls) {
   // if the ring is idle the caller fights right now and startCooldown keeps it queued after.
   run("UPDATE users SET queued_action_json = ?, repeat_notice = NULL WHERE id = ?", [JSON.stringify({ kind, cls: cls || null, repeat: true }), userId]);
   if (isReady(user)) return { ready: true };
-  return { ready: false, cooldownEndsAt: user.cooldown_ends_at };
+  return { ready: false, cooldownEndsAt: user.cooldown_ends_at, serverNow: new Date().toISOString() };
 }
 // The one thing shown near the header ring (see index.html) regardless of WHICH kind of cooldown
 // is running -- a pending streak decision's own deadline takes priority over a plain queued fresh
 // action, since only one can be true at a time (starting a fresh action is refused while a streak
 // decision is pending, see the endpoints below).
+//
+// `serverNow` rides along with every end time: the client converts endsAt into time REMAINING on
+// the server's own clock, so a player whose PC clock is off doesn't see a wrong ring -- or, when
+// fast, poll every second believing the ring already ended.
 function describeCooldown(userId, user) {
+  const serverNow = new Date().toISOString();
   const streakRow = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]);
   const queuedRow = user.queued_action_json ? JSON.parse(user.queued_action_json) : null;
   const repeat = queuedRow && queuedRow.repeat ? queuedRow : null;
   const notice = user.repeat_notice ? JSON.parse(user.repeat_notice) : null;
-  if (streakRow) return { endsAt: streakRow.decision_deadline, queued: streakRow.pending_intent === "push" ? { kind: "push" } : null, repeat, notice };
-  return { endsAt: user.cooldown_ends_at, queued: repeat ? null : queuedRow, repeat, notice };
+  if (streakRow) return { endsAt: streakRow.decision_deadline, serverNow, queued: streakRow.pending_intent === "push" ? { kind: "push" } : null, repeat, notice };
+  return { endsAt: user.cooldown_ends_at, serverNow, queued: repeat ? null : queuedRow, repeat, notice };
 }
 
 // The tier the token ladders fight at: the player's chosen lower tier (users.ladder_tier), or their
@@ -1108,19 +1170,24 @@ function fireQueuedFreshAction(userId, user, queued, atMs) {
   run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL WHERE id = ?", [userId]);
 }
 
-// Lazily catches up an account's pacing state -- called at the top of every battle-starting
-// endpoint (and /me) so nothing ever depends on a background timer existing. Bounded to
-// MAX_CATCHUP_STEPS (~26h of elapsed time, per the spec's explicit "do not build catch-up beyond
-// 26h" instruction) so a long-abandoned account can't spin this forever.
+// Catches up an account's pacing state -- called at the top of every battle-starting endpoint (and
+// /me), and by the offline catch-up worker below. Each call does at most `maxSteps` rings: a
+// player's own request only ever does a small remainder (REQUEST_CATCHUP_STEPS), because every
+// fight here runs on the single server thread -- one returning player catching up 1,560 fights in
+// a request used to stall every other player for ~2.5 s. Big backlogs are worked off in the
+// background instead (runOfflineCatchupWorker), in small slices during idle time.
+//
+// The offline limit (MAX_CATCHUP_MS, 26h, per the spec's "do not build catch-up beyond 26h"): a
+// queued repeat stops, with a notice, instead of firing a ring that would land more than 26h after
+// the player was last active. Enforced here, so it holds however the catch-up gets done.
 //
 // Checks the streak's own decision first (if one's pending, IT is the authoritative clock, not
 // users.cooldown_ends_at -- see describeCooldown), then falls back to the plain cooldown/queue.
-// Chains through as many auto-fired legs/attempts as elapsed time and the active policy/queue
-// allow, which is what makes "priced against offline hours saved" (Policies) and a queued fresh
-// action actually mean something while the player's away, not just while they're watching.
-function settleAccount(userId) {
-  for (let step = 0; step < MAX_CATCHUP_STEPS; step++) {
+const REQUEST_CATCHUP_STEPS = 60;
+function settleAccount(userId, maxSteps = REQUEST_CATCHUP_STEPS) {
+  for (let step = 0; step < Math.min(maxSteps, MAX_CATCHUP_STEPS); step++) {
     const user = get("SELECT * FROM users WHERE id = ?", [userId]);
+    if (!user) return; // deleted since the caller looked it up (the worker yields between players)
     const streakRow = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]);
     const nowMs = Date.now();
 
@@ -1137,6 +1204,11 @@ function settleAccount(userId) {
     if (cooldownEndsMs > nowMs) return; // ring still running
 
     if (user.queued_action_json) {
+      const lastActiveMs = user.last_active_at ? Date.parse(user.last_active_at) : null;
+      if (lastActiveMs !== null && cooldownEndsMs - lastActiveMs > MAX_CATCHUP_MS) {
+        run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL, repeat_notice = ? WHERE id = ?", [JSON.stringify({ reason: "offline_limit" }), userId]);
+        return;
+      }
       fireQueuedFreshAction(userId, user, JSON.parse(user.queued_action_json), cooldownEndsMs);
     } else {
       run("UPDATE users SET cooldown_ends_at = NULL WHERE id = ?", [userId]); // ring just clears
@@ -1144,6 +1216,39 @@ function settleAccount(userId) {
     }
   }
 }
+
+// ---- Offline catch-up worker: finds players with at least OFFLINE_BATCH_TICKS missed rings and
+// works them off in small slices, yielding between slices so HTTP requests always go first and
+// only running while no request is in flight -- the "free time". A returning player then finds
+// their fights already simulated and saved, with only a small remainder left for their own
+// request. Purely an optimization: settleAccount enforces every rule itself, so if this never
+// ran, requests would still catch up (just 60 rings at a time). ----
+const OFFLINE_BATCH_TICKS = 60;
+const OFFLINE_SLICE_STEPS = 10; // ~10 fights (~20 ms) of blocking between yields
+let offlineWorkerRunning = false;
+async function runOfflineCatchupWorker() {
+  if (offlineWorkerRunning) return;
+  offlineWorkerRunning = true;
+  const yieldToRequests = () => new Promise((r) => setImmediate(r));
+  try {
+    // Round-robin: one small slice per overdue player per round, oldest backlog first, so one
+    // player with a huge backlog can't starve everyone else's. Bounded per pass; the next pass
+    // (15 s later) picks up wherever this one stopped.
+    for (let round = 0; round < MAX_CATCHUP_STEPS / OFFLINE_SLICE_STEPS; round++) {
+      const overdueBefore = new Date(Date.now() - OFFLINE_BATCH_TICKS * TICK_INTERVAL_MS).toISOString();
+      const due = all("SELECT id FROM users WHERE queued_action_json IS NOT NULL AND cooldown_ends_at IS NOT NULL AND cooldown_ends_at <= ? ORDER BY cooldown_ends_at LIMIT 50", [overdueBefore]);
+      if (!due.length) break;
+      for (const { id } of due) {
+        while (inFlightRequests > 0) await new Promise((r) => setTimeout(r, 25)); // requests first
+        try { settleAccount(id, OFFLINE_SLICE_STEPS); } catch (e) { console.error("[offline catch-up]", e); recordError(e, { method: "TIMER", path: "offline catch-up" }); }
+        await yieldToRequests();
+      }
+    }
+  } finally {
+    offlineWorkerRunning = false;
+  }
+}
+setInterval(() => { runOfflineCatchupWorker(); }, 15_000).unref();
 
 // ---- Coin ladders (see game/coinLadders.js and coin-economy-spec.md): a run spends tokens on ENTRY
 // (win or lose), pays coin only on a WIN, and costs a tick like every other fight. ----
@@ -1230,7 +1335,7 @@ app.post("/ladder/streak/start", requireAuth, (req, res) => {
   if (!teamL) return res.status(400).json({ error: "You have no active fighters -- put at least one character on your team" });
 
   const gate = readyOrQueue(req.userId, user, "ladder", cls);
-  if (!gate.ready) return res.json({ queued: true, kind: "ladder", cls, cooldownEndsAt: gate.cooldownEndsAt });
+  if (!gate.ready) return res.json({ queued: true, kind: "ladder", cls, cooldownEndsAt: gate.cooldownEndsAt, serverNow: gate.serverNow });
 
   res.json(runFreshLadderStreak(req.userId, user, cls, teamL, Date.now()));
 });
@@ -1266,7 +1371,7 @@ app.post("/ladder/coin/start", requireAuth, (req, res) => {
   if (illegal) return res.status(illegal.status).json({ error: illegal.error });
 
   const gate = readyOrQueue(req.userId, user, "coin", role);
-  if (!gate.ready) return res.json({ queued: true, kind: "coin", cls: role, cooldownEndsAt: gate.cooldownEndsAt });
+  if (!gate.ready) return res.json({ queued: true, kind: "coin", cls: role, cooldownEndsAt: gate.cooldownEndsAt, serverNow: gate.serverNow });
   res.json(runCoinLadder(req.userId, user, role, ladderRosterTeam(req.userId, coinTierFor(user)), Date.now()));
 });
 
@@ -1421,6 +1526,10 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
   // Starting a hands-on battle ends any idle-game repeat -- it shouldn't fire underneath one.
   run("UPDATE users SET queued_action_json = NULL, repeat_notice = NULL WHERE id = ?", [req.userId]);
   if (mode === "coin") spendCoinRunTokens(req.userId, user, cls); // consumed on entry, even if the fight is forfeited or lost
+  // Held in escrow while the fight is live (see schema.sql's manual_coin_escrow): a restart would
+  // otherwise eat these tokens with no battle to show for it. Starting any manual battle also
+  // drops a previous run's escrow -- walking away from a coin run still costs it, like forfeiting.
+  run("UPDATE users SET manual_coin_escrow = ? WHERE id = ?", [mode === "coin" ? JSON.stringify({ token: COIN_LADDERS[cls].token, amount: tokenCost(coinTierFor(user)) }) : null, req.userId]);
 
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
   // Token and coin ladders fight at the player's chosen ladder tier (ladderTierFor/coinTierFor),
@@ -1466,6 +1575,7 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
     if (!outcome.finished) return res.json({ finished: false, state: outcome.state });
 
     const { session, winner } = outcome;
+    run("UPDATE users SET manual_coin_escrow = NULL WHERE id = ?", [req.userId]); // the fight really happened
     const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
     const result = {
       winner, initial: session.initial, turnRecords: session.turnRecords, actionLog: session.actionLog,
@@ -1506,6 +1616,7 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
 
 app.post("/battle/manual/forfeit", requireAuth, (req, res) => {
   manualBattle.forfeitSession(req.userId);
+  run("UPDATE users SET manual_coin_escrow = NULL WHERE id = ?", [req.userId]); // a forfeit keeps the spend
   res.json({ ok: true });
 });
 
@@ -1621,7 +1732,10 @@ app.post("/duel/challenges/:id/accept", requireAuth, (req, res) => {
   res.json({ state: duelBattles.getState(req.userId) });
 });
 // See duelBattles.js's sweep -- resolves abandoned duels on time so their announcement isn't late.
-setInterval(() => duelBattles.sweep(), 5000).unref();
+setInterval(() => duelBattles.sweep(Date.now(), (e) => {
+  console.error("[duel sweep]", e);
+  recordError(e, { method: "TIMER", path: "duel sweep" });
+}), 5000).unref();
 
 // Posts a duel's result to the global chat as a system announcement (see schema.sql's comment on
 // chat_messages). Only structured facts are stored -- the wording is STRINGS.chat.event.duelResult.
@@ -1695,10 +1809,27 @@ app.get("/chat/messages", requireAuth, (req, res) => {
   res.json({ messages });
 });
 
+// Per-player chat throttle -- deliberately loose: a burst of CHAT_BURST messages in any
+// CHAT_WINDOW_MS is fine (normal back-and-forth), it just stops flooding. In memory; a restart
+// resetting it is harmless.
+const CHAT_BURST = 6, CHAT_WINDOW_MS = 15_000;
+const chatSendTimes = new Map(); // userId -> recent send timestamps
+setInterval(() => {
+  const cutoff = Date.now() - CHAT_WINDOW_MS;
+  for (const [id, times] of chatSendTimes) if (!times.some((t) => t > cutoff)) chatSendTimes.delete(id);
+}, 60_000).unref();
+// Zero-width/invisible characters and whitespace only would post a blank message.
+const INVISIBLE_CHARS_RE = /[\s​-‏⁠-⁤﻿­͏᠎]/g;
 app.post("/chat/messages", requireAuth, (req, res) => {
   const body = (req.body && req.body.body || "").trim();
-  if (!body) return res.status(400).json({ error: "Message can't be empty" });
+  if (!body || !body.replace(INVISIBLE_CHARS_RE, "")) return res.status(400).json({ error: "Message can't be empty" });
   if (body.length > CHAT_BODY_MAX_LENGTH) return res.status(400).json({ error: `Message must be ${CHAT_BODY_MAX_LENGTH} characters or fewer` });
+  // Throttle last, so only messages that actually post count against the burst.
+  const nowMs = Date.now();
+  const recent = (chatSendTimes.get(req.userId) || []).filter((t) => t > nowMs - CHAT_WINDOW_MS);
+  if (recent.length >= CHAT_BURST) return res.status(429).json({ error: "You're sending messages too fast -- wait a few seconds" });
+  recent.push(nowMs);
+  chatSendTimes.set(req.userId, recent);
 
   const user = get("SELECT username FROM users WHERE id = ?", [req.userId]);
   const saved = run("INSERT INTO chat_messages (user_id, username, body) VALUES (?, ?, ?)", [req.userId, user.username, body]);
@@ -1876,6 +2007,12 @@ app.post("/account/delete", requireAuth, async (req, res) => {
   if (!(await verifyPassword(req.body && req.body.password || "", user.password_hash, user.password_salt))) {
     return res.status(401).json({ error: "Password is incorrect" });
   }
+
+  // A live duel has to end BEFORE the account goes: finishing it saves a battle row for both
+  // players, which fails its foreign key once this user is gone (and did, crashing the duel's
+  // finish). Forfeiting now records it normally; the opponent's copy is then unlinked below.
+  if (duelBattles.activeFor(req.userId)) duelBattles.forfeit(req.userId);
+  for (const c of [...duelChallenges.incomingFor(req.userId), ...duelChallenges.outgoingFor(req.userId)]) duelChallenges.remove(c.id);
 
   transaction(() => {
     run("DELETE FROM ladder_streaks WHERE user_id = ?", [req.userId]);

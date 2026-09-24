@@ -447,6 +447,7 @@
   .chat-duel-btn:hover { border-color: var(--amber); color: var(--amber); }
   .chat-empty, .empty-note { color: var(--muted); font-size: 0.8rem; font-style: italic; padding: 8px 0; }
   .chat-input-row { flex-shrink: 0; display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border-soft); }
+  .chat-send-error { flex-shrink: 0; padding: 6px 16px 0; font-size: 0.75rem; color: #fca5a5; }
   .chat-input-row input[type="text"] { flex: 1; margin: 0; }
   .chat-input-row button.primary { width: auto; margin: 0; padding: 0 18px; }
 
@@ -1502,8 +1503,14 @@ function renderDashboard(user) {
   // Redraws the ring for a fresh `cooldown` object from the server ({endsAt, queued} -- see
   // index.js's describeCooldown); tickCooldownVisual (below) handles the smooth per-second
   // countdown in between server round-trips.
+  // The server's endsAt is on the SERVER's clock; cooldownEndsAtMs is kept on THIS machine's clock
+  // (everything else compares it to Date.now()). serverNow, sent alongside every endsAt, gives the
+  // offset -- without it a player whose PC clock ran fast saw the ring as already over and
+  // re-polled every second. The last known offset covers any response that lacks serverNow.
+  let serverClockOffsetMs = 0;
   function renderCooldown(cooldown) {
-    cooldownEndsAtMs = cooldown && cooldown.endsAt ? Date.parse(cooldown.endsAt) : null;
+    if (cooldown && cooldown.serverNow) serverClockOffsetMs = Date.parse(cooldown.serverNow) - Date.now();
+    cooldownEndsAtMs = cooldown && cooldown.endsAt ? Date.parse(cooldown.endsAt) - serverClockOffsetMs : null;
     if (cooldownEndsAtMs === null || cooldownEndsAtMs <= Date.now()) {
       cooldownWidget.classList.remove("active");
       cooldownEndsAtMs = null;
@@ -1564,6 +1571,8 @@ function renderDashboard(user) {
     if (!notice) { repeatNoticeBox.style.display = "none"; return; }
     repeatNoticeBox.textContent = notice.reason === "tokens"
       ? STRINGS.coinLadders.repeatStoppedTokens(notice.role, notice.need, notice.token, notice.have)
+      : notice.reason === "offline_limit" ? STRINGS.coinLadders.repeatStoppedOfflineLimit
+      : notice.reason === "coin_refund" ? STRINGS.coinLadders.manualRunRefunded(notice.amount, notice.token)
       : STRINGS.coinLadders.repeatStoppedOther;
     repeatNoticeBox.style.display = "";
   }
@@ -1591,7 +1600,7 @@ function renderDashboard(user) {
       if (data.queued) {
         // The ring's already running from something else -- this became the queued action
         // instead of fighting immediately (see ladder-streak-system-spec.md).
-        renderCooldown({ endsAt: data.cooldownEndsAt, queued: null, repeat: { kind: data.kind, cls: data.cls } });
+        renderCooldown({ endsAt: data.cooldownEndsAt, serverNow: data.serverNow, queued: null, repeat: { kind: data.kind, cls: data.cls } });
         battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindCampaign)));
       } else {
         const extra = data.coinAwarded ? STRINGS.battle.rewardCoin(data.coinAwarded) : data.tokensAwarded ? STRINGS.battle.rewardTokens(data.tokensAwarded, data.tokenType) : (data.coin !== undefined ? STRINGS.battle.rewardPlainCoin(data.coin) : "");
@@ -1735,11 +1744,19 @@ function renderDashboard(user) {
       appendChatMessages([data.message]);
     } catch (e) {
       chatInput.value = body;
+      // Say why (too fast, too long, offline build...) -- it used to just silently reappear.
+      chatSendError.textContent = e.message;
+      chatSendError.style.display = "";
+      clearTimeout(chatSendErrorTimer);
+      chatSendErrorTimer = setTimeout(() => { chatSendError.style.display = "none"; }, 5000);
     } finally {
       chatSendBtn.disabled = false;
       chatInput.focus();
     }
   }
+  const chatSendError = el("div", { class: "chat-send-error", role: "status" });
+  chatSendError.style.display = "none";
+  let chatSendErrorTimer = null;
   chatSendBtn.addEventListener("click", sendChatMessage);
   chatInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChatMessage(); });
   pollChat();
@@ -1756,6 +1773,7 @@ function renderDashboard(user) {
 
   const chatPanel = el("div", { class: "app-chat" }, [
     chatLog,
+    chatSendError,
     el("div", { class: "chat-input-row" }, [chatInput, chatSendBtn]),
   ]);
   const collapseGlyph = el("span", { class: "icon" });
@@ -2609,7 +2627,7 @@ function renderDashboard(user) {
         // The ring's already running from something else -- this just became the one queued
         // action, tracked by the header ring; there's no dedicated screen to show yet.
         setCenterView("activity");
-        renderCooldown({ endsAt: data.cooldownEndsAt, queued: null, repeat: { kind: "ladder", cls } });
+        renderCooldown({ endsAt: data.cooldownEndsAt, serverNow: data.serverNow, queued: null, repeat: { kind: "ladder", cls } });
         battleResult.innerHTML = "";
         battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindLadder(cls))));
       } else if (data.winner === "L") {
@@ -2642,7 +2660,7 @@ function renderDashboard(user) {
     try {
       const data = await api("/ladder/coin/start", { method: "POST", body: JSON.stringify({ role }) });
       if (data.queued) {
-        renderCooldown({ endsAt: data.cooldownEndsAt, queued: null, repeat: { kind: "coin", cls: role } });
+        renderCooldown({ endsAt: data.cooldownEndsAt, serverNow: data.serverNow, queued: null, repeat: { kind: "coin", cls: role } });
         battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(STRINGS.ladderStreak.queuedKindCoin(role))));
       } else {
         await playAutoReplay(data.battleId, coinRunExtra(data), null, STRINGS.battle.liveReplayIntro);
@@ -3298,13 +3316,17 @@ function renderDashboard(user) {
   // an auto-resolved streak decision, or simply nothing) via the normal refreshAll(), rather than
   // guessing client-side. This is the general replacement for the old per-mode "is a tick ready"
   // polling: there's one ring, so there's one clock driving it, at the dashboard level.
+  let ringPollInFlight = false;
   setInterval(() => {
     if (cooldownEndsAtMs === null) return;
     if (Date.now() >= cooldownEndsAtMs) {
       // Only offers the inline auto-replay when the player isn't already ON the streak panel --
       // that panel handles its own leg-by-leg updates in place (see startStreakTimers), and
       // yanking them over to Activity mid-decision for a slow-motion replay would just be jarring.
-      refreshAll({ detectAutoFired: currentCenterView !== "streak" }).catch(() => {});
+      // One poll at a time: if the server is slow, a new request every second would just pile up.
+      if (ringPollInFlight) return;
+      ringPollInFlight = true;
+      refreshAll({ detectAutoFired: currentCenterView !== "streak" }).catch(() => {}).finally(() => { ringPollInFlight = false; });
     } else {
       tickCooldownVisual();
     }

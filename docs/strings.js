@@ -187,6 +187,10 @@ const STRINGS = {
     tokensSpent: (n, type) => `-${n} ${type} ${n === 1 ? "token" : "tokens"}`,
     repeatStoppedTokens: (role, need, token, have) => `Repeat stopped: a ${role} coin run needs ${need} ${token} tokens and you have ${have}.`,
     repeatStoppedOther: "Repeat stopped: that action can't be started any more.",
+    // The offline limit (game/ladderStreaks.js's MAX_CATCHUP_MS) -- keep the hours in sync with it.
+    // A manual coin run whose fight was lost to a server restart/page reload, not to the player.
+    manualRunRefunded: (amount, token) => `Your manual coin run was interrupted before it finished, so its ${amount} ${token} tokens were refunded.`,
+    repeatStoppedOfflineLimit: "Repeat paused: you were away for more than 26 hours, so it stopped there. Start any fight to pick it back up.",
   },
 
   ladderStreak: {

@@ -285,9 +285,15 @@ function forfeit(userId, now = Date.now()) {
 // Advances every unfinished duel past its deadlines. Duels otherwise only tick when a participant
 // looks at them, so one both players walked away from would sit unresolved -- and its onFinish
 // (which saves it and announces the result in chat) unfired -- until one of them came back.
-function sweep(now = Date.now()) {
+//
+// Runs on a timer, outside Express's error handler -- so a throw from one duel (e.g. its onFinish
+// failing to save) is caught and reported per duel instead of crashing the whole server.
+function sweep(now = Date.now(), onError = (e) => console.error("[duel sweep]", e)) {
   purgeStale(now);
-  for (const d of duels.values()) if (!d.result) tick(d, now);
+  for (const d of duels.values()) {
+    if (d.result) continue;
+    try { tick(d, now); } catch (e) { onError(e, d); }
+  }
 }
 
 module.exports = { TURN_MS, MAX_TURNS, DuelBattleError, start, getState, submit, forfeit, activeFor, sweep };

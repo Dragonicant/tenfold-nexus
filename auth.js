@@ -12,7 +12,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { promisify } = require("util");
-const { get } = require("./db.js");
+const { get, run } = require("./db.js");
 const scrypt = promisify(crypto.scrypt);
 
 // Every login token is signed with this. Production must set TOKEN_SECRET explicitly. Outside
@@ -75,10 +75,22 @@ function requireAuth(req, res, next) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
   const payload = verifyToken(token);
-  if (!payload) return res.status(401).json({ error: "Not authenticated" });
-  const user = get("SELECT token_version FROM users WHERE id = ?", [payload.userId]);
-  if (!user || user.token_version !== (payload.tv || 0)) return res.status(401).json({ error: "Not authenticated" });
+  // code: "session_expired" lets the client tell "your login ended" apart from other 401s (e.g. a
+  // wrong password on account deletion) and send the player back to the login screen.
+  if (!payload) return res.status(401).json({ error: "Not authenticated", code: "session_expired" });
+  const user = get("SELECT token_version, last_active_at, cooldown_ends_at FROM users WHERE id = ?", [payload.userId]);
+  if (!user || user.token_version !== (payload.tv || 0)) return res.status(401).json({ error: "Not authenticated", code: "session_expired" });
   req.userId = payload.userId;
+  // Marks the player active (the offline limit counts from here -- see schema.sql's
+  // users.last_active_at). An open tab's polling keeps it fresh; at most one write a minute.
+  // NOT while rings are still overdue: this runs before the route's settleAccount, which has to
+  // judge the missed rings against when the player actually LEFT -- bumping first would erase the
+  // offline limit for anyone returning. Once caught up, the next request records them as active.
+  const nowMs = Date.now();
+  const overdue = user.cooldown_ends_at && Date.parse(user.cooldown_ends_at) < nowMs - 60_000;
+  if (!overdue && (!user.last_active_at || nowMs - Date.parse(user.last_active_at) > 60_000)) {
+    run("UPDATE users SET last_active_at = ? WHERE id = ?", [new Date(nowMs).toISOString(), payload.userId]);
+  }
   next();
 }
 

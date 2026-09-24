@@ -15,16 +15,21 @@ const crypto = require("crypto");
 
 const DEV_DIR = path.resolve(__dirname, "..");
 const PROD_DIR = process.env.PROD_DIR || path.join(require("os").homedir(), "tenfold-prod");
-const PROD_PORT = 3100; // keep in sync with ecosystem.config.js's env_production.PORT
+// Keep in sync with ecosystem.config.js: players reach the game through the gateway (3100), which
+// a deploy never restarts; only the game server behind it (3101) is restarted.
+const PROD_PORT = 3100;
 const APP_NAME = "tenfold-prod";
+const GATEWAY_NAME = "tenfold-gateway";
+const GATEWAY_FILES = ["gateway.js", "public/maintenance.html"];
 const isWin = process.platform === "win32";
 
 const sh = (cmd, args, cwd = PROD_DIR) => execFileSync(cmd, args, { cwd, stdio: "inherit", shell: isWin });
 const out = (cmd, args, cwd = PROD_DIR) => execFileSync(cmd, args, { cwd, encoding: "utf8", shell: isWin }).trim();
 
 async function healthCheck() {
-  // An unauthenticated /me must answer 401 -- that proves the process is up, routed, and has its DB.
-  for (let i = 0; i < 20; i++) {
+  // An unauthenticated /me must answer 401 THROUGH THE GATEWAY -- proves the gateway, the game server
+  // behind it, and its DB are all up (while the game restarts, the gateway answers 503 instead).
+  for (let i = 0; i < 40; i++) {
     try {
       const res = await fetch(`http://127.0.0.1:${PROD_PORT}/me`);
       if (res.status === 401) return true;
@@ -46,6 +51,12 @@ function backupDb() {
   conn.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
   conn.close();
   console.log(`Backed up prod DB -> ${dest}`);
+  // Keep only the newest KEEP_BACKUPS -- each one is a full copy of the database, and the disk
+  // this runs on is not large. Names sort chronologically (ISO timestamps).
+  const KEEP_BACKUPS = 10;
+  const old = fs.readdirSync(dir).filter((f) => /^game-.*\.db$/.test(f)).sort().slice(0, -KEEP_BACKUPS);
+  for (const f of old) fs.unlinkSync(path.join(dir, f));
+  if (old.length) console.log(`Removed ${old.length} old backup(s), keeping the newest ${KEEP_BACKUPS}`);
 }
 
 async function main() {
@@ -65,11 +76,22 @@ async function main() {
     backupDb();
   }
 
+  const previous = init ? null : out("git", ["rev-parse", "HEAD"]);
   sh("git", ["fetch", "--quiet", "origin"]);
   sh("git", ["checkout", "--quiet", "--detach", ref]);
   console.log(`Prod checkout now at ${out("git", ["log", "--oneline", "-1"])}`);
   sh("npm", ["ci", "--omit=dev", "--no-audit", "--no-fund"]);
-  sh("pm2", ["startOrReload", "ecosystem.config.js", "--env", "production", "--update-env"]);
+
+  // The game server first (on its own port behind the gateway) -- the only thing a normal deploy restarts.
+  sh("pm2", ["startOrReload", "ecosystem.config.js", "--env", "production", "--update-env", "--only", APP_NAME]);
+  // The gateway: started if it isn't running; restarted only if this deploy changed its own files
+  // (rare -- that's the one case with a brief gap players can see).
+  const running = JSON.parse(out("pm2", ["jlist"]) || "[]").some((p) => p.name === GATEWAY_NAME && p.pm2_env.status === "online");
+  const gatewayChanged = previous && out("git", ["diff", "--name-only", previous, "HEAD", "--", ...GATEWAY_FILES]) !== "";
+  if (!running || gatewayChanged) {
+    console.log(running ? "Gateway files changed -- restarting the gateway too" : "Starting the gateway");
+    sh("pm2", ["startOrReload", "ecosystem.config.js", "--env", "production", "--update-env", "--only", GATEWAY_NAME]);
+  }
   sh("pm2", ["save"]);
 
   if (!(await healthCheck())) {
