@@ -1,3 +1,19 @@
+# Production (live, public -- hands off)
+
+The public game runs from a **separate checkout**, not this folder:
+
+- **Where:** `C:\Users\drago\tenfold-prod` (a git clone of this repo, detached at the deployed commit)
+- **Port:** `3100` on loopback, run by pm2 as app `tenfold-prod` with `NODE_ENV=production`
+- **Public URL:** `tenfold.nexus`, via the Cloudflare Tunnel (`~/.cloudflared/config.yml` ingress)
+- **Its own** `game.db` (real player data), `backups/`, and `.env.production` (TOKEN_SECRET/ADMIN_TOKEN, gitignored)
+
+This folder is **dev**: its server is on `3001` with a throwaway `game.db`, and every test that hits a live server targets `3001`. Rules for any session working here:
+
+- **Never** edit files in, run tests against, restart, or stop prod (`tenfold-prod`, port 3100) unless the user explicitly asks for a prod operation in that conversation.
+- **Never** read or print `.env.production`, and never copy prod's `game.db` anywhere (it's real players' data).
+- Prod only ever runs **committed** code. Deploying is `node tools/deploy_prod.js` (current `master`) or `node tools/deploy_prod.js <commit>` (e.g. rollback); it backs up prod's DB first. Deploy only when the user asks.
+- A change to the tunnel config or anything else public-facing needs the user's explicit go-ahead.
+
 # Two builds, one codebase
 
 This project ships as **two parallel frontends** that must stay in sync:

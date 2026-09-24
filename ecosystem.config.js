@@ -5,8 +5,15 @@
 module.exports = {
   apps: [
     {
-      name: "thessslop-server",
+      // PRODUCTION ONLY -- this runs from the separate prod checkout (see CLAUDE.md's "Production"
+      // section), never from the dev folder. Its own name/port so it can't collide with a dev
+      // server on 3001.
+      name: "tenfold-prod",
       script: "index.js",
+      // Secrets (TOKEN_SECRET, ADMIN_TOKEN) come from the prod checkout's own gitignored
+      // .env.production. Node refuses to start if the file is missing, so prod can never boot
+      // without them.
+      node_args: ["--env-file=.env.production"],
       // Exactly ONE instance, in fork mode -- not pm2's cluster mode. Two reasons this app can't
       // safely run as more than one process yet:
       //   1. game/manualBattle.js keeps in-progress manual battle sessions in a plain in-memory
@@ -28,11 +35,11 @@ module.exports = {
       max_restarts: 10,
       restart_delay: 2000,
       // TOKEN_SECRET is deliberately NOT set here -- this file is meant to be safe to commit, and
-      // auth.js already refuses to boot under NODE_ENV=production without a real one set in the
-      // actual environment. Export it in your shell (or Windows env vars) before `pm2 start`:
-      //   $env:NODE_ENV="production"; $env:TOKEN_SECRET="<a long random value>"; pm2 start ecosystem.config.js
+      // auth.js already refuses to boot under NODE_ENV=production without a real one (it comes
+      // from .env.production, see node_args above).
       env_production: {
         NODE_ENV: "production",
+        PORT: 3100,
       },
       out_file: "logs/out.log",
       error_file: "logs/error.log",
