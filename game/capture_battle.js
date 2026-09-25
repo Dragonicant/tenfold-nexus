@@ -12,18 +12,9 @@ const {
 } = require("./harness.js");
 const { resolveActionId, resolveTeamTurn } = require("./scenario.js");
 
-// The same negative-status flags the AI's own Cleanse-scoring already treats as "the" statuses
-// worth knowing about (see harness.js's Cleanse scorer) -- reused here as the display tag list
-// rather than inventing a separate one.
-const STATUS_FLAGS = [
-  { key: "frozen", label: "Frozen" },
-  { key: "stunnedActive", label: "Stunned" },
-  { key: "chilled", label: "Chilled" },
-  { key: "slowActive", label: "Slowed" },
-  { key: "hamstrungActive", label: "Hamstrung" },
-  { key: "grappleActive", label: "Grappled" },
-  { key: "toxinActive", label: "Toxin" },
-];
+// The engine's own status list (battleEngine.js STATUS_FLAGS), so a captured battle shows exactly the
+// same status chips as a real one.
+const { STATUS_FLAGS } = require("./battleEngine.js");
 
 function statusTagsFor(fighter) {
   return STATUS_FLAGS.filter(({ key }) => fighter[key]).map(({ label }) => label);

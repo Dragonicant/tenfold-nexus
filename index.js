@@ -17,6 +17,7 @@ const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS,
 const duelChallenges = require("./duelChallenges.js");
 const duelBattles = require("./duelBattles.js");
 const { bossTeamFor } = require("./game/bosses.js");
+const { CURRENT_RULES } = require("./game/scenario.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
 const { abilityOptions, classOfAffinity } = require("./game/harness.js");
 const { TRACK: EARLY_TRACK, entryFor: earlyTrackEntryFor, bossOpponentFor: earlyTrackBossOpponentFor } = require("./game/earlyGameTrack.js");
@@ -422,6 +423,7 @@ function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, resu
     startTeamL: result.startTeamL, startActiveL: result.startActiveL,
     startTeamR: result.startTeamR, startActiveR: result.startActiveR,
     actionLog: result.actionLog,
+    rules: CURRENT_RULES, // replays re-run actionLog under these rules (see expandLeanRecord)
     // A forfeited live duel (duelBattles.js) ends before its actionLog reaches a winner -- flagged so
     // expandLeanRecord trusts the stored winner instead of the replay's "draw".
     forfeit: result.forfeit || undefined,
@@ -451,7 +453,8 @@ function saveDuelBattle(challenger, target, opponentRef, result) {
 // single PAST battle (GET /battles/:id) -- the list view (GET /battles) never needs this, see
 // summarizeLeanTeams below.
 function expandLeanRecord(lean) {
-  const expanded = replayBattleFromLog(lean.startTeamL, lean.startActiveL, lean.startTeamR, lean.startActiveR, lean.actionLog);
+  // Battles saved before rules versions existed were fought under rules 1 (see game/scenario.js).
+  const expanded = replayBattleFromLog(lean.startTeamL, lean.startActiveL, lean.startTeamR, lean.startActiveR, lean.actionLog, lean.rules || 1);
   return { title: lean.title, leftName: lean.leftName, rightName: lean.rightName, winner: lean.forfeit ? lean.winner : expanded.winner, initial: expanded.initial, turns: expanded.turnRecords };
 }
 
@@ -1024,6 +1027,11 @@ function recordBossClear(userId, user) {
 // and settleAccount firing a queued attempt while the player was away. Always starts a fresh
 // cooldown at `atMs` (see startCooldown), win or lose -- every fight costs the same wait, there's
 // no resource to spend faster or slower than that.
+// A campaign win: pay out, move to the next tier/level, count the win -- and stamp when this new
+// position was reached (the leaderboard tiebreaker), but only if it IS a new position (re-beating the
+// final boss leaves you where you are). SQLite evaluates every SET expression against the OLD row.
+const CAMPAIGN_WIN_SQL = `UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1,
+  progress_reached_at = CASE WHEN tier != ? OR level != ? THEN ? ELSE progress_reached_at END WHERE id = ?`;
 function runCampaignBattle(userId, user, atMs) {
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [userId]);
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
@@ -1049,7 +1057,7 @@ function runCampaignBattle(userId, user, atMs) {
     // campaign_levels_beaten is a lifetime counter (every campaign win, early-track or
     // procedural, boss included) -- it's what caps how high a character's own level can be
     // raised to, see /characters/:id/levelup below.
-    run("UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1 WHERE id = ?", [coinAwarded, newTier, newLevel, userId]);
+    run(CAMPAIGN_WIN_SQL, [coinAwarded, newTier, newLevel, newTier, newLevel, new Date(atMs).toISOString(), userId]);
     recordBossClear(userId, user);
   }
   startCooldown(userId, atMs);
@@ -1689,7 +1697,7 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
         // campaign_levels_beaten is a lifetime counter (every campaign win, early-track or
     // procedural, boss included) -- it's what caps how high a character's own level can be
     // raised to, see /characters/:id/levelup below.
-    run("UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1 WHERE id = ?", [coinAwarded, newTier, newLevel, req.userId]);
+    run(CAMPAIGN_WIN_SQL, [coinAwarded, newTier, newLevel, newTier, newLevel, new Date().toISOString(), req.userId]);
         recordBossClear(req.userId, user);
       }
     } else if (session.meta.mode === "coin") {
@@ -2075,7 +2083,8 @@ app.post("/market/orders/:id/cancel", requireAuth, (req, res) => {
 // the same "how far has this player gotten" metric the campaign itself is built around, not an
 // arbitrary stat. Cheap enough as a straight query that it doesn't need caching at this scale. ----
 app.get("/leaderboard", requireAuth, (req, res) => {
-  const rows = all("SELECT username, tier, level, coin FROM users WHERE is_guest = 0 ORDER BY tier DESC, level DESC, coin DESC LIMIT 50");
+  // Same tier and level: whoever reached it first ranks higher (progress_reached_at); coin only after that.
+  const rows = all("SELECT username, tier, level, coin FROM users WHERE is_guest = 0 ORDER BY tier DESC, level DESC, COALESCE(progress_reached_at, replace(created_at, ' ', 'T') || 'Z') ASC, coin DESC LIMIT 50");
   const entries = rows.map((row, i) => ({ rank: i + 1, ...row }));
   res.json({ entries });
 });

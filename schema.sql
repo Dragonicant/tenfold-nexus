@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- would refire on every dashboard poll after the threshold is met. NULL is treated as an empty
   -- list (see index.js's /tutorials/seen).
   tutorials_seen TEXT,
+  -- When this account reached its current campaign tier/level (ISO) -- the leaderboard's tiebreaker:
+  -- of two players on the same tier and level, whoever got there first ranks higher.
+  progress_reached_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

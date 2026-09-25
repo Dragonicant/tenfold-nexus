@@ -658,7 +658,7 @@ const STRINGS = {
       { title: "Move Compendium", graphic: "moveCompendium", body: "Every move in the game, with the battle engine's numbers. Power, Mana and Speed are base values, before boots, levels, affinity matchups and status effects." },
       { title: "Status effects", body: [
         "Status effects are either volatile or non-volatile.",
-        "Volatile, cleared when the fighter switches out or faints: Chilled, Slowed, Hamstrung, Grappled.",
+        "Volatile, cleared when the fighter switches out or faints: Chilled, Slowed, Hamstrung, Grappled, and the buffs Haste, Berserk, Fierce, Insanity, Toughen and Invincible. A Grapple ends for both fighters.",
         "Non-volatile, kept through switching until Cleansed: Frozen, Stunned, Toxin.",
       ] },
       { title: "Tiers and the campaign", body: "Your tier sets your team size: 1v1 at Tier 1, up to 5v5 from Tier 5. Each tier has 10 levels, with a boss at level 10. Every level's opponent is fixed and the same for every player. Tier 1's first nine levels are built around your starting fighter. From Tier 2, levels are generated, with each of the nine affinities leading one of the tier's nine levels." },
@@ -804,8 +804,13 @@ const STRINGS = {
     fullLogHeading: "Full battle log",
     levelLabel: (n) => `Lv ${n}`,
     // Status chip hover text (replayFormat.js's statusChipHtml) -- the dashed/solid outline is the at-a-glance cue.
-    statusVolatileTitle: (label) => `${label} — clears when this fighter switches out`,
-    statusPersistsTitle: (label) => `${label} — persists through switching (only Cleanse removes it)`,
+    // Status chip tooltips, by how the status ends (replayFormat.js STATUS_META `lasts`).
+    statusTitle: {
+      switch: (label) => `${label} — clears when this fighter switches out`,
+      cleanse: (label) => `${label} — persists through switching (only Cleanse removes it)`,
+      nextMove: (label) => `${label} — used up by this fighter's next move`,
+      burn: (label) => `${label} — takes damage each turn until it burns out`,
+    },
     classLabel: { Magic: "Mage", Melee: "Fighter", Ranged: "Ranger", Wark: "Wark" },
     startMarker: "— Start —",
     turnMarker: (n) => `— Turn ${n} —`,

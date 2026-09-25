@@ -549,6 +549,41 @@ function test_toxin_is_non_volatile_through_a_real_switch() {
   check("Toxin resumes ticking immediately on switching back in (no grace period, consistent with burn's cast-turn precedent)", r.teamL[r.activeL].hp === 800, `hp=${r.teamL[r.activeL].hp}`);
 }
 
+// Rules 2 (game/scenario.js CURRENT_RULES): switching out clears volatile statuses -- buffs and
+// debuffs alike -- keeps the non-volatile ones, and ends a grapple for both fighters. Rules 1 (how
+// battles saved before this were fought, and still replay) clears nothing.
+function test_switching_out_clears_volatile_statuses() {
+  const NO_OP = { id: "no_op", name: "no_op", manaCost: 0, effect: "no_op", isBasic: false };
+  const { VOLATILE_STATUS_KEYS } = require("../game/scenario.js");
+  const loaded = () => {
+    const f = makeFighter("Magic", "Water", "Power", null, null, null);
+    for (const k of VOLATILE_STATUS_KEYS) f[k] = true;
+    f.frozen = true; f.stunnedActive = true; f.toxinActive = true;
+    return f;
+  };
+  const setup = () => ({
+    teamL: [loaded(), makeFighter("Magic", "Fire", "Power", null, null, null)], activeL: 0,
+    teamR: [{ ...makeFighter("Melee", "Slash", "Power", null, null, null), grappleActive: true }], activeR: 0,
+  });
+  let r = resolveTeamTurn(setup(), { kind: "switch", targetIndex: 1 }, NO_OP, 1);
+  const benched = r.teamL[0];
+  check("switching out clears every volatile status (buffs and debuffs)", VOLATILE_STATUS_KEYS.every((k) => benched[k] === false),
+    VOLATILE_STATUS_KEYS.filter((k) => benched[k]).join(","));
+  check("switching out keeps Frozen, Stunned and Toxin (non-volatile)", benched.frozen && benched.stunnedActive && benched.toxinActive);
+  check("a grapple ends for the opponent too when one side switches out", r.teamR[0].grappleActive === false);
+
+  r = resolveTeamTurn(setup(), { kind: "switch", targetIndex: 1 }, NO_OP, 1, undefined, undefined, 1);
+  check("rules 1 (old battles' replays) clears nothing on a switch", VOLATILE_STATUS_KEYS.every((k) => r.teamL[0][k] === true) && r.teamR[0].grappleActive === true);
+
+  const both = setup(); both.teamR.push(makeFighter("Melee", "Stab", "Power", null, null, null));
+  r = resolveTeamTurn(both, { kind: "switch", targetIndex: 1 }, { kind: "switch", targetIndex: 1 }, 1);
+  check("both sides switching: each outgoing fighter is cleared", VOLATILE_STATUS_KEYS.every((k) => r.teamL[0][k] === false) && r.teamR[0].grappleActive === false);
+
+  const staying = setup();
+  r = resolveTeamTurn(staying, NO_OP, NO_OP, 1);
+  check("a fighter that stays in keeps its volatile statuses", r.teamL[0].berserkActive === true && r.teamL[0].chilled === true);
+}
+
 function test_protect_blocks_toxin_slow_and_purge() {
   const protect = { id: "protect", name: "Protect", manaCost: 25, effect: "protect", isBasic: false, priority: true };
   const cases = [
@@ -996,6 +1031,7 @@ const SUITE = [
   test_toxin_deals_exact_true_damage_ignoring_defense,
   test_toxin_persists_without_reapplication_and_cleanse_removes_it,
   test_toxin_is_non_volatile_through_a_real_switch,
+  test_switching_out_clears_volatile_statuses,
   test_toxin_is_stall_specific_not_hyperoffense_or_tempo,
   test_ai_revival_chant_scales_with_actual_need_not_flat_value,
   test_ai_never_reattempts_protect_the_turn_after_it_was_used,
@@ -1018,18 +1054,22 @@ for (const t of SUITE) {
   try { t(); } catch (e) { failed++; failures.push(`${t.name} THREW: ${e.message}`); }
 }
 
-// The pages' status chips (replayFormat.js's PERSISTENT_STATUSES) must classify every status
-// exactly as the engine does (STATUS_FLAGS' `persists`).
+// The pages' status chips (replayFormat.js's STATUS_META) must describe every status exactly as the
+// engine does (STATUS_FLAGS' lasts/buff), and the chips marked "clears on switch" must be exactly
+// what switching out actually clears (scenario.js VOLATILE_STATUS_KEYS).
 {
   const vm = require("vm"), fs = require("fs"), path = require("path");
   const { STATUS_FLAGS } = require("../game/battleEngine.js");
-  const enginePersistent = STATUS_FLAGS.filter((s) => s.persists).map((s) => s.label).sort().join(",");
+  const { VOLATILE_STATUS_KEYS } = require("../game/scenario.js");
+  const engineMeta = STATUS_FLAGS.map((s) => `${s.label}:${s.lasts}:${s.buff}`).sort().join(",");
   for (const build of ["public"]) {
     const ctx = {};
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", build, "replayFormat.js"), "utf8") + ";this.P = PERSISTENT_STATUSES;", ctx);
-    const pagePersistent = [...ctx.P].sort().join(",");
-    check(`${build}/replayFormat.js's PERSISTENT_STATUSES matches the engine's STATUS_FLAGS`, pagePersistent === enginePersistent, `page=${pagePersistent} engine=${enginePersistent}`);
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", build, "replayFormat.js"), "utf8") + ";this.M = STATUS_META;", ctx);
+    const pageMeta = Object.entries(ctx.M).map(([label, m]) => `${label}:${m.lasts}:${!!m.buff}`).sort().join(",");
+    check(`${build}/replayFormat.js's STATUS_META matches the engine's STATUS_FLAGS`, pageMeta === engineMeta, `page=${pageMeta} engine=${engineMeta}`);
   }
+  const switchKeys = STATUS_FLAGS.filter((s) => s.lasts === "switch").map((s) => s.key).sort().join(",");
+  check("the statuses shown as 'clears on switch' are exactly the ones switching clears", switchKeys === [...VOLATILE_STATUS_KEYS].sort().join(","), `chips=${switchKeys} engine=${[...VOLATILE_STATUS_KEYS].sort().join(",")}`);
 }
 
 // Replay/battle logs show real names instead of the engine's L/R side codes (replayFormat.js's

@@ -100,6 +100,15 @@ function teamWinner(teamL, teamR) {
   if (!rAlive) return "L";
   return null;
 }
+// Battle-rules versions (stamped on every saved battle -- see resolveTeamTurn's `rules`):
+//   1: switching out cleared nothing.
+//   2: switching out clears the VOLATILE statuses below; Frozen, Stunned and Toxin stay (non-volatile).
+const CURRENT_RULES = 2;
+const VOLATILE_STATUS_KEYS = [
+  "chilled", "slowActive", "hamstrungActive", "grappleActive", // debuffs
+  "hasteActive", "berserkActive", "fierceActive", "insanityActive", "toughenActive", "invincibleActive", // buffs
+];
+
 function resolveTeamAction(spec, fighter) {
   if (spec && typeof spec === "object" && "switch" in spec) return { kind: "switch", targetIndex: spec.switch };
   return resolveActionId(spec, fighter.cls, fighter.aff);
@@ -116,15 +125,26 @@ function resolveTeamAction(spec, fighter) {
 // forcedFirstSide ("L" | "R" | undefined): replay-only override for resolveTurnHarness's speed-tie
 // coin flip -- see its own comment in battle-prototype.jsx. Forwarded to every resolveTurnHarness
 // call in this function (including the taunt-intercept branches, which can tie exactly the same way).
-function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirstSide) {
+// `rules` is the battle-rules version (CURRENT_RULES below). A saved battle is replayed by re-running
+// its moves, so an old battle must replay under the rules it was fought with -- see index.js's
+// expandLeanRecord, which passes the version stamped on the saved record (none = 1).
+function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirstSide, rules = CURRENT_RULES) {
   let { teamL, activeL, teamR, activeR } = state;
   teamL = teamL.map((f) => ({ ...f })); teamR = teamR.map((f) => ({ ...f }));
+  // Rules 2+: a fighter switching out loses its volatile statuses (and a grapple ends for both).
+  const leaveField = (team, idx, otherTeam, otherIdx) => {
+    if (rules < 2) return;
+    const f = team[idx];
+    if (f.grappleActive && otherTeam[otherIdx]) otherTeam[otherIdx] = { ...otherTeam[otherIdx], grappleActive: false };
+    team[idx] = { ...f, ...Object.fromEntries(VOLATILE_STATUS_KEYS.map((k) => [k, false])) };
+  };
   const leftSwitching = actionL.kind === "switch";
   const rightSwitching = actionR.kind === "switch";
   let preLog = [`— Turn ${turnNum} —`];
   let newActiveL = activeL, newActiveR = activeR;
 
   if (leftSwitching && rightSwitching) {
+    leaveField(teamL, activeL, teamR, activeR); leaveField(teamR, activeR, teamL, activeL);
     newActiveL = actionL.targetIndex; newActiveR = actionR.targetIndex;
     preLog.push(`L switches to ${teamL[newActiveL].aff}.`);
     preLog.push(`R switches to ${teamR[newActiveR].aff}.`);
@@ -140,10 +160,13 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
       const hit = resolveTurnHarness(leftFighter, rightFighter, NO_OP, tauntRaw, turnNum, undefined, forcedFirstSide);
       preLog.push(`[Taunt intercepts the switch]`, ...hit.turnLog.slice(1));
       teamL[activeL] = hit.left; teamR[activeR] = hit.right;
+      leaveField(teamL, activeL, teamR, activeR);
       newActiveL = actionL.targetIndex;
       preLog.push(`L switches to ${teamL[newActiveL].aff} anyway.`);
       return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR) };
     }
+    leaveField(teamL, activeL, teamR, activeR);
+    rightFighter = teamR[activeR]; // a grapple ending changes the opponent too
     newActiveL = actionL.targetIndex;
     preLog.push(`L switches to ${teamL[newActiveL].aff}.`);
     leftFighter = teamL[newActiveL];
@@ -154,10 +177,13 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
       const hit = resolveTurnHarness(leftFighter, rightFighter, tauntRaw, NO_OP, turnNum, undefined, forcedFirstSide);
       preLog.push(`[Taunt intercepts the switch]`, ...hit.turnLog.slice(1));
       teamL[activeL] = hit.left; teamR[activeR] = hit.right;
+      leaveField(teamR, activeR, teamL, activeL);
       newActiveR = actionR.targetIndex;
       preLog.push(`R switches to ${teamR[newActiveR].aff} anyway.`);
       return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR) };
     }
+    leaveField(teamR, activeR, teamL, activeL);
+    leftFighter = teamL[activeL]; // a grapple ending changes the opponent too
     newActiveR = actionR.targetIndex;
     preLog.push(`R switches to ${teamR[newActiveR].aff}.`);
     rightFighter = teamR[newActiveR];
@@ -224,4 +250,4 @@ if (require.main === module) {
   else runScenario(config);
 }
 
-module.exports = { runScenario, runTeamScenario, resolveActionId, resolveTeamTurn, initTeam };
+module.exports = { runScenario, runTeamScenario, resolveActionId, resolveTeamTurn, initTeam, CURRENT_RULES, VOLATILE_STATUS_KEYS };

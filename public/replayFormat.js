@@ -119,14 +119,22 @@ function replayLogNames(leftName, rightName, isPvp) {
 
 // Status chips, shared by every place a fighter's statuses show (the replay viewer, the inline
 // auto-replay, manual battles and duels). Volatile statuses (clear on switch-out) get a dashed
-// outline; non-volatile ones (survive switching, only Cleanse removes them) a solid outline and a
-// pin. Mirrors STATUS_FLAGS' `persists` in game/battleEngine.js -- tests/tests.js checks they agree.
-const PERSISTENT_STATUSES = new Set(["Frozen", "Stunned", "Toxin"]);
+// outline; ones that survive a switch a solid outline (a pin for the Cleanse-only debuffs); buffs are
+// green. Mirrors STATUS_FLAGS' {lasts, buff} in game/battleEngine.js -- tests/tests.js checks they agree.
+const STATUS_META = {
+  Frozen: { lasts: "cleanse" }, Stunned: { lasts: "cleanse" }, Toxin: { lasts: "cleanse" },
+  Chilled: { lasts: "switch" }, Slowed: { lasts: "switch" }, Hamstrung: { lasts: "switch" }, Grappled: { lasts: "switch" },
+  Burning: { lasts: "burn" },
+  Haste: { lasts: "switch", buff: true }, Berserk: { lasts: "switch", buff: true }, Fierce: { lasts: "switch", buff: true },
+  Insanity: { lasts: "switch", buff: true }, Toughen: { lasts: "switch", buff: true }, Invincible: { lasts: "switch", buff: true },
+  Braced: { lasts: "nextMove", buff: true }, Mystic: { lasts: "nextMove", buff: true }, Vampirism: { lasts: "nextMove", buff: true },
+};
 function statusChipHtml(label) {
-  const persists = PERSISTENT_STATUSES.has(label);
-  const title = persists ? STRINGS.replay.statusPersistsTitle(label) : STRINGS.replay.statusVolatileTitle(label);
-  return `<span class="status-chip ${persists ? "persists" : "volatile"}" title="${escapeHtml(title)}">`
-    + `${persists ? '<span class="status-pin" aria-hidden="true">📌</span>' : ""}${escapeHtml(label)}</span>`;
+  const meta = STATUS_META[label] || { lasts: "switch" };
+  const persists = meta.lasts !== "switch";
+  const title = STRINGS.replay.statusTitle[meta.lasts](label);
+  return `<span class="status-chip ${persists ? "persists" : "volatile"}${meta.buff ? " buff" : ""}" title="${escapeHtml(title)}">`
+    + `${meta.lasts === "cleanse" ? '<span class="status-pin" aria-hidden="true">📌</span>' : ""}${escapeHtml(label)}</span>`;
 }
 
 // A second, "static" flavor of the same term/legend/highlight display -- for explaining a GENERAL

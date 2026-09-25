@@ -180,6 +180,17 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   db.prepare("UPDATE users SET last_active_at = CASE WHEN cooldown_ends_at IS NOT NULL AND cooldown_ends_at < ? THEN cooldown_ends_at ELSE ? END").run(now, now);
 })();
 
+// One-time migration adding users.progress_reached_at (see schema.sql). Backfilled from each player's
+// latest campaign WIN still in their battle history (history is capped at 100 battles), else signup.
+(function migrateProgressReachedAt() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  if (cols.some((c) => c.name === "progress_reached_at")) return;
+  db.exec("ALTER TABLE users ADD COLUMN progress_reached_at TEXT");
+  db.exec(`UPDATE users SET progress_reached_at = COALESCE(
+    (SELECT replace(MAX(b.created_at), ' ', 'T') || 'Z' FROM battles b WHERE b.user_id = users.id AND b.opponent_kind = 'campaign' AND b.winner = 'L'),
+    replace(created_at, ' ', 'T') || 'Z')`);
+})();
+
 // One-time migration adding users.is_guest (see schema.sql) -- existing accounts are all real ones.
 (function migrateIsGuestColumn() {
   const cols = db.prepare("PRAGMA table_info(users)").all();

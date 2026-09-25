@@ -122,8 +122,8 @@ const CLASS_ABILITIES = {
 const GENERIC_ABILITIES = [
   { id: "protect", name: "Protect", manaCost: 25, tbd: false, effect: "protect", priority: true, note: "Resolves BEFORE the opponent's action this turn regardless of Speed (priority flag), so it always blocks in time. Fails if YOU used Protect last turn too." },
   { id: "cleanse", name: "Cleanse", manaCost: 15, tbd: false, effect: "cleanse", note: "Removes negative status conditions from the user." },
-  { id: "haste", name: "Haste", manaCost: 25, tbd: false, effect: "haste", note: "+3 Speed. Lasts until switch-out — treated as rest-of-fight here." },
-  { id: "slow", name: "Slow", manaCost: 25, tbd: false, effect: "slow", note: "-3 Speed to target. Volatile — persists until the target switches out (rest-of-fight here)." },
+  { id: "haste", name: "Haste", manaCost: 25, tbd: false, effect: "haste", note: "+3 Speed. Volatile — lasts until switch-out." },
+  { id: "slow", name: "Slow", manaCost: 25, tbd: false, effect: "slow", note: "-3 Speed to target. Volatile — persists until the target switches out." },
   { id: "purge", name: "Purge", manaCost: 15, tbd: false, effect: "purge", note: "Removes all POSITIVE status conditions from the enemy." },
   { id: "toxin", name: "Toxin", manaCost: 25, tbd: false, effect: "toxin", note: "Applies Toxin to the target -- non-volatile (persists through switching). Deals 100 true damage (unaffected by Defense) at the end of every turn until Cleansed." },
 ];
@@ -351,7 +351,7 @@ function makeFighter(cls, aff, boots, slot3Id, slot4Id, specialId, basicsOnly = 
     protectedThisTurn: false,
     protectLastTurn: false,
     noHealThisTurn: false,
-    chilled: false, // volatile — clears on switch (no switching yet, so persists rest of fight)
+    chilled: false, // volatile — clears on switch-out (see scenario.js VOLATILE_STATUS_KEYS)
     frozen: false, // non-volatile — persists through switching too; -3 Speed
     stunnedActive: false, // Stunning Blow's -3 Speed, non-volatile — persists through switching too
     toxinActive: false, // 100 true damage at end of turn, non-volatile — persists through switching, only Cleanse removes it
@@ -1054,7 +1054,7 @@ const AI_PRESETS = [
         turnLog.push(`${side}: Purge removes the enemy's positive status conditions.`);
         return;
       }
-      if (action.effect === "haste") { actorRef.hasteActive = true; turnLog.push(`${side}: Haste active (+3 Speed, rest of fight).`); return; }
+      if (action.effect === "haste") { actorRef.hasteActive = true; turnLog.push(`${side}: Haste active (+3 Speed until switch-out).`); return; }
       if (action.effect === "slow") {
         if (otherRef.protectedThisTurn) { turnLog.push(`${side}: Slow is blocked by Protect!`); return; }
         otherRef.slowActive = true; turnLog.push(`${side}: applies Slow to opponent (-3 Speed, volatile — until switch-out).`); return;
@@ -1063,8 +1063,8 @@ const AI_PRESETS = [
         if (otherRef.protectedThisTurn) { turnLog.push(`${side}: Toxin is blocked by Protect!`); return; }
         otherRef.toxinActive = true; turnLog.push(`${side}: applies Toxin to the opponent (100 true damage at the end of every turn, non-volatile).`); return;
       }
-      if (action.effect === "berserk") { actorRef.berserkActive = true; turnLog.push(`${side}: Berserk active (+50% Power, rest of fight).`); return; }
-      if (action.effect === "toughen") { actorRef.toughenActive = true; turnLog.push(`${side}: Toughen active (+50% Defense, rest of fight).`); return; }
+      if (action.effect === "berserk") { actorRef.berserkActive = true; turnLog.push(`${side}: Berserk active (+50% Power until switch-out).`); return; }
+      if (action.effect === "toughen") { actorRef.toughenActive = true; turnLog.push(`${side}: Toughen active (+50% Defense until switch-out).`); return; }
       if (action.effect === "grapple") {
         actorRef.grappleActive = true;
         if (otherRef.protectedThisTurn) {

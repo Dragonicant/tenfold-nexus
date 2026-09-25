@@ -9,6 +9,7 @@
 // only on a WIN, and every run also costs a tick (the shared cooldown ring) like any other fight.
 const { abilityOptions, classOfAffinity, CLASSES } = require("./harness.js");
 const { streakReward } = require("./ladderStreaks.js");
+const { KIT_TIER_UNLOCKS } = require("./tiers.js");
 
 // Loadouts (boots/abilities) don't exist at Tier 1 -- every Tier 1 fight is basics-only -- so
 // role teams, which are defined partly by loadout, only start at Tier 2.
@@ -75,8 +76,10 @@ function pickOne(rng, arr) {
 }
 
 // One fighter's role-themed loadout: boots fixed by the role; slot 3/4 and the Special picked at
-// random from the role's theme, restricted to what this specific class/affinity actually offers.
-function buildRoleLoadout(role, aff, rng) {
+// random from the role's theme, restricted to what this specific class/affinity actually offers --
+// and only once the tier's AI kit schedule allows them (KIT_TIER_UNLOCKS: Slot 3 from Tier 3, Slot 4
+// from Tier 4, Special from Tier 5), the same as every other opponent (rosterGenerator.js's slotFor).
+function buildRoleLoadout(role, aff, rng, tier) {
   const def = COIN_LADDERS[role];
   const cls = classOfAffinity(aff);
   const opts = abilityOptions({ cls, aff });
@@ -90,11 +93,13 @@ function buildRoleLoadout(role, aff, rng) {
     const chosen = pickOne(rng, pool.length ? pool : opts.slot3choices);
     slot3 = chosen ? chosen.id : null;
   }
+  const slot4 = pickOne(rng, availableIds(opts.slot4choices, def.slot4));
+  const special = pickOne(rng, availableIds(opts.specialChoices, def.special));
   return {
     cls, aff, boots: def.boots,
-    slot3,
-    slot4: pickOne(rng, availableIds(opts.slot4choices, def.slot4)),
-    special: pickOne(rng, availableIds(opts.specialChoices, def.special)),
+    slot3: tier >= KIT_TIER_UNLOCKS.slot3 ? slot3 : null,
+    slot4: tier >= KIT_TIER_UNLOCKS.slot4 ? slot4 : null,
+    special: tier >= KIT_TIER_UNLOCKS.special ? special : null,
     basicsOnly: false,
   };
 }
@@ -112,7 +117,7 @@ function generateCoinLadderTeam(role, tier, rng = Math.random) {
   const inRole = shuffle(rng, def.affinities).slice(0, Math.min(tier, def.affinities.length));
   const outsidePool = Object.values(CLASSES).flatMap((c) => c.affinities).filter((aff) => !def.affinities.includes(aff));
   const fillers = shuffle(rng, outsidePool).slice(0, Math.max(0, tier - inRole.length));
-  return [...inRole, ...fillers].map((aff) => buildRoleLoadout(role, aff, rng));
+  return [...inRole, ...fillers].map((aff) => buildRoleLoadout(role, aff, rng, tier));
 }
 
 module.exports = { COIN_LADDER_MIN_TIER, COIN_LADDERS, COIN_ROLES, COIN_PAYOUT_PER_TIER, coinPayout, tokenCost, generateCoinLadderTeam };

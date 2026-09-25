@@ -6,7 +6,7 @@
 // already proven correct in capture_battle.js, just returning a plain result object instead of
 // writing a JSON file.
 const { makeFighter, abilityOptions, scoreAiCandidates } = require("./harness.js");
-const { resolveTeamTurn, resolveActionId } = require("./scenario.js");
+const { resolveTeamTurn, resolveActionId, CURRENT_RULES } = require("./scenario.js");
 const { chooseTacticsAction } = require("./tactics.js");
 const { kitLocked } = require("./tiers.js");
 
@@ -15,18 +15,33 @@ const { kitLocked } = require("./tiers.js");
 // this is what schema.sql's turn_log_json comment already promises ("matches the shape
 // capture_battle.js already produces") but wasn't actually true until this was added.
 //
-// `persists`: non-volatile -- survives switching out (only Cleanse removes it). The rest are
-// volatile and clear on switch-out. replayFormat.js's PERSISTENT_STATUSES mirrors this for the
-// pages' status chips; tests/tests.js checks the two agree.
+// `lasts`: how the status ends --
+//   "switch"   volatile: cleared when the fighter switches out (scenario.js VOLATILE_STATUS_KEYS)
+//   "cleanse"  non-volatile: survives switching, only Cleanse removes it
+//   "nextMove" a primed effect, used up by the fighter's next move
+//   "burn"     damage over the next few turns, then it burns out
+// `buff`: a positive status (Purge's targets) rather than a debuff. `persists` = survives a switch.
+// replayFormat.js's STATUS_META mirrors label -> {lasts, buff} for the pages' chips; tests/tests.js
+// checks the two agree, and that the "switch" set is exactly what switching out clears.
 const STATUS_FLAGS = [
-  { key: "frozen", label: "Frozen", persists: true },
-  { key: "stunnedActive", label: "Stunned", persists: true },
-  { key: "chilled", label: "Chilled", persists: false },
-  { key: "slowActive", label: "Slowed", persists: false },
-  { key: "hamstrungActive", label: "Hamstrung", persists: false },
-  { key: "grappleActive", label: "Grappled", persists: false },
-  { key: "toxinActive", label: "Toxin", persists: true },
-];
+  { key: "frozen", label: "Frozen", lasts: "cleanse" },
+  { key: "stunnedActive", label: "Stunned", lasts: "cleanse" },
+  { key: "toxinActive", label: "Toxin", lasts: "cleanse" },
+  { key: "chilled", label: "Chilled", lasts: "switch" },
+  { key: "slowActive", label: "Slowed", lasts: "switch" },
+  { key: "hamstrungActive", label: "Hamstrung", lasts: "switch" },
+  { key: "grappleActive", label: "Grappled", lasts: "switch" },
+  { key: "burnTurnsLeft", label: "Burning", lasts: "burn" },
+  { key: "hasteActive", label: "Haste", lasts: "switch", buff: true },
+  { key: "berserkActive", label: "Berserk", lasts: "switch", buff: true },
+  { key: "fierceActive", label: "Fierce", lasts: "switch", buff: true },
+  { key: "insanityActive", label: "Insanity", lasts: "switch", buff: true },
+  { key: "toughenActive", label: "Toughen", lasts: "switch", buff: true },
+  { key: "invincibleActive", label: "Invincible", lasts: "switch", buff: true },
+  { key: "braceArmed", label: "Braced", lasts: "nextMove", buff: true },
+  { key: "mysticArmed", label: "Mystic", lasts: "nextMove", buff: true },
+  { key: "vampirismPending", label: "Vampirism", lasts: "nextMove", buff: true },
+].map((s) => ({ ...s, buff: !!s.buff, persists: s.lasts !== "switch" }));
 function statusTagsFor(fighter) {
   return STATUS_FLAGS.filter(({ key }) => fighter[key]).map(({ label }) => label);
 }
@@ -227,7 +242,9 @@ function runBattleFromTeams(teamL, activeL, teamR, activeR, maxTurns = 60) {
 // battle, or the carried-over finalTeamL/finalTeamR of a ladder-streak Push leg) -- NOT the
 // slimmed-down snapshotSide() shape, which drops fields (boots, slot ids, tacticsRules, ...)
 // this needs to resolve actions and speed correctly.
-function replayBattleFromLog(teamL, activeL, teamR, activeR, actionLog) {
+// `rules`: the battle-rules version the battle was FOUGHT under (scenario.js CURRENT_RULES) -- a saved
+// battle replays under its own version, so a later rules change can't rewrite old fights.
+function replayBattleFromLog(teamL, activeL, teamR, activeR, actionLog, rules = CURRENT_RULES) {
   const initial = { left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) };
   const fullLog = [];
   const turnRecords = [];
@@ -242,7 +259,7 @@ function replayBattleFromLog(teamL, activeL, teamR, activeR, actionLog) {
     const A = resolveSubmittedActionId(a, teamL[activeL]); // was chooseAction(...) in a live battle
     const B = resolveSubmittedActionId(b, teamR[activeR]); // was chooseAction(...) in a live battle
     let mid = null;
-    const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn, (m) => { mid = m; }, first || undefined); // forcedFirstSide added
+    const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn, (m) => { mid = m; }, first || undefined, rules); // forcedFirstSide added
     const half = mid ? {
       firstSide: mid.firstSide, log: mid.logSoFar,
       left: snapshotSide(mid.teamL, mid.activeL), right: snapshotSide(mid.teamR, mid.activeR),
