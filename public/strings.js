@@ -24,6 +24,7 @@ const STRINGS = {
     subbrand: "Nexus",
     tagline: "10 affinities. One arena.",
     join: "Join the Fray",
+    playAsGuest: "or play as a guest",
     domain: "tenfold.nexus",
   },
 
@@ -38,6 +39,16 @@ const STRINGS = {
     submitSignupLoading: "Creating account…",
     submitLogin: "Log In",
     submitLoginLoading: "Logging in…",
+    // Guest mode of the auth card (POST /guest): consent only, no name or password yet.
+    headingGuest: "Play as a guest",
+    subtitleGuest: "Jump straight in. Your progress is kept in this browser; save your account from Settings any time to keep it for good.",
+    submitGuest: "Start Playing",
+    submitGuestLoading: "Starting…",
+    errorAgeNotConfirmedGuest: "You must confirm you are 13 or older to play.",
+    errorPolicyNotAgreedGuest: "You must agree to the Privacy Policy to play.",
+    guestToSignupPrompt: "Want an account right away? ",
+    guestPrompt: "Just looking? ",
+    guestLink: "Play as a guest",
     headingSignup: "Create your account",
     headingLogin: "Welcome back",
     subtitleSignup: "Takes about ten seconds.",
@@ -73,7 +84,7 @@ const STRINGS = {
       { title: "What we collect", body: "Your username and a password — we only ever store a salted hash of it, never the password itself. Your coin and token balances, tier and level progress, and the characters you build (class, affinity, boots, and ability choices). The full turn-by-turn result of every battle you fight. Anything you post in the shared chat room, stored with your username and a timestamp — chat is visible to every other player, so treat it that way. The buy and sell orders you place and the trades you complete on the token market. A signed login token is kept in your own browser's storage to keep you logged in; we don't use tracking cookies and we don't log your IP address." },
       { title: "Why we collect it", body: "Every piece of data above exists to run the game itself — your account, your team, your progress, the market, the chat room. None of it is used for advertising, and none of it is sold or given to anyone else." },
       { title: "Who we share it with", body: "Nobody. We don't share, sell, or disclose your data to third parties. If that ever changes, this policy changes first, before we do it." },
-      { title: "How long we keep it", body: "For as long as your account exists. We don't currently delete inactive accounts automatically — your data stays until you ask us to remove it." },
+      { title: "How long we keep it", body: "For as long as your account exists. Saved accounts are never deleted automatically — your data stays until you ask us to remove it. Guest accounts (played without a username and password) are deleted automatically after 30 days without play." },
       { title: "Your rights", body: "You can change your password at any time from Settings. You can permanently delete your account, also from Settings — doing so erases your characters, battle history, and chat messages outright. Trades you've completed stay on record (the other trader's own history shouldn't disappear because you deleted your account), but your identity is removed from them first, so nothing left behind can be traced back to you." },
       { title: "Who this is for", body: "The Game is not intended for players under 13. If we learn an account belongs to someone younger, we'll remove it." },
       { title: "Changes to this policy", body: "If this policy changes in a way that matters, we'll make that clear the next time you log in, not just quietly edit this page." },
@@ -99,6 +110,9 @@ const STRINGS = {
     sectionLabel: "Battle",
     tierLevel: (tier, level) => `Tier ${tier}, Level ${level}`,
     fightCampaign: "Fight Campaign",
+    // A manual battle picked while the ring runs is held by the page and starts when the ring ends.
+    manualQueuedKind: (label) => `Manual ${label}`,
+    manualQueuedNotice: (label) => `${label} queued — it starts the moment the ring finishes. Keep this tab open.`,
     farmLadder: (cls) => `Farm ${cls} Ladder`,
     browseSectionLabel: "Menu",
     navMarket: "Market",
@@ -655,6 +669,19 @@ const STRINGS = {
       { title: "Tactics: automating a fighter", body: "From level 11, a fighter can follow Tactics: a list of rules, each pairing a condition (like \"self HP below 30%\") with an action (like \"use Slot 2\"). Rules are checked in order every turn. If none match, the fighter uses Slot 1. Every account starts with one free rule slot and no conditions or actions; buy those on the Tactics screen. Conditions cost 100-250 coin, actions 150-300, and four more rule slots cost 200, 400, 700 and 1100. A custom fallback action, replacing Slot 1, costs 300." },
       { title: "Team slots and recruiting", body: "Your tier sets your team size, up to 5 fighters. Your first fighter is free. After you beat the Tier 1 boss, you can recruit more for 1000 coin each from the roster panel. New recruits start at level 1." },
     ],
+  },
+
+  // Guest accounts (index.js POST /guest and /account/claim).
+  guest: {
+    banner: "You're playing as a guest. Your progress lives in this browser until you save your account.",
+    bannerButton: "Save account",
+    saveSectionLabel: "Save your account",
+    saveIntro: "Pick a username and password to keep this account for good. Your fighters and progress stay. Saving also unlocks the market, chat and duels.",
+    saveButton: "Save Account",
+    chatLocked: "Save your account to chat",
+    marketLocked: "Save your account (Settings) to place orders.",
+    duelLocked: "Save your account (Settings) to duel",
+    logoutWarning: "You're playing as a guest. Logging out loses this account for good unless you save it first. Log out anyway?",
   },
 
   settings: {

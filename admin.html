@@ -145,6 +145,8 @@
         <div class="panel">
           <h3>Recent errors</h3>
           <div class="errors" id="errors-list"><div class="empty">No errors recorded this run.</div></div>
+          <h3 style="margin-top:18px">Slow requests</h3>
+          <div class="errors" id="slow-list"><div class="empty">No slow requests this run.</div></div>
         </div>
       </div>
     </div>
@@ -320,6 +322,17 @@ function render(data) {
           <div class="msg">${esc(e.message)}</div>
         </div>`).join("")
     : `<div class="empty">No errors recorded this run.</div>`;
+
+  // Requests over the server's slow threshold, newest first -- the same entries as pm2's "[slow]" log lines.
+  const slowList = document.getElementById("slow-list");
+  const slow = data.slow || [];
+  slowList.innerHTML = slow.length
+    ? slow.map((s) => `
+        <div class="error-row">
+          <span class="time">${fmtTime(s.t)}</span>
+          <span class="path">${s.ms}ms · ${esc(s.method)} ${esc(s.route)} → ${s.status}${s.userId ? ` · user ${s.userId}` : ""}</span>
+        </div>`).join("")
+    : `<div class="empty">No requests over ${data.slowThresholdMs || 500}ms this run.</div>`;
 }
 
 let pollTimer = null;
@@ -415,7 +428,7 @@ function renderPlayerDetail(data) {
       <td>${esc(c.name || (c.aff + " " + c.cls))}<span class="badge">${esc(c.cls)}/${esc(c.aff)}</span></td>
       <td class="num">${c.level}</td>
       <td>${c.slot_position != null ? "Active #" + esc(String(c.slot_position)) : "Bench"}</td>
-      <td>${esc(c.boots || "—")}</td>
+      <td>${c.level >= 11 ? esc(c.boots || "—") : '<span class="empty">— (unlocks at 11)</span>'}</td>
     </tr>`).join("") : `<tr><td colspan="4" class="empty">No characters yet.</td></tr>`;
 
   const battleRows = battles.length ? battles.map((b) => `

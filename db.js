@@ -14,6 +14,12 @@ const db = new DatabaseSync(DB_PATH);
 // several times a second per open tab -- without this, concurrent requests from just one active
 // player, let alone several, could intermittently 500 on an ordinary write.
 db.exec("PRAGMA journal_mode = WAL");
+// NORMAL is the standard pairing with WAL: commits no longer wait for the disk to flush (the WAL is
+// synced at checkpoints instead). The default, FULL, fsync'd every write -- on this Windows host a
+// single INSERT sometimes took hundreds of ms, and since the server is single-threaded, every player
+// waited. Trade-off: a power cut or OS crash can lose the last moments of writes (never corrupts the
+// database); a server crash or restart loses nothing.
+db.exec("PRAGMA synchronous = NORMAL");
 db.exec("PRAGMA busy_timeout = 5000");
 db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
 
@@ -169,6 +175,12 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   // the past marks when they left. Everyone else counts as active now.
   const now = new Date().toISOString();
   db.prepare("UPDATE users SET last_active_at = CASE WHEN cooldown_ends_at IS NOT NULL AND cooldown_ends_at < ? THEN cooldown_ends_at ELSE ? END").run(now, now);
+})();
+
+// One-time migration adding users.is_guest (see schema.sql) -- existing accounts are all real ones.
+(function migrateIsGuestColumn() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  if (!cols.some((c) => c.name === "is_guest")) db.exec("ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0");
 })();
 
 // One-time migration adding users.manual_coin_escrow (see schema.sql) -- nullable, plain ADD COLUMN.

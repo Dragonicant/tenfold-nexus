@@ -18,6 +18,24 @@
         "set PORT=3011&& node index.js"
       ],
       "port": 3011
+    },
+    {
+      "name": "test-3011-admin",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set PORT=3011&& set ADMIN_TOKEN=localtestadmin&& node index.js"
+      ],
+      "port": 3011
+    },
+    {
+      "name": "test-3011-slowlog",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set PORT=3011&& set ADMIN_TOKEN=localtestadmin&& set SLOW_REQUEST_MS=1&& node index.js"
+      ],
+      "port": 3011
     }
   ]
 }

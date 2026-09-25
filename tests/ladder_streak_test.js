@@ -24,7 +24,7 @@ function check(name, cond, detail) {
   if (cond) { passed++; } else { failed++; console.log(`FAIL: ${name}${detail ? " -- " + detail : ""}`); }
 }
 
-const BASE = "http://localhost:3001";
+const BASE = process.env.BASE || "http://localhost:3001";
 async function signup(username) {
   const res = await fetch(`${BASE}/signup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: "password123" }) });
   const data = await res.json();

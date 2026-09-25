@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- auth.js's requireAuth). Idle-repeat stops auto-firing once a ring would fire more than
   -- MAX_CATCHUP_MS (game/ladderStreaks.js) after this -- the offline limit.
   last_active_at TEXT,
+  -- 1 = a guest account (POST /guest): generated name, no usable password, no market/chat/duels,
+  -- deleted after 30 days without play. POST /account/claim turns it into a normal account (0).
+  is_guest INTEGER NOT NULL DEFAULT 0,
   -- Tokens a live MANUAL coin run spent on entry, as JSON {token, amount}, while that fight is
   -- still in progress (manual fights live only in server memory). Cleared when the fight ends,
   -- is forfeited, or is replaced by another manual battle; still set at boot = the restart killed

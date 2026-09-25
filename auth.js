@@ -49,8 +49,12 @@ async function verifyPassword(password, hash, salt) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function signToken(payload) {
-  const body = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + TOKEN_TTL_MS })).toString("base64url");
+// Guests have no password to log back in with, so their tokens last as long as the account itself
+// (unplayed guests are deleted after 30 days) and GET /me hands them a fresh one as they play.
+const GUEST_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function signToken(payload, ttlMs = TOKEN_TTL_MS) {
+  const body = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + ttlMs })).toString("base64url");
   const sig = crypto.createHmac("sha256", TOKEN_SECRET).update(body).digest("base64url");
   return `${body}.${sig}`;
 }
@@ -81,6 +85,7 @@ function requireAuth(req, res, next) {
   const user = get("SELECT token_version, last_active_at, cooldown_ends_at FROM users WHERE id = ?", [payload.userId]);
   if (!user || user.token_version !== (payload.tv || 0)) return res.status(401).json({ error: "Not authenticated", code: "session_expired" });
   req.userId = payload.userId;
+  req.tokenExp = payload.exp;
   // Marks the player active (the offline limit counts from here -- see schema.sql's
   // users.last_active_at). An open tab's polling keeps it fresh; at most one write a minute.
   // NOT while rings are still overdue: this runs before the route's settleAccount, which has to
@@ -94,4 +99,4 @@ function requireAuth(req, res, next) {
   next();
 }
 
-module.exports = { hashPassword, verifyPassword, signToken, verifyToken, requireAuth };
+module.exports = { hashPassword, verifyPassword, signToken, verifyToken, requireAuth, GUEST_TOKEN_TTL_MS };

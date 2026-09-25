@@ -133,6 +133,16 @@
     border: none; border-radius: 2px; cursor: pointer; transition: background-color 0.15s;
   }
   .landing-join:hover { background: var(--landing-accent-hover); }
+  .guest-banner {
+    display: flex; align-items: center; justify-content: center; gap: 12px; padding: 7px 16px;
+    background: var(--amber-dim); border-bottom: 1px solid var(--amber); color: var(--amber); font-size: 0.82rem;
+  }
+  .guest-banner button { width: auto; margin: 0; padding: 4px 12px; font-size: 0.78rem; }
+  .landing-guest {
+    margin-top: 12px; padding: 6px 12px; font-size: 13px; letter-spacing: 0.05em; color: var(--landing-muted);
+    background: none; border: none; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+  }
+  .landing-guest:hover { color: var(--landing-accent); }
   .landing-domain { position: absolute; bottom: 40px; font-size: 13px; letter-spacing: 0.15em; color: var(--landing-muted); }
 
   .auth-stack {
@@ -935,7 +945,7 @@ async function api(path, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.code === "session_expired" && token) handleSessionExpired();
   if (res.status === 503 && data.code === "maintenance") showUpdatingOverlay();
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) { const err = new Error(data.error || `Request failed (${res.status})`); err.status = res.status; throw err; }
   return data;
 }
 // The game server is restarting for an update: gateway.js (the production front door) answers
@@ -1016,6 +1026,7 @@ function landingHero(authStack, focusOnJoin) {
     el("div", { class: "landing-subbrand" }, [el("span", { class: "rule" }), el("span", { class: "word" }, S.subbrand), el("span", { class: "rule" })]),
     el("p", { class: "landing-tagline" }, S.tagline),
     joinBtn,
+    el("button", { type: "button", class: "landing-guest", onclick: () => renderAuthScreen("guest") }, S.playAsGuest),
     el("div", { class: "landing-domain" }, S.domain),
   ]);
   joinBtn.addEventListener("click", () => {
@@ -1042,6 +1053,9 @@ function renderAuthScreen(mode = "login", { landing = false } = {}) {
   root.innerHTML = "";
 
   const isSignup = mode === "signup";
+  // "guest": no username or password -- just the same two consent checkboxes signup requires, then
+  // POST /guest makes an account to play on straight away (saved for real later from Settings).
+  const isGuest = mode === "guest";
   const errorBox = el("div", { class: "error-box" });
   const usernameInput = el("input", { type: "text", id: "username", autocomplete: "username", placeholder: isSignup ? STRINGS.auth.usernamePlaceholderSignup : STRINGS.auth.usernamePlaceholder, ...(isSignup ? { maxlength: "20" } : {}) });
   const passwordInput = el("input", { type: "password", id: "password", autocomplete: isSignup ? "new-password" : "current-password", placeholder: isSignup ? STRINGS.auth.passwordPlaceholderSignup : STRINGS.auth.passwordPlaceholderLogin });
@@ -1050,7 +1064,9 @@ function renderAuthScreen(mode = "login", { landing = false } = {}) {
     passwordInput.type = showing ? "password" : "text";
     toggleBtn.textContent = showing ? STRINGS.auth.passwordShow : STRINGS.auth.passwordHide;
   }}, STRINGS.auth.passwordShow);
-  const submitBtn = el("button", { class: "primary" }, isSignup ? STRINGS.auth.submitSignup : STRINGS.auth.submitLogin);
+  const submitIdle = isGuest ? STRINGS.auth.submitGuest : isSignup ? STRINGS.auth.submitSignup : STRINGS.auth.submitLogin;
+  const submitBusy = isGuest ? STRINGS.auth.submitGuestLoading : isSignup ? STRINGS.auth.submitSignupLoading : STRINGS.auth.submitLoginLoading;
+  const submitBtn = el("button", { class: "primary" }, submitIdle);
 
   // Signup-only consent checkboxes -- age confirmation and policy agreement are both required
   // before an account can be created, not just encouraged; see [[feedback-legal-compliance]].
@@ -1065,13 +1081,25 @@ function renderAuthScreen(mode = "login", { landing = false } = {}) {
   }
   function setLoading(loading) {
     submitBtn.disabled = loading;
-    submitBtn.textContent = loading
-      ? (isSignup ? STRINGS.auth.submitSignupLoading : STRINGS.auth.submitLoginLoading)
-      : (isSignup ? STRINGS.auth.submitSignup : STRINGS.auth.submitLogin);
+    submitBtn.textContent = loading ? submitBusy : submitIdle;
   }
 
   async function submit() {
     setError("");
+    if (isGuest) {
+      if (!ageCheckbox.checked) return setError(STRINGS.auth.errorAgeNotConfirmedGuest);
+      if (!agreeCheckbox.checked) return setError(STRINGS.auth.errorPolicyNotAgreedGuest);
+      setLoading(true);
+      try {
+        const data = await api("/guest", { method: "POST" });
+        localStorage.setItem(TOKEN_KEY, data.token);
+        enterGame(data.user);
+      } catch (e) {
+        setError(e.message);
+        setLoading(false);
+      }
+      return;
+    }
     const username = usernameInput.value.trim();
     const password = passwordInput.value;
     if (username.length < 3) return setError(STRINGS.auth.errorUsernameTooShort);
@@ -1093,7 +1121,20 @@ function renderAuthScreen(mode = "login", { landing = false } = {}) {
   submitBtn.addEventListener("click", submit);
   [usernameInput, passwordInput].forEach((input) => input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); }));
 
-  const card = el("div", { class: "card" }, [
+  const consentFields = [
+    el("div", { class: "checkbox-field" }, [ageCheckbox, el("label", { for: "age-confirm" }, STRINGS.auth.ageConfirmLabel)]),
+    el("div", { class: "checkbox-field" }, [agreeCheckbox, el("label", { for: "agree-policy" }, [STRINGS.auth.agreePolicyPrefix, el("a", { onclick: (e) => { e.preventDefault(); e.stopPropagation(); renderPrivacyScreen(mode); } }, STRINGS.auth.agreePolicyLinkText), STRINGS.auth.agreePolicySuffix])]),
+  ];
+  const card = isGuest ? el("div", { class: "card" }, [
+    el("h1", {}, [el("span", { html: icon("swords", 18) }), STRINGS.auth.headingGuest]),
+    el("p", { class: "subtitle" }, STRINGS.auth.subtitleGuest),
+    errorBox,
+    ...consentFields,
+    submitBtn,
+    el("div", { class: "switch-mode" }, [STRINGS.auth.guestToSignupPrompt, el("a", { onclick: () => renderAuthScreen("signup") }, STRINGS.auth.switchToSignupLink)]),
+    el("div", { class: "switch-mode" }, [STRINGS.auth.switchToLoginPrompt, el("a", { onclick: () => renderAuthScreen("login") }, STRINGS.auth.switchToLoginLink)]),
+    el("div", { class: "switch-mode" }, [el("a", { onclick: () => renderPrivacyScreen(mode) }, STRINGS.auth.privacyPolicyLink)]),
+  ]) : el("div", { class: "card" }, [
     el("h1", {}, [el("span", { html: icon("swords", 18) }), isSignup ? STRINGS.auth.headingSignup : STRINGS.auth.headingLogin]),
     el("p", { class: "subtitle" }, isSignup ? STRINGS.auth.subtitleSignup : STRINGS.auth.subtitleLogin),
     errorBox,
@@ -1110,6 +1151,7 @@ function renderAuthScreen(mode = "login", { landing = false } = {}) {
     el("div", { class: "switch-mode" }, isSignup
       ? [STRINGS.auth.switchToLoginPrompt, el("a", { onclick: () => renderAuthScreen("login") }, STRINGS.auth.switchToLoginLink)]
       : [STRINGS.auth.switchToSignupPrompt, el("a", { onclick: () => renderAuthScreen("signup") }, STRINGS.auth.switchToSignupLink)]),
+    el("div", { class: "switch-mode" }, [STRINGS.auth.guestPrompt, el("a", { onclick: () => renderAuthScreen("guest") }, STRINGS.auth.guestLink)]),
     el("div", { class: "switch-mode" }, [el("a", { onclick: () => renderPrivacyScreen(mode) }, STRINGS.auth.privacyPolicyLink)]),
   ]);
   const stack = el("div", { class: "auth-stack" }, [
@@ -1118,6 +1160,7 @@ function renderAuthScreen(mode = "login", { landing = false } = {}) {
   ]);
   root.appendChild(stack);
   if (landing) root.appendChild(landingHero(stack, usernameInput));
+  else if (isGuest) submitBtn.focus();
   else usernameInput.focus();
 }
 
@@ -1577,6 +1620,10 @@ function renderDashboard(user) {
   const root = document.getElementById("root");
   root.innerHTML = "";
   let state = { user, roster: [] };
+  // A guest (POST /guest) plays normally but can't use the market, chat or duels until it saves its
+  // account from Settings (the server enforces this too -- see requireFullAccount). Saving re-renders
+  // the dashboard, so this never changes during one render.
+  const isGuest = !!user.is_guest;
   let cooldownEndsAtMs = null; // set by renderCooldown; drives the ring's per-second tick and the "ask the server what happened" poll below
   let lastSeenBattleId = null; // set by refreshAll; lets the passive polls notice a battle that resolved on its own (see playAutoReplay)
   let expandedCharId = null;
@@ -1611,6 +1658,7 @@ function renderDashboard(user) {
   // Idle-game repeat: picking Campaign/a ladder keeps re-attempting it every time the ring ends
   // until this is pressed (see the server's repeat handling in settleAccount).
   cooldownWidget.querySelector(".stop-repeat").addEventListener("click", async () => {
+    queuedManual = null;
     try { await api("/repeat/stop", { method: "POST" }); } catch { /* nothing to stop */ }
     refreshAll().catch(() => {});
   });
@@ -1637,6 +1685,11 @@ function renderDashboard(user) {
   // re-polled every second. The last known offset covers any response that lacks serverNow.
   let serverClockOffsetMs = 0;
   let currentCooldown = null; // the last cooldown drawn -- guardedFightStart reads its `repeat`
+  // A manual battle picked while the ring runs: the server can't queue one (nobody's there to play
+  // it if it fired unattended), so the PAGE holds it and the ring tick starts it the moment the
+  // ring ends. { mode, cls } | null. Lives only in this tab -- close it and nothing fires.
+  let queuedManual = null;
+  const manualQueueLabel = (q) => STRINGS.battle.manualQueuedKind(queuedActionLabel({ kind: q.mode, cls: q.cls || null }));
   function renderCooldown(cooldown) {
     currentCooldown = cooldown || null;
     if (cooldown && cooldown.serverNow) serverClockOffsetMs = Date.parse(cooldown.serverNow) - Date.now();
@@ -1647,8 +1700,9 @@ function renderDashboard(user) {
       return;
     }
     cooldownWidget.classList.add("active");
-    cooldownWidget.classList.toggle("repeating", !!cooldown.repeat);
-    cooldownQueuedLabel.textContent = cooldown.repeat ? STRINGS.ladderStreak.ringRepeatingLabel(queuedActionLabel(cooldown.repeat))
+    cooldownWidget.classList.toggle("repeating", !!cooldown.repeat || !!queuedManual);
+    cooldownQueuedLabel.textContent = queuedManual ? STRINGS.ladderStreak.ringQueuedLabel(manualQueueLabel(queuedManual))
+      : cooldown.repeat ? STRINGS.ladderStreak.ringRepeatingLabel(queuedActionLabel(cooldown.repeat))
       : cooldown.queued ? STRINGS.ladderStreak.ringQueuedLabel(queuedActionLabel(cooldown.queued)) : "";
     cooldownWidget.title = STRINGS.ladderStreak.ringRunningTitle(formatCountdown(cooldownEndsAtMs - Date.now()));
     tickCooldownVisual();
@@ -1755,6 +1809,7 @@ function renderDashboard(user) {
   let fightStartInFlight = false;
   async function guardedFightStart(kind, cls, start) {
     if (fightStartInFlight) return;
+    queuedManual = null; // picking an auto fight replaces a queued manual one
     const rep = currentCooldown && cooldownEndsAtMs !== null && currentCooldown.repeat;
     if (rep && rep.kind === kind && (rep.cls || null) === (cls || null)) {
       setCenterView("activity");
@@ -1765,19 +1820,31 @@ function renderDashboard(user) {
     fightStartInFlight = true;
     try { await start(); } finally { fightStartInFlight = false; }
   }
+  // Manual mode mid-ring: queue it here (see queuedManual) and stop the idle repeat, so the next
+  // thing the ring does is hand the player their manual fight. Otherwise start it right away.
+  async function requestManualBattle(mode, cls) {
+    if (cooldownEndsAtMs === null || Date.now() >= cooldownEndsAtMs) return startManualBattle(mode, cls);
+    queuedManual = { mode, cls: cls || null };
+    try { await api("/repeat/stop", { method: "POST" }); } catch { /* nothing was repeating */ }
+    setCenterView("activity");
+    battleError.classList.remove("show");
+    battleResult.innerHTML = "";
+    battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.battle.manualQueuedNotice(manualQueueLabel(queuedManual))));
+    refreshAll().catch(() => {}); // redraws the ring with the queued label (and drops the repeat's)
+  }
   campaignBtn.addEventListener("click", () => {
-    if (manualModeCheckbox.checked) startManualBattle("campaign");
+    if (manualModeCheckbox.checked) requestManualBattle("campaign");
     else guardedFightStart("campaign", null, () => runAttempt("/campaign/attempt", campaignBtn));
   });
   for (const cls of LADDER_CLASSES) ladderBtns[cls].addEventListener("click", () => {
     // Auto-resolve ladder farming now goes through the streak/tick system (see
     // ladder-streak-system-spec.md) instead of the old single-fight endpoint -- manual (turn-by-
     // turn) mode is untouched for now, that integration is a separate, not-yet-built piece.
-    if (manualModeCheckbox.checked) startManualBattle("ladder", cls);
+    if (manualModeCheckbox.checked) requestManualBattle("ladder", cls);
     else guardedFightStart("ladder", cls, () => startStreakLadder(cls));
   });
   for (const role of COIN_ROLES) coinBtns[role].addEventListener("click", () => {
-    if (manualModeCheckbox.checked) startManualBattle("coin", role);
+    if (manualModeCheckbox.checked) requestManualBattle("coin", role);
     else guardedFightStart("coin", role, () => startCoinLadder(role));
   });
 
@@ -1817,6 +1884,10 @@ function renderDashboard(user) {
     title: STRINGS.chat.inputTooltip,
   });
   const chatSendBtn = el("button", { class: "primary" }, STRINGS.chat.sendButton);
+  if (isGuest) {
+    chatInput.disabled = true; chatSendBtn.disabled = true;
+    chatInput.placeholder = STRINGS.guest.chatLocked;
+  }
   let lastMessageId = 0;
   let chatLoaded = false;
 
@@ -2104,7 +2175,7 @@ function renderDashboard(user) {
     el("div", { class: "market-tabs" }, MARKET_TOKEN_TYPES.map((t) => marketTabButtons[t])),
     marketLastTrade,
     el("div", { class: "market-book" }, [marketSellCol, marketBuyCol]), // sells left, buys right
-    el("div", { class: "market-form" }, [
+    isGuest ? el("p", { class: "hint" }, STRINGS.guest.marketLocked) : el("div", { class: "market-form" }, [
       el("div", { class: "side-toggle" }, [sideBuyBtn, sideSellBtn]),
       el("div", { class: "field-small" }, [el("label", {}, STRINGS.market.quantityLabel), qtyInput]),
       el("div", { class: "field-small" }, [el("label", {}, STRINGS.market.priceLabel), priceInput]),
@@ -2361,9 +2432,10 @@ function renderDashboard(user) {
     deleteConfirmPwInput.value = "";
     deleteError.classList.remove("show");
   });
+  if (isGuest) deleteConfirmPwInput.parentElement.style.display = "none"; // a guest has no password
   deleteConfirmBtn.addEventListener("click", async () => {
     deleteError.classList.remove("show");
-    if (!deleteConfirmPwInput.value) {
+    if (!isGuest && !deleteConfirmPwInput.value) {
       deleteError.textContent = STRINGS.settings.errorDeletePasswordRequired;
       deleteError.classList.add("show");
       return;
@@ -2391,8 +2463,40 @@ function renderDashboard(user) {
     privacyToggleBtn.textContent = show ? STRINGS.settings.privacyHideButton : STRINGS.settings.privacyShowButton;
   });
 
-  const settingsPanel = el("div", { class: "panel" }, [
-    sectionLabel("settings", STRINGS.settings.sectionLabel),
+  // ---- Guest only: "Save your account" (POST /account/claim) in place of the password change --
+  // same account row, so everything they've played so far stays. ----
+  const claimNameInput = el("input", { type: "text", maxlength: "20", placeholder: STRINGS.auth.usernamePlaceholderSignup, autocomplete: "username" });
+  const claimPwInput = el("input", { type: "password", placeholder: STRINGS.settings.newPasswordPlaceholder, autocomplete: "new-password" });
+  const claimConfirmInput = el("input", { type: "password", placeholder: STRINGS.settings.confirmPasswordPlaceholder, autocomplete: "new-password" });
+  const claimError = el("div", { class: "error-box" });
+  const claimBtn = el("button", { class: "primary" }, STRINGS.guest.saveButton);
+  claimBtn.addEventListener("click", async () => {
+    claimError.classList.remove("show");
+    const username = claimNameInput.value.trim();
+    const fail = (msg) => { claimError.textContent = msg; claimError.classList.add("show"); };
+    if (username.length < 3) return fail(STRINGS.auth.errorUsernameTooShort);
+    if (claimPwInput.value.length < 6) return fail(STRINGS.auth.errorPasswordTooShort);
+    if (claimPwInput.value !== claimConfirmInput.value) return fail(STRINGS.settings.errorPasswordMismatch);
+    claimBtn.disabled = true;
+    try {
+      const data = await api("/account/claim", { method: "POST", body: JSON.stringify({ username, password: claimPwInput.value }) });
+      localStorage.setItem(TOKEN_KEY, data.token);
+      const fresh = await api("/me");
+      renderDashboard(fresh.user);
+    } catch (e) {
+      fail(e.message);
+      claimBtn.disabled = false;
+    }
+  });
+  const accountSection = isGuest ? [
+    el("label", { class: "section-label", style: "margin-top:22px" }, STRINGS.guest.saveSectionLabel),
+    el("p", { class: "hint" }, STRINGS.guest.saveIntro),
+    el("div", { class: "field" }, [claimNameInput]),
+    el("div", { class: "field" }, [claimPwInput]),
+    el("div", { class: "field" }, [claimConfirmInput]),
+    claimError,
+    claimBtn,
+  ] : [
     el("label", { class: "section-label", style: "margin-top:22px" }, STRINGS.settings.changePasswordSectionLabel),
     el("div", { class: "field" }, [currentPwInput]),
     el("div", { class: "field" }, [newPwInput]),
@@ -2400,6 +2504,10 @@ function renderDashboard(user) {
     settingsSuccess,
     settingsError,
     changePwBtn,
+  ];
+  const settingsPanel = el("div", { class: "panel" }, [
+    sectionLabel("settings", STRINGS.settings.sectionLabel),
+    ...accountSection,
     el("label", { class: "section-label", style: "margin-top:26px" }, [el("span", { html: icon("guide", 13) }), STRINGS.settings.privacyPolicySectionLabel]),
     privacyToggleBtn,
     privacyBody,
@@ -2566,7 +2674,9 @@ function renderDashboard(user) {
     step();
   }
 
-  async function startManualBattle(mode, cls) {
+  // Returns false only when a queued start should be retried: `fromQueue` = fired by the ring tick
+  // for a queued manual battle, where a 409 just means the server's ring hasn't quite ended yet.
+  async function startManualBattle(mode, cls, { fromQueue = false } = {}) {
     setCenterView("manual");
     manualBattleBox.innerHTML = "";
     manualScreen.reset();
@@ -2575,10 +2685,14 @@ function renderDashboard(user) {
     try {
       const data = await api("/battle/manual/start", { method: "POST", body: JSON.stringify({ mode, cls }) });
       renderManualBattleState(data.state);
+      refreshAll().catch(() => {}); // the new ring this battle started
+      return true;
     } catch (e) {
+      if (fromQueue && e.status === 409) return false;
       setCenterView("activity");
       battleError.textContent = e.message;
       battleError.classList.add("show");
+      return true;
     }
   }
 
@@ -3357,6 +3471,7 @@ function renderDashboard(user) {
   function toggleCenterView(view) { setCenterView(currentCenterView === view ? "activity" : view); }
   laddersNavBtn.addEventListener("click", () => toggleCenterView("ladders"));
   duelNavBtn.addEventListener("click", () => toggleCenterView("duel"));
+  if (isGuest) { duelNavBtn.disabled = true; duelNavBtn.title = STRINGS.guest.duelLocked; }
   marketNavBtn.addEventListener("click", () => toggleCenterView("market"));
   leaderboardNavBtn.addEventListener("click", () => toggleCenterView("leaderboard"));
   guideNavBtn.addEventListener("click", () => toggleCenterView("guide"));
@@ -3430,9 +3545,17 @@ function renderDashboard(user) {
         el("div", { class: "header-stat" }, [el("div", { class: "label" }, STRINGS.dashboard.header.ranged), statRanged]),
       ]),
       el("div", { class: "header-actions" }, [
-        el("button", { class: "logout", onclick: () => { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } }, [el("span", { html: icon("logOut", 14) }), STRINGS.dashboard.header.logOut]),
+        el("button", { class: "logout", onclick: () => {
+          // A guest's login is its only way back in -- logging out abandons the account.
+          if (isGuest && !confirm(STRINGS.guest.logoutWarning)) return;
+          localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login");
+        } }, [el("span", { html: icon("logOut", 14) }), STRINGS.dashboard.header.logOut]),
       ]),
     ]),
+    isGuest ? el("div", { class: "guest-banner" }, [
+      el("span", {}, STRINGS.guest.banner),
+      el("button", { class: "secondary", onclick: () => setCenterView("settings") }, STRINGS.guest.bannerButton),
+    ]) : null,
     el("div", { class: "app-body" }, [
       leftSidebar,
       el("div", { class: "app-center" }, [
@@ -3735,6 +3858,7 @@ function renderDashboard(user) {
     // symptom, since the NEXT poll (or next live action) finally sees it. Awaiting /battles only
     // after settling has actually happened removes the race instead of just narrowing it.
     const [me, streakStatus] = await Promise.all([api("/me"), api("/ladder/streak/status").catch(() => null)]);
+    if (me.refreshedToken) localStorage.setItem(TOKEN_KEY, me.refreshedToken); // a guest's renewed login
     const historyData = await api("/battles").catch(() => ({ battles: [] }));
     state = { user: me.user, roster: me.roster };
     checkTutorials(state.user, state.roster, historyData.battles);
@@ -3744,6 +3868,7 @@ function renderDashboard(user) {
     statMagic.textContent = String(me.user.magic_tokens);
     statMelee.textContent = String(me.user.melee_tokens);
     statRanged.textContent = String(me.user.ranged_tokens);
+    refreshMarketTabHoldings(); // the market tabs' "You have N" -- else stale after an order until a tab switch
     subtitle.textContent = STRINGS.battle.tierLevel(me.user.tier, me.user.level);
 
     // Level 10 is only a real, fightable boss for Tier 1 right now (see game/earlyGameTrack.js);
@@ -3832,6 +3957,16 @@ function renderDashboard(user) {
   window.__pbbgRingTick = setInterval(() => {
     if (cooldownEndsAtMs === null) return;
     if (Date.now() >= cooldownEndsAtMs) {
+      // A manual battle queued mid-ring (see requestManualBattle) starts now, in place of the poll.
+      if (queuedManual) {
+        if (ringPollInFlight) return;
+        ringPollInFlight = true;
+        const q = queuedManual;
+        startManualBattle(q.mode, q.cls, { fromQueue: true })
+          .then((done) => { if (done && queuedManual === q) queuedManual = null; })
+          .finally(() => { ringPollInFlight = false; });
+        return;
+      }
       // Only offers the inline auto-replay when the player isn't already ON the streak panel --
       // that panel handles its own leg-by-leg updates in place (see startStreakTimers), and
       // yanking them over to Activity mid-decision for a slow-motion replay would just be jarring.

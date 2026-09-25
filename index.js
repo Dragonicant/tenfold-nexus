@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const { run, get, all, transaction, db } = require("./db.js");
-const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth.js");
+const { hashPassword, verifyPassword, signToken, requireAuth, GUEST_TOKEN_TTL_MS } = require("./auth.js");
 const { runBattle, runBattleFromTeams, replayBattleFromLog, instantiateSide, mirrorBattleResult } = require("./game/battleEngine.js");
 const { generateCampaignLevelTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
 const { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
@@ -158,6 +158,8 @@ app.use((req, res, next) => {
 // are the most expensive requests in the app to let someone spam, and a real player has no
 // reason to hit either more than a handful of times a minute.
 const authLimiter = rateLimiter({ windowMs: 15 * 60_000, max: 20, message: "Too many attempts -- wait a few minutes before trying again" });
+// Guest accounts are free to create, so creation is capped per connection -- a real person needs one.
+const guestLimiter = rateLimiter({ windowMs: 60 * 60_000, max: 5, message: "Too many guest accounts from here -- try again later" });
 
 // ---- Operational metrics + the /admin dashboard. In-memory and per-process, like the rate limiter above; a
 // restart resets it, which is fine for a live "is it healthy right now" view, not meant to be a
@@ -168,10 +170,15 @@ const metrics = {
   statusCounts: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0 },
   rateLimited: 0,
   errors: [], // most recent MAX_ERROR_LOG unhandled route errors, newest first
+  slow: [], // most recent MAX_SLOW_LOG requests that took SLOW_REQUEST_MS or longer, newest first
   history: [], // one point per SNAPSHOT_INTERVAL_MS, oldest first, capped at MAX_HISTORY_POINTS
 };
 const MAX_HISTORY_POINTS = 180; // 180 * 20s = 1 hour of history at the default interval below
 const MAX_ERROR_LOG = 25;
+// A request this slow is logged (pm2's out log, "[slow]") and listed on /admin's health tab, with
+// its route PATTERN (/characters/:id/levelup, not the id) so repeats of one slow route group up.
+const SLOW_REQUEST_MS = Number(process.env.SLOW_REQUEST_MS) || 500;
+const MAX_SLOW_LOG = 50;
 const SNAPSHOT_INTERVAL_MS = 20_000;
 let intervalReqCount = 0, intervalLatencyMs = 0, interval4xx = 0, interval5xx = 0;
 
@@ -190,6 +197,13 @@ app.use((req, res, next) => {
     if (res.statusCode === 429) metrics.rateLimited++;
     if (res.statusCode >= 400 && res.statusCode < 500) interval4xx++;
     if (res.statusCode >= 500) interval5xx++;
+    if (ms >= SLOW_REQUEST_MS) {
+      const route = req.route ? req.baseUrl + req.route.path : req.path;
+      const entry = { t: Date.now(), method: req.method, route, status: res.statusCode, ms: Math.round(ms), userId: req.userId || null };
+      metrics.slow.unshift(entry);
+      if (metrics.slow.length > MAX_SLOW_LOG) metrics.slow.pop();
+      console.warn(`[slow] ${entry.ms}ms ${entry.method} ${entry.route} -> ${entry.status}${entry.userId ? ` (user ${entry.userId})` : ""}`);
+    }
   });
   next();
 });
@@ -257,6 +271,8 @@ app.get("/admin/metrics", requireAdmin, (req, res) => {
     statusCounts: metrics.statusCounts,
     rateLimited: metrics.rateLimited,
     errors: metrics.errors,
+    slow: metrics.slow,
+    slowThresholdMs: SLOW_REQUEST_MS,
     history: metrics.history,
     db: collectDbStats(),
   });
@@ -534,6 +550,7 @@ const RESERVED_USERNAMES = new Set(["system", "admin", "administrator", "mod", "
 function usernameError(username) {
   if (typeof username !== "string" || !USERNAME_RE.test(username)) return "Username must be 3-20 characters: letters, numbers, _ or -";
   if (RESERVED_USERNAMES.has(username.toLowerCase())) return "That username is reserved";
+  if (/^guest/i.test(username)) return "Usernames can't start with \"Guest\"";
   return null;
 }
 
@@ -551,6 +568,48 @@ app.post("/signup", authLimiter, async (req, res) => {
   res.status(201).json({ token, user: { id: userId, username, coin: 100, magic_tokens: 0, melee_tokens: 0, ranged_tokens: 0, tier: 1, level: 1 } });
 });
 
+// ---- Guest accounts: play first, sign up later. A guest is a normal account row with is_guest = 1, a
+// generated "Guest-NNNNNN" name (the "Guest" prefix is reserved, see usernameError) and a random
+// password nobody knows, so its only way in is the long-lived token handed back here. Guests can't
+// use the market, chat or duels (requireFullAccount) until POST /account/claim gives them a real
+// name and password; unclaimed guests are deleted after GUEST_MAX_IDLE_MS without play.
+const GUEST_MAX_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
+app.post("/guest", guestLimiter, async (req, res) => {
+  let username = null;
+  for (let i = 0; i < 20 && !username; i++) {
+    const candidate = `Guest-${require("crypto").randomInt(100000, 1000000)}`;
+    if (!get("SELECT id FROM users WHERE username = ? COLLATE NOCASE", [candidate])) username = candidate;
+  }
+  if (!username) return res.status(503).json({ error: "Couldn't create a guest account right now -- try again" });
+  const { hash, salt } = await hashPassword(require("crypto").randomBytes(32).toString("hex"));
+  const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at, is_guest) VALUES (?, ?, ?, ?, 1)", [username, hash, salt, new Date().toISOString()]);
+  const userId = Number(result.lastInsertRowid);
+  const token = signToken({ userId, tv: 0 }, GUEST_TOKEN_TTL_MS);
+  res.status(201).json({ token, user: { id: userId, username, is_guest: 1, coin: 100, magic_tokens: 0, melee_tokens: 0, ranged_tokens: 0, tier: 1, level: 1 } });
+});
+
+// Turns the signed-in guest into a normal account: same row, so every fighter, token and battle stays.
+app.post("/account/claim", authLimiter, requireAuth, async (req, res) => {
+  const user = get("SELECT id, is_guest, token_version FROM users WHERE id = ?", [req.userId]);
+  if (!user.is_guest) return res.status(400).json({ error: "This account is already saved" });
+  const { username, password } = req.body || {};
+  const nameErr = usernameError(username);
+  if (nameErr) return res.status(400).json({ error: nameErr });
+  if (!password || typeof password !== "string" || password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters" });
+  if (get("SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id != ?", [username, req.userId])) return res.status(409).json({ error: "Username already taken" });
+  const { hash, salt } = await hashPassword(password);
+  run("UPDATE users SET username = ?, password_hash = ?, password_salt = ?, is_guest = 0 WHERE id = ?", [username, hash, salt, req.userId]);
+  // A normal-length login from here on, like any other account's.
+  res.json({ token: signToken({ userId: req.userId, tv: user.token_version }), username });
+});
+
+// For routes a guest can't use yet. Runs after requireAuth.
+function requireFullAccount(req, res, next) {
+  const user = get("SELECT is_guest FROM users WHERE id = ?", [req.userId]);
+  if (user && user.is_guest) return res.status(403).json({ error: "Save your account to use this", code: "guest_restricted" });
+  next();
+}
+
 app.post("/login", authLimiter, async (req, res) => {
   const { username, password } = req.body || {};
   const user = get("SELECT * FROM users WHERE username = ?", [username || ""]);
@@ -562,13 +621,18 @@ app.post("/login", authLimiter, async (req, res) => {
 });
 
 app.get("/me", requireAuth, (req, res) => {
-  settleAccount(req.userId);
-  const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, repeat_notice, tutorials_seen, ladder_tier FROM users WHERE id = ?", [req.userId]);
+  settleAccount(req.userId, POLL_CATCHUP_STEPS);
+  const user = get("SELECT id, username, is_guest, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, repeat_notice, tutorials_seen, ladder_tier FROM users WHERE id = ?", [req.userId]);
   if (!user) return res.status(404).json({ error: "User not found" });
+  // A guest's token is its only way in, so keep it from running out while they're still playing:
+  // once a day's worth has been used, hand back a fresh 30-day one (the page stores it).
+  const refreshedToken = user.is_guest && req.tokenExp - Date.now() < GUEST_TOKEN_TTL_MS - 24 * 60 * 60 * 1000
+    ? signToken({ userId: req.userId, tv: get("SELECT token_version FROM users WHERE id = ?", [req.userId]).token_version }, GUEST_TOKEN_TTL_MS)
+    : undefined;
   // level_up_cost rides along so the page shows exactly what POST /characters/:id/levelup charges.
   const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId])
     .map((c) => ({ ...c, level_up_cost: levelUpCost(c.cls, c.level) }));
-  res.json({ user: { ...user, ladderTier: ladderTierFor(user), tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: devToolsAllowed(req) }, roster });
+  res.json({ user: { ...user, ladderTier: ladderTierFor(user), tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: devToolsAllowed(req) }, roster, refreshedToken });
 });
 
 // Marks one tutorial-popup key as permanently shown for this account (see STRINGS.tutorial and
@@ -1199,6 +1263,12 @@ function fireQueuedFreshAction(userId, user, queued, atMs) {
 // Checks the streak's own decision first (if one's pending, IT is the authoritative clock, not
 // users.cooldown_ends_at -- see describeCooldown), then falls back to the plain cooldown/queue.
 const REQUEST_CATCHUP_STEPS = 60;
+// The page's polls (/me, /ladder/streak/status -- every second while a ring is overdue) do only a
+// couple of rings each and leave the rest to the worker: at high tiers a fight costs ~85 ms of the
+// single server thread, so a returning player's 45-ring backlog in one poll froze EVERY player's
+// requests for ~4 s. Battle-starting endpoints keep the full REQUEST_CATCHUP_STEPS, so a click
+// never skips rings the player is owed.
+const POLL_CATCHUP_STEPS = 2;
 function settleAccount(userId, maxSteps = REQUEST_CATCHUP_STEPS) {
   for (let step = 0; step < Math.min(maxSteps, MAX_CATCHUP_STEPS); step++) {
     const user = get("SELECT * FROM users WHERE id = ?", [userId]);
@@ -1233,13 +1303,16 @@ function settleAccount(userId, maxSteps = REQUEST_CATCHUP_STEPS) {
 }
 
 // ---- Offline catch-up worker: finds players with at least OFFLINE_BATCH_TICKS missed rings and
-// works them off in small slices, yielding between slices so HTTP requests always go first and
+// works them off ONE FIGHT at a time, yielding between fights so HTTP requests always go first and
 // only running while no request is in flight -- the "free time". A returning player then finds
 // their fights already simulated and saved, with only a small remainder left for their own
 // request. Purely an optimization: settleAccount enforces every rule itself, so if this never
 // ran, requests would still catch up (just 60 rings at a time). ----
-const OFFLINE_BATCH_TICKS = 60;
-const OFFLINE_SLICE_STEPS = 10; // ~10 fights (~20 ms) of blocking between yields
+// Any player a ring or more behind -- so backlogs never pile up waiting for a request to settle them.
+const OFFLINE_BATCH_TICKS = 1;
+// One fight per slice: up to ~85 ms at Tier 10, the most the server is ever blocked between yields.
+// (It was 10, measured at ~0.9 s of blocking per slice.)
+const OFFLINE_SLICE_STEPS = 1;
 let offlineWorkerRunning = false;
 async function runOfflineCatchupWorker() {
   if (offlineWorkerRunning) return;
@@ -1391,7 +1464,7 @@ app.post("/ladder/coin/start", requireAuth, (req, res) => {
 });
 
 app.get("/ladder/streak/status", requireAuth, (req, res) => {
-  settleAccount(req.userId);
+  settleAccount(req.userId, POLL_CATCHUP_STEPS);
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   const streakRow = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
   res.json({ cooldown: describeCooldown(req.userId, user), streak: describeStreak(streakRow, user) });
@@ -1689,13 +1762,14 @@ app.get("/duel/challenges", requireAuth, (req, res) => {
   res.json({ incoming: duelChallenges.incomingFor(req.userId), outgoing: duelChallenges.outgoingFor(req.userId), inDuel: duelBattles.activeFor(req.userId) });
 });
 
-app.post("/duel/challenges", requireAuth, (req, res) => {
+app.post("/duel/challenges", requireAuth, requireFullAccount, (req, res) => {
   const { targetUserId, characterIds } = req.body || {};
   if (!Number.isInteger(targetUserId)) return res.status(400).json({ error: "targetUserId must be a player id" });
   if (targetUserId === req.userId) return res.status(400).json({ error: "You can't duel yourself" });
   const me = get("SELECT id, username, tier FROM users WHERE id = ?", [req.userId]);
-  const target = get("SELECT id, username, tier FROM users WHERE id = ?", [targetUserId]);
+  const target = get("SELECT id, username, tier, is_guest FROM users WHERE id = ?", [targetUserId]);
   if (!target) return res.status(404).json({ error: "Player not found" });
+  if (target.is_guest) return res.status(400).json({ error: "Guests can't be challenged to duels" });
   const { tier, teamSize } = duelFormat(me.tier, target.tier);
   if (!Array.isArray(characterIds) || characterIds.length < 1 || characterIds.length > teamSize) {
     return res.status(400).json({ error: `Pick 1-${teamSize} characters for this Tier ${tier} ${teamSize}v${teamSize} duel` });
@@ -1712,7 +1786,7 @@ app.post("/duel/challenges", requireAuth, (req, res) => {
   }
 });
 
-app.post("/duel/challenges/:id/accept", requireAuth, (req, res) => {
+app.post("/duel/challenges/:id/accept", requireAuth, requireFullAccount, (req, res) => {
   const challenge = duelChallenges.get(parseInt(req.params.id, 10));
   if (!challenge || challenge.targetId !== req.userId) return res.status(404).json({ error: "Challenge not found" });
   const { characterIds } = req.body || {};
@@ -1836,7 +1910,7 @@ setInterval(() => {
 }, 60_000).unref();
 // Zero-width/invisible characters and whitespace only would post a blank message.
 const INVISIBLE_CHARS_RE = /[\s​-‏⁠-⁤﻿­͏᠎]/g;
-app.post("/chat/messages", requireAuth, (req, res) => {
+app.post("/chat/messages", requireAuth, requireFullAccount, (req, res) => {
   const raw = req.body && req.body.body;
   if (raw !== undefined && typeof raw !== "string") return res.status(400).json({ error: "Message must be text" });
   const body = (raw || "").trim();
@@ -1932,7 +2006,7 @@ app.get("/market/orders/mine", requireAuth, (req, res) => {
   res.json({ orders: all("SELECT * FROM market_orders WHERE user_id = ? AND status = 'open' ORDER BY created_at DESC", [req.userId]) });
 });
 
-app.post("/market/orders", requireAuth, (req, res) => {
+app.post("/market/orders", requireAuth, requireFullAccount, (req, res) => {
   const { side, tokenType, quantity, price } = req.body || {};
   if (!MARKET_SIDES.includes(side)) return res.status(400).json({ error: "Side must be 'buy' or 'sell'" });
   if (!LADDER_TOKEN_COLUMN[tokenType]) return res.status(400).json({ error: "Token type must be Magic, Melee, or Ranged" });
@@ -1991,7 +2065,7 @@ app.post("/market/orders/:id/cancel", requireAuth, (req, res) => {
 // the same "how far has this player gotten" metric the campaign itself is built around, not an
 // arbitrary stat. Cheap enough as a straight query that it doesn't need caching at this scale. ----
 app.get("/leaderboard", requireAuth, (req, res) => {
-  const rows = all("SELECT username, tier, level, coin FROM users ORDER BY tier DESC, level DESC, coin DESC LIMIT 50");
+  const rows = all("SELECT username, tier, level, coin FROM users WHERE is_guest = 0 ORDER BY tier DESC, level DESC, coin DESC LIMIT 50");
   const entries = rows.map((row, i) => ({ rank: i + 1, ...row }));
   res.json({ entries });
 });
@@ -2029,40 +2103,60 @@ app.post("/account/password", requireAuth, async (req, res) => {
 // deleted, or the DELETEs below fail outright with a foreign key violation. What's left behind is
 // an anonymous transactional fact (this token_type/price/quantity traded at this time) with no
 // path back to who was on either side of it.
-app.post("/account/delete", requireAuth, async (req, res) => {
-  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
-  if (!(await verifyPassword(req.body && req.body.password || "", user.password_hash, user.password_salt))) {
-    return res.status(401).json({ error: "Password is incorrect" });
-  }
-
+// Erases one account (see the comment above for what's deleted vs. anonymized). Shared by a
+// player's own deletion request and the unplayed-guest cleanup below.
+function deleteAccountData(userId) {
   // A live duel has to end BEFORE the account goes: finishing it saves a battle row for both
   // players, which fails its foreign key once this user is gone (and did, crashing the duel's
   // finish). Forfeiting now records it normally; the opponent's copy is then unlinked below.
-  if (duelBattles.activeFor(req.userId)) duelBattles.forfeit(req.userId);
-  for (const c of [...duelChallenges.incomingFor(req.userId), ...duelChallenges.outgoingFor(req.userId)]) duelChallenges.remove(c.id);
+  if (duelBattles.activeFor(userId)) duelBattles.forfeit(userId);
+  for (const c of [...duelChallenges.incomingFor(userId), ...duelChallenges.outgoingFor(userId)]) duelChallenges.remove(c.id);
 
   transaction(() => {
-    run("DELETE FROM ladder_streaks WHERE user_id = ?", [req.userId]);
-    run("DELETE FROM boss_clears WHERE user_id = ?", [req.userId]);
-    run("DELETE FROM teams WHERE user_id = ?", [req.userId]);
-    run("DELETE FROM characters WHERE user_id = ?", [req.userId]);
-    run("DELETE FROM battles WHERE user_id = ?", [req.userId]);
+    run("DELETE FROM ladder_streaks WHERE user_id = ?", [userId]);
+    run("DELETE FROM boss_clears WHERE user_id = ?", [userId]);
+    run("DELETE FROM teams WHERE user_id = ?", [userId]);
+    run("DELETE FROM characters WHERE user_id = ?", [userId]);
+    run("DELETE FROM battles WHERE user_id = ?", [userId]);
     // The OTHER player's copy of a duel (see saveDuelBattle) is their history, not ours -- kept,
     // like market_trades, but unlinked from this account (or the users DELETE below fails its FK).
-    run("UPDATE battles SET opponent_user_id = NULL WHERE opponent_user_id = ?", [req.userId]);
-    run("DELETE FROM chat_messages WHERE user_id = ?", [req.userId]);
+    run("UPDATE battles SET opponent_user_id = NULL WHERE opponent_user_id = ?", [userId]);
+    run("DELETE FROM chat_messages WHERE user_id = ?", [userId]);
     // System announcements (duel results) name this user in event_json, so they go too.
-    run("DELETE FROM chat_messages WHERE subject_a_id = ? OR subject_b_id = ?", [req.userId, req.userId]);
-    run("UPDATE market_trades SET buyer_id = NULL WHERE buyer_id = ?", [req.userId]);
-    run("UPDATE market_trades SET seller_id = NULL WHERE seller_id = ?", [req.userId]);
-    run("UPDATE market_trades SET buy_order_id = NULL WHERE buy_order_id IN (SELECT id FROM market_orders WHERE user_id = ?)", [req.userId]);
-    run("UPDATE market_trades SET sell_order_id = NULL WHERE sell_order_id IN (SELECT id FROM market_orders WHERE user_id = ?)", [req.userId]);
-    run("DELETE FROM market_orders WHERE user_id = ?", [req.userId]);
-    run("DELETE FROM users WHERE id = ?", [req.userId]);
+    run("DELETE FROM chat_messages WHERE subject_a_id = ? OR subject_b_id = ?", [userId, userId]);
+    run("UPDATE market_trades SET buyer_id = NULL WHERE buyer_id = ?", [userId]);
+    run("UPDATE market_trades SET seller_id = NULL WHERE seller_id = ?", [userId]);
+    run("UPDATE market_trades SET buy_order_id = NULL WHERE buy_order_id IN (SELECT id FROM market_orders WHERE user_id = ?)", [userId]);
+    run("UPDATE market_trades SET sell_order_id = NULL WHERE sell_order_id IN (SELECT id FROM market_orders WHERE user_id = ?)", [userId]);
+    run("DELETE FROM market_orders WHERE user_id = ?", [userId]);
+    run("DELETE FROM users WHERE id = ?", [userId]);
   });
+}
 
+app.post("/account/delete", requireAuth, async (req, res) => {
+  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+  // A guest has no password to confirm with (its random one is never shown), so the page's own
+  // confirm step is the check there.
+  if (!user.is_guest && !(await verifyPassword(req.body && req.body.password || "", user.password_hash, user.password_salt))) {
+    return res.status(401).json({ error: "Password is incorrect" });
+  }
+  deleteAccountData(req.userId);
   res.json({ ok: true });
 });
+
+// Guests nobody has played for GUEST_MAX_IDLE_MS are deleted -- at boot, then hourly. last_active_at
+// is kept fresh by requireAuth on every visit, so only abandoned guests ever match.
+function cleanupIdleGuests() {
+  const cutoff = new Date(Date.now() - GUEST_MAX_IDLE_MS).toISOString();
+  const stale = all("SELECT id FROM users WHERE is_guest = 1 AND (last_active_at IS NULL OR last_active_at < ?)", [cutoff]);
+  for (const { id } of stale) {
+    try { deleteAccountData(id); } catch (e) { console.error(`Guest cleanup failed for user ${id}:`, e); }
+  }
+  if (stale.length) console.log(`Guest cleanup: deleted ${stale.length} idle guest account(s)`);
+  return stale.length;
+}
+cleanupIdleGuests();
+setInterval(cleanupIdleGuests, 60 * 60_000).unref();
 
 // ---- Dev tools: a convenience for testing the cooldown ring without waiting out the real clock
 // or hand-editing the DB. Off by default in production (NODE_ENV=production) -- this exists
@@ -2077,6 +2171,11 @@ app.post("/account/delete", requireAuth, async (req, res) => {
 // won't let anyone on the internet skip their cooldown from the console.
 const DEV_TOOLS_ENABLED = process.env.NODE_ENV !== "production";
 function devToolsAllowed(req) { return DEV_TOOLS_ENABLED && isExemptLocalCaller(req); }
+// Runs the idle-guest cleanup now instead of on its hourly timer (tests/guest_test.js).
+app.post("/dev/cleanup-guests", (req, res) => {
+  if (!devToolsAllowed(req)) return res.status(403).json({ error: "Dev tools are disabled (production, or not a local request)" });
+  res.json({ deleted: cleanupIdleGuests() });
+});
 app.post("/dev/reset-cooldown", requireAuth, (req, res) => {
   if (!devToolsAllowed(req)) return res.status(403).json({ error: "Dev tools are disabled (production, or not a local request)" });
   run("DELETE FROM ladder_streaks WHERE user_id = ?", [req.userId]);
