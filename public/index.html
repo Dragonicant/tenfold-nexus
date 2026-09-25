@@ -1636,7 +1636,9 @@ function renderDashboard(user) {
   // offset -- without it a player whose PC clock ran fast saw the ring as already over and
   // re-polled every second. The last known offset covers any response that lacks serverNow.
   let serverClockOffsetMs = 0;
+  let currentCooldown = null; // the last cooldown drawn -- guardedFightStart reads its `repeat`
   function renderCooldown(cooldown) {
+    currentCooldown = cooldown || null;
     if (cooldown && cooldown.serverNow) serverClockOffsetMs = Date.parse(cooldown.serverNow) - Date.now();
     cooldownEndsAtMs = cooldown && cooldown.endsAt ? Date.parse(cooldown.endsAt) - serverClockOffsetMs : null;
     if (cooldownEndsAtMs === null || cooldownEndsAtMs <= Date.now()) {
@@ -1746,20 +1748,37 @@ function renderDashboard(user) {
       allBtns.forEach((b) => (b.disabled = false));
     }
   }
+  // Spam-click guard for the auto-resolve fight buttons. Without it, every click while the ring
+  // ran got a "queued" reply and then a full refreshAll() redraw, and spam-clicking stacked
+  // hundreds of those until the tab froze. Now: one start at a time, and a click for the action
+  // that's ALREADY repeating just re-shows its queued notice without asking the server again.
+  let fightStartInFlight = false;
+  async function guardedFightStart(kind, cls, start) {
+    if (fightStartInFlight) return;
+    const rep = currentCooldown && cooldownEndsAtMs !== null && currentCooldown.repeat;
+    if (rep && rep.kind === kind && (rep.cls || null) === (cls || null)) {
+      setCenterView("activity");
+      battleResult.innerHTML = "";
+      battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(queuedActionLabel({ kind, cls }))));
+      return;
+    }
+    fightStartInFlight = true;
+    try { await start(); } finally { fightStartInFlight = false; }
+  }
   campaignBtn.addEventListener("click", () => {
     if (manualModeCheckbox.checked) startManualBattle("campaign");
-    else runAttempt("/campaign/attempt", campaignBtn);
+    else guardedFightStart("campaign", null, () => runAttempt("/campaign/attempt", campaignBtn));
   });
   for (const cls of LADDER_CLASSES) ladderBtns[cls].addEventListener("click", () => {
     // Auto-resolve ladder farming now goes through the streak/tick system (see
     // ladder-streak-system-spec.md) instead of the old single-fight endpoint -- manual (turn-by-
     // turn) mode is untouched for now, that integration is a separate, not-yet-built piece.
     if (manualModeCheckbox.checked) startManualBattle("ladder", cls);
-    else startStreakLadder(cls);
+    else guardedFightStart("ladder", cls, () => startStreakLadder(cls));
   });
   for (const role of COIN_ROLES) coinBtns[role].addEventListener("click", () => {
     if (manualModeCheckbox.checked) startManualBattle("coin", role);
-    else startCoinLadder(role);
+    else guardedFightStart("coin", role, () => startCoinLadder(role));
   });
 
   const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, STRINGS.battle.loadingHistory)]);
