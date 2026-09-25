@@ -6,7 +6,6 @@
 //
 // Relies on index.html's page globals at call time (el, STRINGS, AFFINITY_COLOR, AFFINITY_LABEL)
 // and typechart.js's TC_CLASS_COLOR/WARK_COLOR, the same way tacticsScreen.js relies on el().
-// Identical copies live in public/ and docs/ -- change both.
 
 (function injectMoveCardStyles() {
   const style = document.createElement("style");

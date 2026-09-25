@@ -1,5 +1,5 @@
-// Request-shape rules shared by the real server (index.js) and the single-player build
-// (docs/js/localApi.js), so both reject the same malformed input. These guard against a player
+// Request-shape rules for the server's routes (index.js), kept here so they're defined once and
+// testable on their own. These guard against a player
 // hand-crafting requests from the browser console -- the UI itself never sends anything these
 // would reject.
 

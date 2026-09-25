@@ -1019,12 +1019,12 @@ for (const t of SUITE) {
 }
 
 // The pages' status chips (replayFormat.js's PERSISTENT_STATUSES) must classify every status
-// exactly as the engine does (STATUS_FLAGS' `persists`) -- both builds' copies.
+// exactly as the engine does (STATUS_FLAGS' `persists`).
 {
   const vm = require("vm"), fs = require("fs"), path = require("path");
   const { STATUS_FLAGS } = require("../game/battleEngine.js");
   const enginePersistent = STATUS_FLAGS.filter((s) => s.persists).map((s) => s.label).sort().join(",");
-  for (const build of ["public", "docs"]) {
+  for (const build of ["public"]) {
     const ctx = {};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", build, "replayFormat.js"), "utf8") + ";this.P = PERSISTENT_STATUSES;", ctx);
     const pagePersistent = [...ctx.P].sort().join(",");

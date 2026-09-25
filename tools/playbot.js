@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// A headless PLAYER for the single-player build: it drives the real docs/js/localApi.js (the same code the
-// browser runs, loaded into a sandbox like tests/singleplayer_test.js does) and plays the campaign the way a
-// sensible person would, so we can measure whether the game loop is actually completable and how long it takes.
+// A headless PLAYER: it plays the campaign against a REAL game server over HTTP, the way a sensible person
+// would, so we can measure whether the game loop is actually completable and how long it takes.
+// Needs a local DEV server running (dev tools enabled, i.e. not NODE_ENV=production -- it skips the waiting
+// with /dev/reset-cooldown). Each run signs up its own throwaway account and deletes it at the end.
+// NEVER point this at prod.
 //
 //   node tools/playbot.js --starter Fire --ticks 8000 [--stop-tier 3] [--seed 1] [--ladder-tier] [--json]
+//   PLAYBOT_BASE=http://localhost:3011 node tools/playbot.js ...     (default http://localhost:3001)
 //   --ladder-tier: let the bot drop to a lower ladder tier when that pays more tokens per run
 //
 // Every action (a campaign attempt, a ladder run, a coin run) counts as ONE TICK. It skips the real waiting by
-// using the dev cooldown reset, so N ticks = N minutes -- the single-player build's own tick length, which now
-// matches the real game's (both TICK_INTERVAL_MS are 1 minute; see game/ladderStreaks.js).
+// using the dev cooldown reset, so N ticks = N minutes (TICK_INTERVAL_MS is 1 minute; see game/ladderStreaks.js).
 //
 // What "sensible" means here -- the behaviours earlier throwaway versions were missing, each of which left them stuck:
 //   * Tier 1 is played as designed: field the best fighter per level (by simulation), ATTEMPT levels that carry a
@@ -20,9 +22,8 @@
 //     farms COIN ladders to afford a new fighter (1000 coin), and recruits one.
 //   * It only stops on the tick budget, the stop tier, the end of the campaign, or a very long stretch without any
 //     growth or progress.
-const fs = require("fs");
 const path = require("path");
-const vm = require("vm");
+const crypto = require("crypto");
 
 const ROOT = path.join(__dirname, "..");
 const CLASS_AFFS = { Magic: ["Fire", "Water", "Nature"], Melee: ["Smash", "Slash", "Stab"], Ranged: ["Bow", "HeavyCrossbow", "LightCrossbow"] };
@@ -34,15 +35,24 @@ function mulberry32(seed) {
   return () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-// Loads the browser build (strings + bundled game modules + localApi) into a fresh sandbox with its own fake localStorage.
+// The game modules come straight from game/*.js (GM["tiers.js"] -> require("../game/tiers.js")), for the bot's own
+// what-if simulations. Every real action goes to the server; the login token from /signup is kept and sent along.
+const BASE = process.env.PLAYBOT_BASE || "http://localhost:3001";
 function bootGame() {
-  const store = {};
-  const localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
-  const sandbox = { localStorage, window: { localStorage }, URLSearchParams };
-  vm.createContext(sandbox);
-  for (const f of ["docs/strings.js", "docs/game/bundle.js", "docs/js/localApi.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sandbox, { filename: f });
-  const raw = sandbox.window.api;
-  return { GM: sandbox.window.GameModules, api: (p, method, body) => raw(p, method ? { method, body: JSON.stringify(body || {}) } : {}) };
+  const GM = new Proxy({}, { get: (_, name) => require(path.join(ROOT, "game", String(name))) });
+  let token = null;
+  const api = async (p, method, body) => {
+    const res = await fetch(BASE + p, {
+      method: method || "GET",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: method ? JSON.stringify(body || {}) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status} on ${p}`);
+    if (data.token) token = data.token;
+    return data;
+  };
+  return { GM, api };
 }
 
 class PlayBot {
@@ -540,10 +550,18 @@ class PlayBot {
     }
   }
   async play() {
-    await this.api("/signup", "POST", { username: "Playbot" });
-    await this.api("/characters", "POST", { cls: this.harness.classOfAffinity(this.starter), aff: this.starter });
-    while (this.ticks < this.maxTicks && !this.done) await this.step();
-    if (!this.done) this.done = "tick budget used";
+    const password = crypto.randomBytes(12).toString("hex");
+    await this.api("/signup", "POST", { username: `pbot_${crypto.randomBytes(4).toString("hex")}`, password });
+    try {
+      await this.api("/characters", "POST", { cls: this.harness.classOfAffinity(this.starter), aff: this.starter });
+      while (this.ticks < this.maxTicks && !this.done) await this.step();
+      if (!this.done) this.done = "tick budget used";
+      return await this.summary();
+    } finally {
+      await this.api("/account/delete", "POST", { password }).catch(() => {}); // leave the dev DB as we found it
+    }
+  }
+  async summary() {
     const m = await this.me();
     return {
       starter: this.starter, result: this.done, ticks: this.ticks, position: `T${m.user.tier}L${m.user.level}`, tier: m.user.tier, level: m.user.level,

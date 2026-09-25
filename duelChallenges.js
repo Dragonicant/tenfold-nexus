@@ -1,7 +1,6 @@
 // In-memory pending-duel-challenge store. Server-only plumbing (not shared battle/roster rules),
 // so this lives at the repo root next to auth.js/db.js rather than under game/ -- nothing here is
-// bundled into the single-player build, which has no real opponents to challenge in the first
-// place (see docs/js/localApi.js's own duel routes: honest stubs, no state to keep).
+// -- see those files for how a challenge becomes a duel.
 //
 // Deliberately NOT persisted to SQLite: a pending challenge is a short-lived (see TTL_MS), purely
 // transient "someone asked, waiting on an answer" fact, not something worth surviving a restart --

@@ -1,5 +1,5 @@
 // Pure logic for the COIN ladders (see coin-economy-spec.md) -- no DB, no Express, same split as
-// ladderStreaks.js/tactics.js. index.js and docs/js/localApi.js own everything stateful (taking the
+// ladderStreaks.js/tactics.js. index.js owns everything stateful (taking the
 // tokens, paying the coin); this module answers "what does a coin run cost," "what does it pay,"
 // and "who defends it."
 //

@@ -1795,9 +1795,7 @@ function renderDashboard(user) {
         continue;
       }
       const whoParts = [m.username];
-      // user_id > 0 excludes the docs (single-player) build's fixed system notice (user_id: 0) --
-      // this same chat-rendering code is shared verbatim by docs/index.html, where it's otherwise
-      // harmless dead code (there's never a second real player to challenge there).
+      // user_id > 0 also excludes system announcements (user_id null) -- there's no one to challenge.
       if (m.user_id > 0 && m.user_id !== state.user.id) {
         // html (not a child span) so the <svg> lands as a DIRECT flex child of the button --
         // flexbox ignores vertical-align on its own items, but not on a plain inline descendant,
@@ -2859,7 +2857,7 @@ function renderDashboard(user) {
     }
   }
 
-  // ---- Tactics screen (tacticsScreen.js -- shared file, identical in public/ and docs/). It is
+  // ---- Tactics screen (tacticsScreen.js). It is
   // both the account-wide unlock shop (palette) and the per-character rule builder (canvas), so
   // there's no separate shop panel or roster-card editor any more. Its rules come from
   // game/tactics.js through the /tactics/catalog and /characters/:id/tactics routes. ----
@@ -3492,18 +3490,20 @@ function renderDashboard(user) {
   function buildCharEditor(c) {
     const container = el("div", { class: "char-editor" }, [el("div", { class: "editor-loading" }, STRINGS.roster.editorLoading)]);
 
-    // Hidden entirely (not shown-locked like Slot 3/4/Special below) until level 11 -- same gate as
-    // Slot 2 (Signature), both meaningless before then, so showing either as a live choice earlier
-    // misleads about what's actually in effect yet (see toPlayerFighterSetup in index.js).
+    // Boots open at level 11, the same gate as Slot 2 (Signature) -- before then they do nothing in
+    // battle (see toPlayerFighterSetup in index.js), so they're shown locked ("Unlocks at level 11")
+    // like every other locked slot, not offered as a live choice.
     const bootsUnlocked = c.level >= KIT_UNLOCK_LEVELS.slot2;
-    const bootsRow = bootsUnlocked ? el("div", { class: "slot-block" }, [
+    const bootsRow = el("div", { class: "slot-block" }, [
       el("div", { class: "slot-label" }, STRINGS.roster.editorBoots),
-      el("div", { class: "slot-options" }, BOOTS_OPTIONS.map((b) => {
-        const btn = el("button", { class: `slot-btn ${c.boots === b ? "selected" : ""}` }, b);
-        btn.addEventListener("click", () => saveLoadout(c, { boots: b }, btn));
-        return btn;
-      })),
-    ]) : null;
+      bootsUnlocked
+        ? el("div", { class: "slot-options" }, BOOTS_OPTIONS.map((b) => {
+          const btn = el("button", { class: `slot-btn ${c.boots === b ? "selected" : ""}` }, b);
+          btn.addEventListener("click", () => saveLoadout(c, { boots: b }, btn));
+          return btn;
+        }))
+        : el("div", { class: "hint" }, STRINGS.roster.kitLocked(KIT_UNLOCK_LEVELS.slot2)),
+    ]);
 
     const levelRow = buildLevelUpRow(c);
     const nameRow = buildNameRow(c);
@@ -3512,16 +3512,23 @@ function renderDashboard(user) {
       container.innerHTML = "";
       container.appendChild(nameRow);
       container.appendChild(levelRow);
-      if (bootsRow) container.appendChild(bootsRow);
+      container.appendChild(bootsRow);
 
-      const slot2Unlocked = c.level >= KIT_UNLOCK_LEVELS.slot2;
+      // Slot 1 (own basic) is always live. Slot 2 (Signature) is automatic too, but opens at level 11
+      // -- shown the same way as Slot 3/4/Special below (label + "Unlocks at level N" until then),
+      // rather than silently missing, so every locked slot reads the same.
       container.appendChild(el("div", { class: "slot-block" }, [
-        el("div", { class: "slot-label" }, slot2Unlocked ? STRINGS.roster.editorAutoSlots : STRINGS.roster.editorAutoSlotsSlot1Only),
-        el("div", { class: "slot-options" }, [
-          el("span", { class: "auto-slot" }, [opts.slot1.name, el("span", { class: "tag" }, STRINGS.roster.editorOwnBasicTag)]),
-          opts.slot2 && slot2Unlocked ? el("span", { class: "auto-slot" }, [opts.slot2.name, el("span", { class: "tag" }, STRINGS.roster.editorSignatureTag)]) : null,
-        ]),
+        el("div", { class: "slot-label" }, STRINGS.roster.editorSlot1Auto),
+        el("div", { class: "slot-options" }, [el("span", { class: "auto-slot" }, [opts.slot1.name, el("span", { class: "tag" }, STRINGS.roster.editorOwnBasicTag)])]),
       ]));
+      if (opts.slot2) {
+        container.appendChild(el("div", { class: "slot-block" }, [
+          el("div", { class: "slot-label" }, STRINGS.roster.editorSlot2Auto),
+          c.level >= KIT_UNLOCK_LEVELS.slot2
+            ? el("div", { class: "slot-options" }, [el("span", { class: "auto-slot" }, [opts.slot2.name, el("span", { class: "tag" }, STRINGS.roster.editorSignatureTag)])])
+            : el("div", { class: "hint" }, STRINGS.roster.kitLocked(KIT_UNLOCK_LEVELS.slot2)),
+        ]));
+      }
 
       // Slot 3/4/Special open at levels 21/31/41 (game/tiers.js); a fighter below the level keeps the
       // pick it made but it does nothing in battle, so say so instead of offering it as live.

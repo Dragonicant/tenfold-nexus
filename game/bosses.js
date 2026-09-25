@@ -1,5 +1,5 @@
 // Tier bosses: level 10 of every tier (campaign levels 10, 20, 30, ... 100). Pure data + a tiny
-// generator, shared by both builds -- see tier-boss-design.md for the design intent behind each.
+// generator -- see tier-boss-design.md for the design intent behind each.
 //
 // A boss is a normal battle setup (the same shape rosterGenerator.js and index.js's
 // toPlayerFighterSetup produce) whose fighters may carry `tacticsRules` -- the SAME Tactics system

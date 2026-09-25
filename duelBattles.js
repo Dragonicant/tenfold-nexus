@@ -1,7 +1,6 @@
 // Live, turn-by-turn PvP duel sessions -- a duel is a manual battle with a human on BOTH sides.
 // Server-only plumbing next to duelChallenges.js (which holds the pending "someone asked" step
-// before this one starts); nothing here is bundled into the single-player build, which has no
-// real opponent to duel (see docs/js/localApi.js's duel stubs).
+// before this one starts).
 //
 // Turn model: both players choose simultaneously, then the turn resolves through the same
 // resolveTeamTurn every other battle uses -- the engine already takes both sides' actions at once,

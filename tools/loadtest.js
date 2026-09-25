@@ -2,7 +2,7 @@
 // Synthetic concurrent-player load test -- drives the REAL running server over real HTTP, the
 // same way real browsers would, so you can watch /admin's dashboard react to actual concurrent
 // traffic instead of guessing. This is a different tool from tools/playbot.js on purpose:
-// playbot.js runs a single bot in-process against the single-player build's simulated engine to
+// playbot.js runs a single bot against a dev server to
 // test whether the CAMPAIGN is completable (game balance); this fires real HTTP requests from
 // many independent virtual players at once to test whether the SERVER holds up (concurrency,
 // latency, rate limiting, DB contention).

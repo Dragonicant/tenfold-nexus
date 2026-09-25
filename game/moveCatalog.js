@@ -1,7 +1,7 @@
 // Player-facing move data for the Guide's Move Compendium and the manual-battle move buttons,
 // derived straight from harness.js's ability tables -- never a hand-typed copy of the numbers.
-// Shared by the real server (GET /moves, manualBattle.js's legal actions) and the single-player
-// build (docs/game/bundle.js), so both builds show identical stats.
+// Used by GET /moves and manualBattle.js's legal actions, so the Guide's compendium and the battle
+// screen show identical stats.
 //
 // Descriptions are NOT here: player-facing wording lives in strings.js (STRINGS.moves), keyed by
 // each move's `key` below, per the project's all-copy-in-strings.js rule.

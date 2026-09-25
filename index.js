@@ -126,9 +126,7 @@ app.use((req, res, next) => {
 // reason to hit either more than a handful of times a minute.
 const authLimiter = rateLimiter({ windowMs: 15 * 60_000, max: 20, message: "Too many attempts -- wait a few minutes before trying again" });
 
-// ---- Operational metrics + the /admin dashboard -- server-only (there's no process to monitor
-// in the single-player build, same reasoning as the market/chat routes docs/js/localApi.js
-// deliberately doesn't implement). In-memory and per-process, like the rate limiter above; a
+// ---- Operational metrics + the /admin dashboard. In-memory and per-process, like the rate limiter above; a
 // restart resets it, which is fine for a live "is it healthy right now" view, not meant to be a
 // durable metrics store.
 const serverStartedAt = Date.now();
@@ -231,9 +229,7 @@ app.get("/admin/metrics", requireAdmin, (req, res) => {
   });
 });
 
-// ---- GM/player-inspector routes (also /admin, gated by the same ADMIN_TOKEN) -- server-only,
-// same reasoning as the market/chat routes: there's no "other players" to look up in the
-// single-player build, so this has no docs/js/localApi.js counterpart. Every SELECT here lists
+// ---- GM/player-inspector routes (also /admin, gated by the same ADMIN_TOKEN). Every SELECT here lists
 // its columns explicitly rather than using * specifically to keep password_hash/password_salt
 // out of every response -- this is the one place in the app that can read ANY player's row, so
 // that guarantee matters more here than anywhere else.
@@ -351,8 +347,7 @@ const VALID_BOOTS = ["Fast", "Power", "Tank"];
 // just resolved this battle live already have that in memory, so returning it costs nothing and
 // means nothing downstream of "a battle just finished" (the inline replay, reward text) needs to
 // change at all. Only /battles/:id (fetching a PAST battle later) needs to reconstruct it.
-// Only a player's newest MAX_STORED_BATTLES battles are kept (docs/js/localApi.js keeps the same
-// number) -- idle-repeat alone writes a battle a minute, ~9 MB/player/day, and the history list
+// Only a player's newest MAX_STORED_BATTLES battles are kept -- idle-repeat alone writes a battle a minute, ~9 MB/player/day, and the history list
 // only ever shows the newest 50. Each player's copy of a duel is their own row, so pruning one
 // player's history never touches the other's.
 const MAX_STORED_BATTLES = 100;
@@ -1676,6 +1671,7 @@ app.get("/duel/challenges", requireAuth, (req, res) => {
 
 app.post("/duel/challenges", requireAuth, (req, res) => {
   const { targetUserId, characterIds } = req.body || {};
+  if (!Number.isInteger(targetUserId)) return res.status(400).json({ error: "targetUserId must be a player id" });
   if (targetUserId === req.userId) return res.status(400).json({ error: "You can't duel yourself" });
   const me = get("SELECT id, username, tier FROM users WHERE id = ?", [req.userId]);
   const target = get("SELECT id, username, tier FROM users WHERE id = ?", [targetUserId]);
@@ -1821,7 +1817,9 @@ setInterval(() => {
 // Zero-width/invisible characters and whitespace only would post a blank message.
 const INVISIBLE_CHARS_RE = /[\s​-‏⁠-⁤﻿­͏᠎]/g;
 app.post("/chat/messages", requireAuth, (req, res) => {
-  const body = (req.body && req.body.body || "").trim();
+  const raw = req.body && req.body.body;
+  if (raw !== undefined && typeof raw !== "string") return res.status(400).json({ error: "Message must be text" });
+  const body = (raw || "").trim();
   if (!body || !body.replace(INVISIBLE_CHARS_RE, "")) return res.status(400).json({ error: "Message can't be empty" });
   if (body.length > CHAT_BODY_MAX_LENGTH) return res.status(400).json({ error: `Message must be ${CHAT_BODY_MAX_LENGTH} characters or fewer` });
   // Throttle last, so only messages that actually post count against the burst.
@@ -2063,6 +2061,14 @@ app.post("/dev/reset-cooldown", requireAuth, (req, res) => {
 // depends on Express's own defaults rather than a choice made here; with it, the client always
 // gets a clean JSON 500 (never a raw stack trace) and the /admin dashboard gets a record of it.
 app.use((err, req, res, next) => {
+  // A client error raised before any route ran -- above all express.json() rejecting a body that
+  // isn't valid JSON (or a body that's too large) -- carries its own 4xx status. That's bad input,
+  // not a server bug: answer it as such, and keep it out of the error log/admin dashboard.
+  const status = err.status || err.statusCode;
+  if (status >= 400 && status < 500) {
+    if (res.headersSent) return next(err);
+    return res.status(status).json({ error: err.type === "entity.parse.failed" ? "Request body must be valid JSON" : "Invalid request" });
+  }
   console.error(`Unhandled error on ${req.method} ${req.path}:`, err);
   recordError(err, req);
   if (res.headersSent) return next(err);

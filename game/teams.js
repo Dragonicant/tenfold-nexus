@@ -1,6 +1,6 @@
 // Team slots: saved presets of a complete team -- which characters are fielded, in which roster
-// position, AND each character's own Tactics for that team. Pure logic, shared by the real
-// server and the single-player build (same split as tactics.js / ladderStreaks.js).
+// position, AND each character's own Tactics for that team. Pure logic, used by the server
+// (same split as tactics.js / ladderStreaks.js).
 //
 // How it fits the rest of the game: the LIVE state of the ACTIVE team is still what every other
 // system already reads -- `characters.slot_position` (who is fielded, where) and

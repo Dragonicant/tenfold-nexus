@@ -1,6 +1,7 @@
 // Regression test for tools/playbot.js (the headless player): a few starters must each clear the Tier 1 boss using ONLY the
-// starter and the teammates the game grants, and one must clear the Tier 2 boss too. It drives the single-player build in a
-// sandbox (no server needed), so it's slow-ish (about a minute). Run: node tests/playbot_test.js
+// starter and the teammates the game grants, and one must clear the Tier 2 boss too. The bot plays a REAL local dev
+// server over HTTP (see tools/playbot.js), so one must be running -- :3001 by default, or PLAYBOT_BASE. Slow-ish
+// (a few minutes). Run: node tests/playbot_test.js
 const { run } = require("../tools/playbot.js");
 
 let passed = 0, failed = 0;

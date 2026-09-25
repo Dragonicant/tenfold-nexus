@@ -87,9 +87,13 @@ function checkUnfollowedWindow(logLine, actionId, ctx) {
     if (switched) info("vampirism_switched_out"); else flag("vampirism_wasted", ctx, `Vampirism primed, then ${actionId} (a non-damaging move) instead of an attack`);
   }
   if (logLine.includes("Mystic's window closes unused")) {
-    // Not a total loss: Mystic's "next move is free" half still applied (a free Heal Other saves
-    // 100 mana) -- only the damage half (1.5x burn + lifesteal) went unused.
-    if (switched) info("mystic_switched_out"); else flag("mystic_wasted", ctx, `Mystic armed, then ${actionId} (a non-damaging move) instead of an attack -- it was free, but the 1.5x burn/lifesteal went unused`);
+    // Mystic makes the next move free, so a FREE HEAL is a fine use of it (owner's call) -- not
+    // flagged. Any other non-damaging follow-up (Brace, Protect...) saves little mana and throws
+    // away the 1.5x burn/lifesteal, so that still counts as wasting the charge.
+    const FINE_MYSTIC_FOLLOWUPS = ["self_heal", "heal_other"];
+    if (switched) info("mystic_switched_out");
+    else if (FINE_MYSTIC_FOLLOWUPS.includes(actionId)) info("mystic_free_heal");
+    else flag("mystic_wasted", ctx, `Mystic armed, then ${actionId} (a non-damaging move) instead of an attack -- the 1.5x burn/lifesteal went unused`);
   }
 }
 function checkBraceWasted(actionId, pre, postBraceArmed, ctx) {

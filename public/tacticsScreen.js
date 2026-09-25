@@ -1,10 +1,8 @@
 // ---------------------------------------------------------------------------------------------
 // The Tactics screen (see tactics-screen-design-spec.md): a Scratch-styled block palette, rule
-// canvas and roster rail. Shared verbatim by BOTH builds -- public/tacticsScreen.js and
-// docs/tacticsScreen.js must stay byte-identical (same arrangement as replayFormat.js), so a
-// change goes here first and gets copied. It owns no game rules: what's unlockable, what a rule
+// canvas and roster rail. It owns no game rules: what's unlockable, what a rule
 // may contain and what things cost all come from game/tactics.js via the /tactics/catalog and
-// /characters/:id/tactics routes (real server) or their docs/js/localApi.js twins.
+// /characters/:id/tactics routes.
 //
 // The host page injects everything environment-specific through `deps`, so this file needs no
 // globals besides STRINGS (passed in too, for the same reason):

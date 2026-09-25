@@ -52,7 +52,7 @@ function computeFighterMoves(f) {
   if (f.basicsOnly) return [opts.slot1];
   // Slot 3/4 aren't gated here at all -- f.slot3Id/f.slot4Id simply won't be set yet if the
   // account's tier hasn't reached KIT_TIER_UNLOCKS.slot3/slot4 (see toPlayerFighterSetup in
-  // index.js/localApi.js for the player side, rosterGenerator.js's slotFor for NPCs), so an
+  // index.js for the player side, rosterGenerator.js's slotFor for NPCs), so an
   // unlocked id just fails to .find() and drops out below. No account tier exists on a battle-time
   // fighter object to check here even if it wanted to.
   const s3 = opts.slot3choices.find((a) => a.id === f.slot3Id);

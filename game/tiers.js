@@ -1,4 +1,4 @@
-// Progression constants shared by both builds and by the battle/tactics modules (no DB, no Express).
+// Progression constants shared by the server and the battle/tactics modules (no DB, no Express).
 //
 // Tier n is the n-th block of ten campaign levels; level 10 of every tier is a boss. Team size
 // follows the tier only up to five: Tiers 6-10 still field 5v5 (see teamSizeForTier).
