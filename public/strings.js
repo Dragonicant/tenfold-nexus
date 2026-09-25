@@ -801,12 +801,11 @@ const STRINGS = {
     // as an in-body sub-heading, this is just the overall popup's heading in that case.
     multipleUnlockedTitle: "A few things just unlocked",
     // First time a player loses 3 campaign fights in a row at one level (index.html's TUTORIAL_SCHEDULE,
-    // key "stuckOnLevel"). DRAFT -- the owner is rewriting this copy.
-    stuckOnLevelTitle: "Hitting a wall?",
+    // key "stuckOnLevel").
+    stuckOnLevelTitle: "Stuck on a level?",
     stuckOnLevelBody: [
-      "Three losses in a row usually means your fighters need levels, not luck. Opponents get tougher as you climb, and every level one fighter has over another gives it a small edge in Power and Defense.",
-      "Open Ladders and farm for tokens -- each ladder card shows which token it drops, and a fighter levels up with tokens of its own class. Then open that fighter in your team panel and press Level Up.",
-      "Stuck on a ladder too? Pick a lower ladder tier there -- its fights are easier, and they still pay tokens.",
+      "Fighters level up with tokens of their own class, from the team panel. Each level a fighter has over its opponent gives +1% Power and +1% Defense.",
+      "Ladders pay tokens. Each ladder card shows which token it drops, and you can fight any tier you've cleared.",
     ],
     firstCampaignTitle: "Welcome to Tenfold",
     firstCampaignBody: [
