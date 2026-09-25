@@ -1,6 +1,6 @@
 const express = require("express");
 const compression = require("compression");
-const { run, get, all, transaction, db } = require("./db.js");
+const { run, get, all, transaction, db, sqlClock, startBackgroundCheckpoints, checkpointStats } = require("./db.js");
 const { hashPassword, verifyPassword, signToken, requireAuth, GUEST_TOKEN_TTL_MS } = require("./auth.js");
 const { runBattle, runBattleFromTeams, replayBattleFromLog, instantiateSide, mirrorBattleResult } = require("./game/battleEngine.js");
 const { generateCampaignLevelTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
@@ -179,6 +179,7 @@ const MAX_ERROR_LOG = 25;
 // its route PATTERN (/characters/:id/levelup, not the id) so repeats of one slow route group up.
 const SLOW_REQUEST_MS = Number(process.env.SLOW_REQUEST_MS) || 500;
 const MAX_SLOW_LOG = 50;
+let catchupRingsSimulated = 0; // total rings settleAccount has worked off -- for the slow log's breakdown
 const SNAPSHOT_INTERVAL_MS = 20_000;
 let intervalReqCount = 0, intervalLatencyMs = 0, interval4xx = 0, interval5xx = 0;
 
@@ -187,6 +188,7 @@ let intervalReqCount = 0, intervalLatencyMs = 0, interval4xx = 0, interval5xx = 
 // response the rate limiter or an error handler sent early, so nothing observable is missed.
 app.use((req, res, next) => {
   const startedAt = process.hrtime.bigint();
+  const sqlAtStart = sqlClock.totalMs, stepsAtStart = catchupRingsSimulated;
   res.on("finish", () => {
     const ms = Number(process.hrtime.bigint() - startedAt) / 1e6;
     metrics.requestCount++;
@@ -199,10 +201,15 @@ app.use((req, res, next) => {
     if (res.statusCode >= 500) interval5xx++;
     if (ms >= SLOW_REQUEST_MS) {
       const route = req.route ? req.baseUrl + req.route.path : req.path;
-      const entry = { t: Date.now(), method: req.method, route, status: res.statusCode, ms: Math.round(ms), userId: req.userId || null };
+      // sqlMs: time inside SQLite; rings: missed rings this request simulated (settleAccount). Both are
+      // global counters diffed across the request, so a request overlapping another's work can be off.
+      const entry = {
+        t: Date.now(), method: req.method, route, status: res.statusCode, ms: Math.round(ms), userId: req.userId || null,
+        sqlMs: Math.round(sqlClock.totalMs - sqlAtStart), rings: catchupRingsSimulated - stepsAtStart,
+      };
       metrics.slow.unshift(entry);
       if (metrics.slow.length > MAX_SLOW_LOG) metrics.slow.pop();
-      console.warn(`[slow] ${entry.ms}ms ${entry.method} ${entry.route} -> ${entry.status}${entry.userId ? ` (user ${entry.userId})` : ""}`);
+      console.warn(`[slow] ${entry.ms}ms ${entry.method} ${entry.route} -> ${entry.status} (sql ${entry.sqlMs}ms, ${entry.rings} rings)${entry.userId ? ` user ${entry.userId}` : ""}`);
     }
   });
   next();
@@ -273,6 +280,7 @@ app.get("/admin/metrics", requireAdmin, (req, res) => {
     errors: metrics.errors,
     slow: metrics.slow,
     slowThresholdMs: SLOW_REQUEST_MS,
+    checkpoints: checkpointStats,
     history: metrics.history,
     db: collectDbStats(),
   });
@@ -1281,6 +1289,7 @@ function settleAccount(userId, maxSteps = REQUEST_CATCHUP_STEPS) {
       if (deadlineMs > nowMs) return; // ring still running
       const action = streakRow.pending_intent === "push" ? "push" : decidePolicyAction(user, streakRow.depth);
       applyStreakDecision(userId, user, streakRow, action, deadlineMs);
+      catchupRingsSimulated++;
       continue;
     }
 
@@ -1295,6 +1304,7 @@ function settleAccount(userId, maxSteps = REQUEST_CATCHUP_STEPS) {
         return;
       }
       fireQueuedFreshAction(userId, user, JSON.parse(user.queued_action_json), cooldownEndsMs);
+      catchupRingsSimulated++;
     } else {
       run("UPDATE users SET cooldown_ends_at = NULL WHERE id = ?", [userId]); // ring just clears
       return;
@@ -2212,6 +2222,8 @@ const PORT = process.env.PORT || 3001;
 // Set HOST (e.g. HOST=0.0.0.0) only if you deliberately need LAN/direct access.
 const HOSTS = process.env.HOST ? [process.env.HOST] : ["127.0.0.1", "::1"];
 if (require.main === module) {
+  // WAL checkpoints on their own thread, off the request path (see db.js).
+  const checkpointWorker = startBackgroundCheckpoints();
   const servers = HOSTS.map((host) => {
     const s = app.listen(PORT, host, () => console.log(`Server listening on ${host.includes(":") ? `[${host}]` : host}:${PORT}`));
     // A machine with IPv6 disabled can't bind ::1 -- that's fine as long as IPv4 loopback works.
@@ -2232,7 +2244,8 @@ if (require.main === module) {
   // idle keep-alive connection holding the process open indefinitely and hanging a deploy.
   function shutdown(signal) {
     console.log(`${signal} received -- closing server`);
-    server.close(() => {
+    server.close(async () => {
+      await checkpointWorker.terminate(); // so the final checkpoint below never waits on its connection
       // Folds the WAL file back into game.db (see db.js's own PRAGMA journal_mode comment) so a
       // clean stop always leaves one self-contained file on disk, not state split across two.
       db.exec("PRAGMA wal_checkpoint(TRUNCATE)");

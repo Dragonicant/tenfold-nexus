@@ -331,6 +331,7 @@ function render(data) {
         <div class="error-row">
           <span class="time">${fmtTime(s.t)}</span>
           <span class="path">${s.ms}ms · ${esc(s.method)} ${esc(s.route)} → ${s.status}${s.userId ? ` · user ${s.userId}` : ""}</span>
+          ${s.sqlMs != null ? `<div class="msg">database ${s.sqlMs}ms · ${s.rings} missed ring${s.rings === 1 ? "" : "s"} simulated</div>` : ""}
         </div>`).join("")
     : `<div class="empty">No requests over ${data.slowThresholdMs || 500}ms this run.</div>`;
 }

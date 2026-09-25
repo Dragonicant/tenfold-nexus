@@ -6,7 +6,7 @@
 //   node tools/deploy_prod.js <commit-or-tag> deploy a specific commit (e.g. to roll back)
 //
 // Every deploy first backs up prod's database to <prod>/backups/, then moves the checkout to the
-// commit, installs dependencies, restarts it under pm2 and health-checks it. Only COMMITTED code is
+// commit, installs dependencies (only if they changed), restarts it under pm2 and health-checks it. Only COMMITTED code is
 // deployable -- uncommitted dev edits never reach prod.
 const { execFileSync } = require("child_process");
 const fs = require("fs");
@@ -80,7 +80,15 @@ async function main() {
   sh("git", ["fetch", "--quiet", "origin"]);
   sh("git", ["checkout", "--quiet", "--detach", ref]);
   console.log(`Prod checkout now at ${out("git", ["log", "--oneline", "-1"])}`);
-  sh("npm", ["ci", "--omit=dev", "--no-audit", "--no-fund"]);
+  // Reinstalling rewrites thousands of files, and prod shares its (busy) disk with the live game --
+  // a deploy's npm ci stalled players' requests for seconds. Skip it when the dependencies can't have
+  // changed: same package-lock.json as the commit being replaced, and node_modules already there.
+  const lockChanged = !previous || out("git", ["diff", "--name-only", previous, "HEAD", "--", "package-lock.json", "package.json"]) !== "";
+  if (lockChanged || !fs.existsSync(path.join(PROD_DIR, "node_modules"))) {
+    sh("npm", ["ci", "--omit=dev", "--no-audit", "--no-fund"]);
+  } else {
+    console.log("Dependencies unchanged -- skipping npm ci");
+  }
 
   // The game server first (on its own port behind the gateway) -- the only thing a normal deploy restarts.
   sh("pm2", ["startOrReload", "ecosystem.config.js", "--env", "production", "--update-env", "--only", APP_NAME]);

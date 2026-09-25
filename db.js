@@ -20,6 +20,9 @@ db.exec("PRAGMA journal_mode = WAL");
 // waited. Trade-off: a power cut or OS crash can lose the last moments of writes (never corrupts the
 // database); a server crash or restart loses nothing.
 db.exec("PRAGMA synchronous = NORMAL");
+// When the WAL restarts after a full checkpoint, trim its file back to this size instead of keeping
+// whatever it once grew to (it only ever reuses space otherwise).
+db.exec("PRAGMA journal_size_limit = 8388608");
 db.exec("PRAGMA busy_timeout = 5000");
 db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
 
@@ -238,14 +241,21 @@ function stmt(sql) {
   if (!s) { s = db.prepare(sql); stmtCache.set(sql, s); }
   return s;
 }
+// Running total of time spent inside SQLite, for index.js's slow-request log: the difference across
+// one request says how much of it was database time (approximate if another request ran in between).
+const sqlClock = { totalMs: 0 };
+function timed(fn) {
+  const t = performance.now();
+  try { return fn(); } finally { sqlClock.totalMs += performance.now() - t; }
+}
 function run(sql, params = []) {
-  return stmt(sql).run(...params);
+  return timed(() => stmt(sql).run(...params));
 }
 function get(sql, params = []) {
-  return stmt(sql).get(...params);
+  return timed(() => stmt(sql).get(...params));
 }
 function all(sql, params = []) {
-  return stmt(sql).all(...params);
+  return timed(() => stmt(sql).all(...params));
 }
 
 // Wraps fn in a real SQL transaction -- needed for anything that touches more than one row as
@@ -254,15 +264,61 @@ function all(sql, params = []) {
 // node:sqlite's calls are synchronous, so there's no concurrent-request interleaving risk within
 // one call to this -- this is purely about all-or-nothing on error, not locking.
 function transaction(fn) {
-  db.exec("BEGIN");
+  timed(() => db.exec("BEGIN"));
   try {
     const result = fn();
-    db.exec("COMMIT");
+    timed(() => db.exec("COMMIT"));
     return result;
   } catch (e) {
-    db.exec("ROLLBACK");
+    timed(() => db.exec("ROLLBACK"));
     throw e;
   }
 }
 
-module.exports = { db, run, get, all, transaction };
+// WAL checkpoints (copying the write-ahead log back into game.db, with a disk flush) normally run
+// inside whichever write happens to cross the WAL size threshold -- on the server's only thread, so
+// every player waited: plain one-row UPDATEs were logged taking 0.6-1.6 s. The server calls this to
+// move them to a worker thread with its own connection, checkpointing PASSIVE-ly (never waiting on
+// the game's reads or writes) every intervalMs. If the thread ever dies, automatic checkpoints come
+// back on, so the WAL can't grow without bound. Tests and tools that require db.js don't call it.
+// Latest background checkpoint, for /admin/metrics.
+const checkpointStats = { count: 0, last: null, fellBack: false };
+function startBackgroundCheckpoints({ intervalMs = Number(process.env.CHECKPOINT_INTERVAL_MS) || 30_000, slowMs = 500 } = {}) {
+  const { Worker } = require("node:worker_threads");
+  const worker = new Worker(`
+    const { parentPort, workerData } = require("node:worker_threads");
+    const { DatabaseSync } = require("node:sqlite");
+    const conn = new DatabaseSync(workerData.path);
+    conn.exec("PRAGMA busy_timeout = 5000");
+    conn.exec("PRAGMA journal_size_limit = 8388608");
+    const checkpoint = conn.prepare("PRAGMA wal_checkpoint(PASSIVE)");
+    setInterval(() => {
+      const t = performance.now();
+      try {
+        const r = checkpoint.get();
+        parentPort.postMessage({ ms: performance.now() - t, frames: r.log, done: r.checkpointed });
+      } catch (e) { parentPort.postMessage({ error: String(e && e.message || e) }); }
+    }, workerData.intervalMs);
+  `, { eval: true, workerData: { path: DB_PATH, intervalMs } });
+  worker.unref(); // never keeps the process alive on its own
+  db.exec("PRAGMA wal_autocheckpoint = 0");
+  let fellBack = false;
+  const fallBack = (why) => {
+    if (fellBack) return;
+    fellBack = true;
+    checkpointStats.fellBack = true;
+    console.error(`[checkpoint] background checkpoints stopped (${why}) -- back to automatic ones`);
+    db.exec("PRAGMA wal_autocheckpoint = 1000");
+  };
+  worker.on("message", (m) => {
+    checkpointStats.count++;
+    checkpointStats.last = { t: Date.now(), ...m, ms: m.ms != null ? Math.round(m.ms) : undefined };
+    if (m.error) console.error(`[checkpoint] ${m.error}`);
+    else if (m.ms >= slowMs) console.log(`[checkpoint] ${Math.round(m.ms)}ms off-thread (${m.done}/${m.frames} WAL pages)`);
+  });
+  worker.on("error", (e) => fallBack(e.message));
+  worker.on("exit", (code) => { if (code !== 0) fallBack(`exit ${code}`); });
+  return worker;
+}
+
+module.exports = { db, run, get, all, transaction, sqlClock, startBackgroundCheckpoints, checkpointStats };
