@@ -84,19 +84,19 @@ const BASICS = {
   // matches Fire's basic, which would make Water strictly redundant with Fire); a flat Defense
   // buff was also rejected (Magic's low Defense is Water's own class-level tradeoff for the
   // largest Mana pool in the game). Speed was the only lever that didn't hit either wall.
-  Water: { name: "Water Basic", power: 100, manaCost: 10, manaCostTBD: false, speedMod: 1, tag: "power_if_first", tagValue: 0.20, note: "+1 Speed this turn. +20% Power (120 total) if Water user acts first. Fixed 10 Mana cost (unique exception to the 10%-of-max rule)." },
-  Fire: { name: "Fire Basic", power: 120, manaCost: 20, manaCostTBD: false, speedMod: 0, tag: null, note: "10% of Magic max Mana (200)." },
-  Nature: { name: "Nature Basic", power: 80, manaCost: 20, manaCostTBD: false, speedMod: 0, tag: "lifesteal_pct", tagValue: 0.5, note: "Heals user for 50% of damage dealt. 10% of Magic max Mana (200)." },
-  Stab: { name: "Stab Basic", power: 100, manaCost: 5, manaCostTBD: false, speedMod: 1, tag: null, note: "+1 Speed this turn. 10% of Melee max Mana (50)." },
-  Slash: { name: "Slash Basic", power: 100, manaCost: 5, manaCostTBD: false, speedMod: 0, tag: "power_if_second", tagValue: 0.20, note: "+20% Power if Slash user acts after the opponent. 10% of Melee max Mana (50)." },
-  Smash: { name: "Smash Basic", power: 140, manaCost: 5, manaCostTBD: false, speedMod: -3, tag: null, note: "-3 Speed this turn. 10% of Melee max Mana (50)." },
-  Bow: { name: "Bow Basic", power: 90, manaCost: 10, manaCostTBD: false, speedMod: 2, tag: null, note: "+2 Speed this turn. 10% of Ranged max Mana (100)." },
-  HeavyCrossbow: { name: "Heavy Crossbow Basic", power: 130, manaCost: 10, manaCostTBD: false, speedMod: -2, tag: null, note: "-2 Speed this turn. 10% of Ranged max Mana (100)." },
-  LightCrossbow: { name: "Light Crossbow Basic", power: 100, manaCost: 10, manaCostTBD: false, speedMod: 0, tag: "reduce_opp_power_if_first", tagValue: 0.20, note: "If user acts first, opponent's Power is reduced 20% this turn. 10% of Ranged max Mana (100)." },
+  Water: { name: "Riptide", power: 100, manaCost: 10, manaCostTBD: false, speedMod: 1, tag: "power_if_first", tagValue: 0.20, note: "+1 Speed this turn. +20% Power (120 total) if Water user acts first. Fixed 10 Mana cost (unique exception to the 10%-of-max rule)." },
+  Fire: { name: "Fireball", power: 120, manaCost: 20, manaCostTBD: false, speedMod: 0, tag: null, note: "10% of Magic max Mana (200)." },
+  Nature: { name: "Sap", power: 80, manaCost: 20, manaCostTBD: false, speedMod: 0, tag: "lifesteal_pct", tagValue: 0.5, note: "Heals user for 50% of damage dealt. 10% of Magic max Mana (200)." },
+  Stab: { name: "Thrust", power: 100, manaCost: 5, manaCostTBD: false, speedMod: 1, tag: null, note: "+1 Speed this turn. 10% of Melee max Mana (50)." },
+  Slash: { name: "Retaliate", power: 100, manaCost: 5, manaCostTBD: false, speedMod: 0, tag: "power_if_second", tagValue: 0.20, note: "+20% Power if Slash user acts after the opponent. 10% of Melee max Mana (50)." },
+  Smash: { name: "Crush", power: 140, manaCost: 5, manaCostTBD: false, speedMod: -3, tag: null, note: "-3 Speed this turn. 10% of Melee max Mana (50)." },
+  Bow: { name: "Quick Shot", power: 90, manaCost: 10, manaCostTBD: false, speedMod: 2, tag: null, note: "+2 Speed this turn. 10% of Ranged max Mana (100)." },
+  HeavyCrossbow: { name: "Heavy Shot", power: 130, manaCost: 10, manaCostTBD: false, speedMod: -2, tag: null, note: "-2 Speed this turn. 10% of Ranged max Mana (100)." },
+  LightCrossbow: { name: "Pinning Shot", power: 100, manaCost: 10, manaCostTBD: false, speedMod: 0, tag: "reduce_opp_power_if_first", tagValue: 0.20, note: "If user acts first, opponent's Power is reduced 20% this turn. 10% of Ranged max Mana (100)." },
   // Power 88, not the original 70 -- see EARLY_GAME_TRACK_DESIGN_v2.md (paired with the Defense
   // buff on CLASSES.Wark above). 88 was the value found to cleanly self-cover exactly 4 opponents
   // (Nature, Slash, Stab, Bow), matching every other affinity's solo-opening shape.
-  Wark: { name: "Wark Basic", power: 88, manaCost: 5, manaCostTBD: false, speedMod: -3, tag: null, note: "Heavily tanky, low damage, slow. \"Wark\" (short for Bulwark) is a placeholder single value — this class sits outside the 9-affinity chart entirely (always neutral 1.0x affinity multiplier). Utility abilities not designed yet." },
+  Wark: { name: "Bash", power: 88, manaCost: 5, manaCostTBD: false, speedMod: -3, tag: null, note: "Heavily tanky, low damage, slow. \"Wark\" (short for Bulwark) is a placeholder single value — this class sits outside the 9-affinity chart entirely (always neutral 1.0x affinity multiplier). Utility abilities not designed yet." },
 };
 
 // Class-specific pool (Slot 3 includes these + the other two basics of the class)
