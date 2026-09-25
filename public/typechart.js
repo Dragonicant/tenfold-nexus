@@ -508,7 +508,7 @@ function renderTypeChartScreen(container, opts) {
       lockBtn.addEventListener("click", async () => {
         locking = true; error = ""; update();
         try {
-          await onLock(wantsWark ? "Wark" : classOfAffinity(selected), selected);
+          await onLock(selected === "Wark" ? "Wark" : classOfAffinity(selected), selected);
         } catch (e) {
           locking = false; error = e.message; update();
         }
