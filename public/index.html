@@ -529,10 +529,14 @@
   .market-book { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
   .market-book-col { flex: 1; min-width: 160px; }
   .market-book-col h4 { margin: 0 0 6px; font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  /* One row per open order (renderBookColumn): price | quantity | who placed it. */
   .market-level {
-    display: flex; justify-content: space-between; padding: 5px 9px; font-size: 0.8rem;
-    border-radius: 5px; margin-bottom: 3px; font-variant-numeric: tabular-nums;
+    display: grid; grid-template-columns: 1fr auto minmax(0, 1.2fr); gap: 10px; align-items: center;
+    padding: 5px 9px; font-size: 0.8rem; border-radius: 5px; margin-bottom: 3px; font-variant-numeric: tabular-nums;
   }
+  .market-level .market-owner { color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .market-level.mine { outline: 1px solid var(--amber-dim); }
+  .market-level.mine .market-owner { color: var(--amber); }
   .market-level.buy { background: rgba(52,211,153,0.08); color: #6ee7b7; }
   .market-level.sell { background: rgba(239,68,68,0.08); color: #fca5a5; }
   .market-empty-book { color: var(--muted2); font-size: 0.78rem; font-style: italic; padding: 6px 0; }
@@ -607,7 +611,6 @@
   .ladder-intro p:last-child { margin-bottom: 0; }
   .ladder-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 14px; }
   .ladder-tier-picker { margin-top: 14px; }
-  .ladder-tier-picker .hint { margin: 6px 0 0; }
   .ladder-card { border: 1px solid var(--border); border-radius: 8px; background: #000; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
   .ladder-card h4 { margin: 0; font-size: 0.98rem; }
   .ladder-card p { margin: 0; font-size: 0.78rem; line-height: 1.5; color: var(--muted); }
@@ -1403,6 +1406,14 @@ function showTutorialPopup({ title, body, buttonLabel, onClose, anchorTo, placem
 // value persisted forever via POST /tutorials/seen (see markTutorialSeen), so a shown popup can
 // never re-fire in a later session either. ----
 const TUTORIAL_SCHEDULE = [
+  // The first time a player loses 3 campaign fights in a row at the same level, point them at the
+  // way through (farm ladders, level up) -- a new player can otherwise stall on a wall like Tier 1
+  // Level 4 with no idea what to do. Fires ONCE per account, ever (owner's call). `battles` is the
+  // history list, newest first; winner "R" is a loss from the player's side.
+  { key: "stuckOnLevel", when: (u, roster, battles) => {
+    const recent = (battles || []).filter((b) => b.opponent_kind === "campaign").slice(0, 3);
+    return recent.length === 3 && recent.every((b) => b.winner === "R" && b.opponent_ref === recent[0].opponent_ref);
+  } },
   // Fires once per teammate granted (up to 3, on Wark's track -- see game/earlyGameTrack.js), not
   // just the first: it's a concrete per-fighter action ("go activate THIS one"), not a one-time
   // concept explainer, so a player still needs telling the 2nd/3rd time too. `textKey` points all
@@ -1466,12 +1477,12 @@ async function markTutorialSeen(key) {
 // more than one condition just became true in this same pass) for every key not yet in
 // user.tutorials_seen. Marks each as seen immediately (not after the popup is actually shown/
 // closed) so a second poll arriving before the queue drains never re-detects the same key.
-function checkTutorials(user, roster) {
+function checkTutorials(user, roster, battles) {
   const seen = user.tutorials_seen || [];
   const due = [];
   for (const { key, textKey, when } of TUTORIAL_SCHEDULE) {
     if (seen.includes(key)) continue;
-    if (!when(user, roster)) continue;
+    if (!when(user, roster, battles)) continue;
     seen.push(key); // local optimistic mark -- user is the live state.user object, not a copy
     markTutorialSeen(key);
     const t = textKey || key;
@@ -1971,14 +1982,18 @@ function renderDashboard(user) {
     }
   });
 
-  function renderBookColumn(col, levels, side) {
+  // One row per open order, best-first from the server (the price nearest the middle of the book
+  // on top), with who placed it -- your own orders highlighted.
+  function renderBookColumn(col, orders, side) {
     col.innerHTML = "";
     col.appendChild(el("h4", {}, side === "buy" ? STRINGS.market.buyOrdersHeading : STRINGS.market.sellOrdersHeading));
-    if (!levels.length) { col.appendChild(el("div", { class: "market-empty-book" }, STRINGS.market.noOpenOrders(side))); return; }
-    for (const level of levels) {
-      col.appendChild(el("div", { class: `market-level ${side}` }, [
-        el("span", {}, STRINGS.market.bookLevelPrice(level.price)),
-        el("span", {}, STRINGS.market.bookLevelQuantity(level.quantity)),
+    if (!orders.length) { col.appendChild(el("div", { class: "market-empty-book" }, STRINGS.market.noOpenOrders(side))); return; }
+    for (const order of orders) {
+      const mine = state.user && order.username === state.user.username;
+      col.appendChild(el("div", { class: `market-level ${side} ${mine ? "mine" : ""}` }, [
+        el("span", {}, STRINGS.market.bookLevelPrice(order.price)),
+        el("span", {}, STRINGS.market.bookLevelQuantity(order.quantity)),
+        el("span", { class: "market-owner", title: order.username }, mine ? STRINGS.market.bookOrderMine : order.username),
       ]));
     }
   }
@@ -2028,7 +2043,7 @@ function renderDashboard(user) {
     sectionLabel("market", STRINGS.market.sectionLabel),
     el("div", { class: "market-tabs" }, MARKET_TOKEN_TYPES.map((t) => marketTabButtons[t])),
     marketLastTrade,
-    el("div", { class: "market-book" }, [marketBuyCol, marketSellCol]),
+    el("div", { class: "market-book" }, [marketSellCol, marketBuyCol]), // sells left, buys right
     el("div", { class: "market-form" }, [
       el("div", { class: "side-toggle" }, [sideBuyBtn, sideSellBtn]),
       el("div", { class: "field-small" }, [el("label", {}, STRINGS.market.quantityLabel), qtyInput]),
@@ -2463,7 +2478,7 @@ function renderDashboard(user) {
       if (prevStep === null || s.turnNum !== prevStep.turnNum) {
         logBox.appendChild(el("div", { class: "turn-marker" }, s.turnNum === 0 ? STRINGS.replay.startMarker : STRINGS.replay.turnMarker(s.turnNum)));
       }
-      for (const line of s.log) { if (!line.startsWith("—")) logBox.appendChild(el("div", { html: formatLogLine(line) })); }
+      for (const line of s.log) { if (!line.startsWith("—")) logBox.appendChild(el("div", { html: formatLogLine(line, { L: user.username, R: opponentName }) })); }
       logBox.scrollTop = logBox.scrollHeight;
       prevStep = s;
       i++;
@@ -2545,10 +2560,10 @@ function renderDashboard(user) {
   // When the opponent's active fighter changes, their card gets a big "sends in" banner and every
   // action button is locked for SWITCH_INPUT_LOCK_MS, so fast clicking can't blow past the switch.
   const SWITCH_INPUT_LOCK_MS = 800;
-  function battleLogLine(line) {
+  function battleLogLine(line, names) {
     const turn = line.match(/^— Turn (\d+) —$/);
     if (turn) return el("div", { class: "turn-marker" }, STRINGS.replay.turnMarker(Number(turn[1])));
-    return el("div", { html: formatLogLine(line) });
+    return el("div", { html: formatLogLine(line, names) });
   }
   function createBattleScreen() {
     let prev = null, logLines = [], prevTurnLog = null;
@@ -2575,7 +2590,7 @@ function renderDashboard(user) {
         const controls = el("div", { class: "battle-controls" });
         const allBtns = appendActionControls(controls, state, onPick);
         footer.forEach((f) => controls.appendChild(f));
-        const logBox = el("div", { class: "manual-log battle-log" }, logLines.length ? logLines.map(battleLogLine) : [el("p", { class: "empty-note" }, STRINGS.manualBattle.logEmpty)]);
+        const logBox = el("div", { class: "manual-log battle-log" }, logLines.length ? logLines.map((line) => battleLogLine(line, { L: myName, R: opponentName })) : [el("p", { class: "empty-note" }, STRINGS.manualBattle.logEmpty)]);
 
         box.innerHTML = "";
         header.forEach((h) => box.appendChild(h));
@@ -2897,7 +2912,7 @@ function renderDashboard(user) {
     if (tier <= 1) return;
     const btns = [];
     for (let t = 1; t <= tier; t++) {
-      const btn = el("button", { class: `slot-btn ${t === ladderTier ? "selected" : ""}` }, STRINGS.ladders.tierOption(t, t === tier));
+      const btn = el("button", { class: `slot-btn ${t === ladderTier ? "selected" : ""}` }, STRINGS.ladders.tierOption(t));
       btn.addEventListener("click", async () => {
         btns.forEach((b) => (b.disabled = true));
         try {
@@ -2911,7 +2926,6 @@ function renderDashboard(user) {
     ladderTierPicker.append(
       el("div", { class: "slot-label" }, STRINGS.ladders.tierPickerLabel),
       el("div", { class: "slot-options" }, btns),
-      el("p", { class: "hint" }, ladderTier < tier ? STRINGS.ladders.tierPickerLowerHint(ladderTier) : STRINGS.ladders.tierPickerHint),
     );
   }
   function renderLadderCards() {
@@ -2946,7 +2960,7 @@ function renderDashboard(user) {
           ? [
               el("p", { class: "ladder-drop" }, STRINGS.coinLadders.cost(coinRunCost(coinTier), def.token)),
               el("p", {}, STRINGS.coinLadders.have(have, def.token)),
-              el("p", {}, STRINGS.coinLadders.pays(coinRunPayout(coinTier))),
+              el("p", {}, STRINGS.coinLadders.yourTier(coinTier, ladderEnemyLevel(coinTier), coinRunPayout(coinTier))),
             ]
           : [el("p", { class: "ladder-drop" }, STRINGS.coinLadders.locked(COIN_LADDER_MIN_TIER))]),
         coinBtns[role],
@@ -3005,6 +3019,8 @@ function renderDashboard(user) {
     for (const c of state.roster) {
       const cb = el("input", { type: "checkbox" });
       cb.checked = duelSelectedIds.includes(c.id);
+      // Once the format's team size is picked, the rest are locked -- untick one to swap.
+      cb.disabled = !cb.checked && duelSelectedIds.length >= teamSize;
       cb.addEventListener("change", () => toggleDuelSelection(c.id, cb));
       picker.appendChild(el("label", { class: "duel-roster-row" }, [cb, el("span", {}, STRINGS.roster.characterName(c))]));
     }
@@ -3018,12 +3034,19 @@ function renderDashboard(user) {
     duelComposeBox.appendChild(el("div", { class: "duel-compose-actions" }, [confirmBtn, backBtn]));
   }
 
-  // TODO(human): implement toggleDuelSelection(charId, checkboxEl). It should add/remove charId
-  // from duelSelectedIds when the checkbox is (un)checked, but this duel's format caps the team at
-  // duelCompose.teamSize characters -- decide what happens when the player tries to check one more
-  // box than the format allows (e.g. refuse it and revert the checkbox, or bump the oldest pick).
-  // Call renderDuelCompose() afterward if the other rows' enabled/checked state needs to change to
-  // reflect that.
+  // Adds/removes a fighter from the duel team. The format caps it at duelCompose.teamSize: a pick
+  // past the cap is refused (the box unticks itself) -- renderDuelCompose also disables the other
+  // boxes once full, so this is only a backstop. Picking order = the team's roster order.
+  function toggleDuelSelection(charId, checkboxEl) {
+    if (!duelCompose) return;
+    if (checkboxEl.checked) {
+      if (duelSelectedIds.length >= duelCompose.teamSize) { checkboxEl.checked = false; return; }
+      if (!duelSelectedIds.includes(charId)) duelSelectedIds.push(charId);
+    } else {
+      duelSelectedIds = duelSelectedIds.filter((id) => id !== charId);
+    }
+    renderDuelCompose(); // re-enable/disable the other boxes and the Send/Accept button
+  }
 
   requestDuel = async function (targetUserId, targetUsername) {
     setCenterView("duel");
@@ -3635,7 +3658,7 @@ function renderDashboard(user) {
     const [me, streakStatus] = await Promise.all([api("/me"), api("/ladder/streak/status").catch(() => null)]);
     const historyData = await api("/battles").catch(() => ({ battles: [] }));
     state = { user: me.user, roster: me.roster };
-    checkTutorials(state.user, state.roster);
+    checkTutorials(state.user, state.roster, historyData.battles);
     updateTacticsNavLock();
     renderLadderCards();
     statCoin.textContent = String(me.user.coin);
@@ -3743,9 +3766,8 @@ function renderDashboard(user) {
   }, 1000);
 }
 
-// Whether a logged-out visitor sees the landing hero before the login form, or goes straight to the form.
+// A logged-out visitor always sees the landing hero before the login form (owner's call).
 function shouldShowLanding() {
-  // TODO(human): decide when the hero appears (see the Learn by Doing note in the chat).
   return true;
 }
 

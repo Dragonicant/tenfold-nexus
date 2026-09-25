@@ -50,6 +50,39 @@ app.get("/index.html", (req, res) => {
   const q = req.originalUrl.indexOf("?");
   res.redirect(301, q === -1 ? "/" : "/" + req.originalUrl.slice(q));
 });
+// ---- Script fingerprinting. Cloudflare rewrites our "no-cache" on .js files to a 4-hour browser
+// cache (its Browser Cache TTL setting) but leaves HTML uncached -- so after an update, a refresh
+// paired the NEW page with the OLD cached strings.js/replayFormat.js, the page crashed on
+// something the old script lacked, and players were left staring at a blank background. So each
+// page is served with its local <script src="x.js"> tags rewritten to "x.js?v=<hash of that
+// file>": a changed file gets a new URL no cache has ever seen, while unchanged ones can still be
+// cached. Rebuilt only when the page or one of its scripts changes on disk.
+const PUBLIC_DIR = require("path").join(__dirname, "public");
+const versionedPageCache = new Map(); // page -> { key, html }
+function sendVersionedPage(page) {
+  const fs = require("fs"), path = require("path"), crypto = require("crypto");
+  return (req, res) => {
+    const pagePath = path.join(PUBLIC_DIR, page);
+    let html = fs.readFileSync(pagePath, "utf8");
+    const scripts = [...new Set([...html.matchAll(/<script src="([\w.-]+\.js)"><\/script>/g)].map((m) => m[1]))]
+      .filter((name) => fs.existsSync(path.join(PUBLIC_DIR, name)));
+    const key = [pagePath, ...scripts.map((s) => path.join(PUBLIC_DIR, s))].map((f) => fs.statSync(f).mtimeMs).join("|");
+    const cached = versionedPageCache.get(page);
+    if (cached && cached.key === key) {
+      html = cached.html;
+    } else {
+      for (const name of scripts) {
+        const hash = crypto.createHash("sha1").update(fs.readFileSync(path.join(PUBLIC_DIR, name))).digest("hex").slice(0, 10);
+        html = html.split(`<script src="${name}"></script>`).join(`<script src="${name}?v=${hash}"></script>`);
+      }
+      versionedPageCache.set(page, { key, html });
+    }
+    res.setHeader("Cache-Control", "no-cache");
+    res.type("html").send(html);
+  };
+}
+app.get("/", sendVersionedPage("index.html"));
+app.get("/battle-replay-viewer.html", sendVersionedPage("battle-replay-viewer.html"));
 app.use(express.static(require("path").join(__dirname, "public"), {
   // Conditional caching (ETag/Last-Modified) is already on by default -- this just adds an
   // explicit Cache-Control so browsers actually revalidate instead of possibly using a stale
@@ -1893,8 +1926,17 @@ function matchOrder(order) {
 app.get("/market/book/:tokenType", requireAuth, (req, res) => {
   const tokenType = req.params.tokenType;
   if (!LADDER_TOKEN_COLUMN[tokenType]) return res.status(400).json({ error: "Token type must be Magic, Melee, or Ranged" });
-  const buys = all("SELECT price, SUM(remaining) AS quantity FROM market_orders WHERE status = 'open' AND side = 'buy' AND token_type = ? GROUP BY price ORDER BY price DESC", [tokenType]);
-  const sells = all("SELECT price, SUM(remaining) AS quantity FROM market_orders WHERE status = 'open' AND side = 'sell' AND token_type = ? GROUP BY price ORDER BY price ASC", [tokenType]);
+  // One row per open order WITH its owner's username (a playtest choice -- names are public in chat
+  // and on the leaderboard anyway). Each side is best-first: the price nearest the middle of the
+  // book (lowest ask, highest bid) on top, and same-price orders oldest first -- the exact order
+  // they'd fill in. Capped so a crowded book stays a readable list.
+  const bookSide = (side, priceOrder) => all(
+    `SELECT o.id, o.price, o.remaining AS quantity, u.username FROM market_orders o JOIN users u ON u.id = o.user_id
+     WHERE o.status = 'open' AND o.side = ? AND o.token_type = ? ORDER BY o.price ${priceOrder}, o.id ASC LIMIT 50`,
+    [side, tokenType]
+  );
+  const buys = bookSide("buy", "DESC");
+  const sells = bookSide("sell", "ASC");
   const lastTrade = get("SELECT price, quantity, created_at FROM market_trades WHERE token_type = ? ORDER BY id DESC LIMIT 1", [tokenType]);
   res.json({ buys, sells, lastTrade: lastTrade || null });
 });

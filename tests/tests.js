@@ -1032,6 +1032,35 @@ for (const t of SUITE) {
   }
 }
 
+// Replay/battle logs show real names instead of the engine's L/R side codes (replayFormat.js's
+// formatLogLine + replayLogNames), including mid-sentence ("...at the end of L's next turn").
+{
+  const vm = require("vm"), fs = require("fs"), path = require("path");
+  const ctx = { STRINGS: { manualBattle: { opponentLabel: "Opponent" } } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "public", "replayFormat.js"), "utf8") + ";this.fmt = formatLogLine; this.names = replayLogNames;", ctx);
+  const pve = ctx.names("Alice", "Campaign T1 L4", false), pvp = ctx.names("Alice", "Bob", true);
+  check("PvE replays name the left side after the player and the right side 'Opponent'", pve.L === "Alice" && pve.R === "Opponent", JSON.stringify(pve));
+  check("duel replays name the right side after the other player", pvp.R === "Bob", JSON.stringify(pvp));
+  const heal = ctx.fmt("L: Heal Other queued — lands at the end of L's next turn.", pve);
+  const healText = heal.replace(/&#39;/g, "'"); // the HTML escapes the apostrophe
+  check("Heal Other's line uses the player's name, prefix and mid-sentence", healText.includes("Alice: Heal Other queued") && healText.includes("Alice's next turn") && !/\bL's\b/.test(healText), heal);
+  const dmg = ctx.fmt("R: Fire Basic: Power 120 x 100/Def(90) x SAAB x1.25 = 333 dmg", pve);
+  check("damage lines name the attacker but keep the raw line for the formula tooltip", dmg.includes("Opponent: Fire Basic:") && dmg.includes('data-line="R: Fire Basic'), dmg);
+  check("without names, the raw side codes still show", ctx.fmt("L: Heal Other lands, +500 HP.").includes("L: Heal Other lands"));
+}
+
+// Battle-history labels name a ladder fight's tier (players choose it -- see ladderTierFor), for
+// token and coin ladders alike, auto-fired ("tier2_depth1") or manual ("tier2").
+{
+  const vm = require("vm"), fs = require("fs"), path = require("path");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "public", "strings.js"), "utf8") + ";this.S = STRINGS;", ctx);
+  const label = ctx.S.battle.historyOpponentLine;
+  check("auto-fired token ladder rows name their tier", label("ladder_magic_streak", "tier2_depth1").startsWith("Magic Ladder, Tier 2"), label("ladder_magic_streak", "tier2_depth1"));
+  check("manual token ladder rows name their tier", label("ladder_ranged", "tier1").startsWith("Ranged Ladder, Tier 1"), label("ladder_ranged", "tier1"));
+  check("coin ladder rows name their tier", label("coin_stall", "tier3").startsWith("Stall Coin Ladder, Tier 3"), label("coin_stall", "tier3"));
+}
+
 // The damage tooltip's terms (replayFormat.js: DAMAGE_SCALE x Power x 100/Def x multipliers) must
 // actually multiply out to the damage the engine dealt -- checked against every damage line from a
 // batch of real battles. Log values are rounded (Power, Def), so allow a small relative error.

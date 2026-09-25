@@ -95,10 +95,26 @@ function buildFormulaHtml(parsed) {
 // Renders one log line as an HTML string: a real damage line collapses to "Side: Move: N dmg"
 // with the damage number as a click target (see initFormulaTooltip); anything else (heals, status
 // effects, switches...) renders as plain escaped text, untouched.
-function formatLogLine(line) {
+//
+// The engine names sides by their internal codes ("L: Water Basic: ...", "...lands at the end of
+// L's next turn."). `names` ({ L, R }) swaps in who they actually are for display -- the player's
+// account name and the opponent's (a duel) or "Opponent" (PvE); see replayLogNames. Without it the
+// raw codes show. data-line keeps the raw line, since the formula tooltip parses it.
+function sideLabel(side, names) { return (names && names[side]) || side; }
+function nameSides(text, names) {
+  if (!names) return text;
+  return text.replace(/^([LR]): /, (_, s) => `${sideLabel(s, names)}: `).replace(/\b([LR])'s\b/g, (_, s) => `${sideLabel(s, names)}'s`);
+}
+function formatLogLine(line, names) {
   const parsed = parseDamageLine(line);
-  if (!parsed) return `<div class="line">${escapeHtml(line)}</div>`;
-  return `<div class="line">${escapeHtml(parsed.side)}: ${escapeHtml(parsed.actionName)}: <button type="button" class="dmg-reveal" data-line="${escapeHtml(line)}">${parsed.dmg} dmg</button></div>`;
+  if (!parsed) return `<div class="line">${escapeHtml(nameSides(line, names))}</div>`;
+  return `<div class="line">${escapeHtml(sideLabel(parsed.side, names))}: ${escapeHtml(parsed.actionName)}: <button type="button" class="dmg-reveal" data-line="${escapeHtml(line)}">${parsed.dmg} dmg</button></div>`;
+}
+// The names every replay view uses for a battle's two sides: the player's own name on the left,
+// and on the right the opponent's real name in a duel (isPvp) -- PvE opponents are stored under
+// labels like "Campaign T1 L4", which read badly as a speaker, so they're just "Opponent".
+function replayLogNames(leftName, rightName, isPvp) {
+  return { L: leftName || "L", R: isPvp && rightName ? rightName : STRINGS.manualBattle.opponentLabel };
 }
 
 // Status chips, shared by every place a fighter's statuses show (the replay viewer, the inline

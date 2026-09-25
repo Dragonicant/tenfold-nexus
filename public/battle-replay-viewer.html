@@ -255,6 +255,7 @@ function displayName(aff, cls) {
 initFormulaTooltip(document.getElementById("formula-tooltip"));
 
 let battleData = null;
+let logNames = null; // who "L"/"R" are in the log (replayFormat.js's replayLogNames), set by loadBattleData
 let steps = [];
 let currentIndex = 0;
 let playTimer = null;
@@ -297,7 +298,7 @@ function buildFullLogHtml(data) {
   }
   for (const turn of data.turns) {
     parts.push(`<div class="turn-marker">${STRINGS.replay.turnMarker(turn.turnNum)}</div>`);
-    parts.push(...turn.log.filter((l) => !l.startsWith("—")).map(formatLogLine));
+    parts.push(...turn.log.filter((l) => !l.startsWith("—")).map((l) => formatLogLine(l, logNames)));
   }
   return parts.join("");
 }
@@ -336,9 +337,11 @@ function loadFile(file) {
 // Exposed separately from loadFile (which depends on the browser FileReader API) so this can be
 // driven directly -- both by "load a different battle" and by an automated test harness that
 // feeds in a real captured battle record without needing to simulate file I/O.
-function loadBattleData(data) {
+// isPvp: a duel, so the right-hand side is a real player worth naming (see replayLogNames).
+function loadBattleData(data, { isPvp = false } = {}) {
   if (!data.turns || !Array.isArray(data.turns)) throw new Error("Not a valid battle record (missing turns array).");
   battleData = data;
+  logNames = replayLogNames(data.leftName, data.rightName, isPvp);
   steps = withHiddenOpponentBench(flattenToSteps(data));
   document.getElementById("full-log").innerHTML = buildFullLogHtml(data);
   currentIndex = 0;
@@ -371,7 +374,7 @@ window.__replayViewer = { loadBattleData, goTo: (i) => goTo(i), getState: () => 
   dropzone.querySelector("div").textContent = STRINGS.replay.loadingBattle(battleId);
   fetch(url, { headers: token ? { [authHeader]: gmPlayerId ? token : `Bearer ${token}` } : {} })
     .then((res) => res.json().then((data) => { if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`); return data; }))
-    .then((data) => loadBattleData(data.battle.record))
+    .then((data) => loadBattleData(data.battle.record, { isPvp: data.battle.opponent_kind === "pvp_user" }))
     .catch((err) => { dropzone.querySelector("div").textContent = STRINGS.replay.couldntLoadBattle(battleId, err.message); });
 })();
 
@@ -471,7 +474,7 @@ function render() {
 
   const logEl = document.getElementById("turn-log");
   const marker = step.turnNum === 0 ? STRINGS.replay.startMarker : STRINGS.replay.turnMarker(step.turnNum);
-  logEl.innerHTML = `<div class="turn-marker">${marker}</div>` + step.log.filter((l) => !l.startsWith("—")).map(formatLogLine).join("");
+  logEl.innerHTML = `<div class="turn-marker">${marker}</div>` + step.log.filter((l) => !l.startsWith("—")).map((l) => formatLogLine(l, logNames)).join("");
   logEl.scrollTop = logEl.scrollHeight;
 
   const lastTurnNum = steps[steps.length - 1].turnNum;

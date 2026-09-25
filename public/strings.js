@@ -137,14 +137,19 @@ const STRINGS = {
       // Streak kinds look like "ladder_ranged_streak" (see ladder-streak-system-spec.md) --
       // stripped back down to the same "Ranged Ladder" label the old single-fight ladder used,
       // with the streak's depth appended the same way campaign appends its level.
+      // Ladders always name their tier (unlike campaign's Tier 1 shorthand above): the ladder tier is
+      // the player's own choice, so "which tier was this?" is real information on every row. The
+      // ref starts with it ("tier2", or "tier2_depth1" for an auto-fired ladder fight).
+      const ladderTier = (ref.match(/^tier(\d+)/) || [])[1];
+      const withTier = (label) => (ladderTier ? `${label}, Tier ${ladderTier}` : label);
       if (kind.startsWith("coin_")) {
         const role = kind.slice("coin_".length);
-        return `${role.charAt(0).toUpperCase()}${role.slice(1)} Coin Ladder — `;
+        return `${withTier(`${role.charAt(0).toUpperCase()}${role.slice(1)} Coin Ladder`)} — `;
       }
       if (kind.startsWith("ladder_")) {
         const isStreak = kind.endsWith("_streak");
         const cls = kind.slice("ladder_".length, isStreak ? -"_streak".length : undefined);
-        const label = `${cls.charAt(0).toUpperCase()}${cls.slice(1)} Ladder`;
+        const label = withTier(`${cls.charAt(0).toUpperCase()}${cls.slice(1)} Ladder`);
         const depthMatch = isStreak && ref.match(/_depth(\d+)$/);
         // Only a real push (depth 2+) is worth naming -- every plain ladder fight is still stored as
         // a depth-1 "streak" internally, and Bank/Push is frozen, so saying so would just be noise.
@@ -177,7 +182,7 @@ const STRINGS = {
     sectionLabel: "Class Ladders",
     introTitle: "How ladders work",
     intro: [
-      "A ladder is an endless farm of one class's teams, sized and levelled to your current tier. Win fights to earn tokens -- tokens are what you spend to level fighters up.",
+      "A ladder is an endless farm of one class's teams, sized and levelled to the tier you pick below (your highest tier, unless you choose a lower one). Win fights to earn tokens -- tokens are what you spend to level fighters up.",
     ],
     cardTitle: (cls) => `${cls} Ladder`,
     fights: (cls, affinities) => `You fight ${cls} teams built from ${affinities}.`,
@@ -187,11 +192,7 @@ const STRINGS = {
     manualHint: "Tick the Manual battle box in the Battle panel first to play a ladder fight turn by turn.",
     // Tier picker for the token ladders (index.html renderLadderTierPicker).
     tierPickerLabel: "Ladder tier",
-    tierOption: (t, isCurrent) => (isCurrent ? `Tier ${t} (current)` : `Tier ${t}`),
-    tierPickerHint: "Stuck? Pick a lower tier to fight easier token and coin ladders. They cost and pay that tier's amounts.",
-    tierPickerLowerHint: (t) => (t < 2
-      ? `Fighting at Tier ${t}: that tier's team size, enemy level and rewards. Coin ladders start at Tier 2, so they run there. Pick your current tier to go back.`
-      : `Fighting at Tier ${t}: that tier's team size, enemy level, costs and rewards, for token and coin ladders alike. Pick your current tier to go back.`),
+    tierOption: (t) => `Tier ${t}`,
   },
 
   // Coin ladders (see game/coinLadders.js): the token -> coin half of the economy.
@@ -207,7 +208,8 @@ const STRINGS = {
     role: (affinities) => `Role: ${affinities}. The members change every run.`,
     cost: (n, token) => `Costs ${n} ${token} ${n === 1 ? "token" : "tokens"} per run -- spent even if you lose.`,
     have: (n, token) => `You have ${n} ${token} tokens.`,
-    pays: (coin) => `Pays ${coin} coin per win.`,
+    // Same shape as ladders.yourTier on the token ladder cards.
+    yourTier: (tier, enemyLevel, coin) => `At Tier ${tier}: ${tier}v${tier} teams, enemy level ${enemyLevel}. Each win pays ${coin} coin.`,
     locked: (tier) => `Unlocks at Tier ${tier}.`,
     runButton: (role) => `Run ${role} Coin Ladder`,
     tokensSpent: (n, type) => `-${n} ${type} ${n === 1 ? "token" : "tokens"}`,
@@ -504,6 +506,7 @@ const STRINGS = {
     cancelOrder: "Cancel",
     bookLevelPrice: (price) => `${price} coin`,
     bookLevelQuantity: (quantity) => `× ${quantity}`,
+    bookOrderMine: "you",
     myOrderLine: (tokenType, remaining, quantity, price) => `${tokenType}: ${remaining}/${quantity} @ ${price} coin`,
   },
 
@@ -787,6 +790,14 @@ const STRINGS = {
     // in the same check (see composeTutorials in index.html) -- each one's own title still appears
     // as an in-body sub-heading, this is just the overall popup's heading in that case.
     multipleUnlockedTitle: "A few things just unlocked",
+    // First time a player loses 3 campaign fights in a row at one level (index.html's TUTORIAL_SCHEDULE,
+    // key "stuckOnLevel"). DRAFT -- the owner is rewriting this copy.
+    stuckOnLevelTitle: "Hitting a wall?",
+    stuckOnLevelBody: [
+      "Three losses in a row usually means your fighters need levels, not luck. Opponents get tougher as you climb, and every level one fighter has over another gives it a small edge in Power and Defense.",
+      "Open Ladders and farm for tokens -- each ladder card shows which token it drops, and a fighter levels up with tokens of its own class. Then open that fighter in your team panel and press Level Up.",
+      "Stuck on a ladder too? Pick a lower ladder tier there -- its fights are easier, and they still pay tokens.",
+    ],
     firstCampaignTitle: "Welcome to Tenfold",
     firstCampaignBody: [
       "You have just picked your first fighter, and the Campaign lies ahead. The Campaign serves as your main form of progression, used to unlock more content and features. It is structured in sets of 10 levels, moving you up a tier after you beat the 10th. Each 10th fight is intentionally designed to challenge you, while fights 1-9 will often be procedural generated.",
