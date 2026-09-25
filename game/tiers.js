@@ -32,7 +32,7 @@ function advanceCampaign(tier, level) {
 
 // Recruiting a NEW fighter (a second character onward) costs coin, and only opens once the Tier 1
 // boss (level 10) is beaten -- i.e. once you're on Tier 2. An account's very first character (the
-// starter you pick when you sign up) is always free. (Wark also still costs its 1-of-each-token toll.)
+// starter you pick when you sign up) is always free.
 const NEW_FIGHTER_COST = 1000;
 const NEW_FIGHTER_MIN_TIER = 2;
 // null when this account may recruit now; otherwise { status, error } for the route to return.
@@ -65,4 +65,13 @@ function kitLocked(fighter, slot) {
   return !!fighter.isPlayerCharacter && fighter.level < KIT_UNLOCK_LEVELS[slot];
 }
 
-module.exports = { MAX_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality, kitLocked };
+// Tokens it costs to raise a fighter from `level` to `level + 1` (POST /characters/:id/levelup).
+// A normal fighter pays `level` tokens of its own class. A Wark pays this many of EVERY token type
+// (Magic, Melee and Ranged), so its per-type share is roughly a third of that, to keep its total
+// spend in line with everyone else's.
+function levelUpCost(cls, level) {
+  // Rounded up, so a Wark's total never comes in under a normal fighter's (and 1 -> 2 still costs 1 of each).
+  return cls === "Wark" ? Math.ceil(level / 3) : level;
+}
+
+module.exports = { MAX_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality, kitLocked, levelUpCost };

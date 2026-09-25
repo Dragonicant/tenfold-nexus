@@ -1058,7 +1058,7 @@ for (const t of SUITE) {
   const label = ctx.S.battle.historyOpponentLine;
   check("auto-fired token ladder rows name their tier", label("ladder_magic_streak", "tier2_depth1").startsWith("Magic Ladder, Tier 2"), label("ladder_magic_streak", "tier2_depth1"));
   check("manual token ladder rows name their tier", label("ladder_ranged", "tier1").startsWith("Ranged Ladder, Tier 1"), label("ladder_ranged", "tier1"));
-  check("coin ladder rows name their tier", label("coin_stall", "tier3").startsWith("Stall Coin Ladder, Tier 3"), label("coin_stall", "tier3"));
+  check("coin ladder rows name their tier", label("coin_stall", "tier3").startsWith("Fortress Coin Ladder, Tier 3"), label("coin_stall", "tier3"));
 }
 
 // The damage tooltip's terms (replayFormat.js: DAMAGE_SCALE x Power x 100/Def x multipliers) must
@@ -1088,6 +1088,14 @@ for (const t of SUITE) {
     }
   }
   check("the damage tooltip's terms multiply out to the engine's damage", lines > 0 && worst < 0.02, `lines=${lines} worst=${(worst * 100).toFixed(2)}% on: ${worstLine}`);
+}
+
+{
+  // Level-up cost: L tokens of the fighter's own class; a Wark pays ceil(L/3) of EACH type.
+  const { levelUpCost } = require("../game/tiers.js");
+  check("a normal fighter's level-up costs its current level", levelUpCost("Magic", 1) === 1 && levelUpCost("Melee", 10) === 10);
+  check("a Wark's level-up costs ceil(L/3) of each type",
+    [1, 2, 3, 4, 10, 99].map((l) => levelUpCost("Wark", l)).join() === "1,1,1,2,4,33");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

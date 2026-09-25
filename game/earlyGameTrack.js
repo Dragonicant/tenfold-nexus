@@ -130,8 +130,7 @@ const TRACK = {
   // 100% alone) before three genuinely-needed teammates come in -- confirmed exhaustively against
   // the live engine that no 2-teammate combination covers Wark's 5 impossible matchups, it needs
   // all three: HeavyCrossbow (covers Water, Fire, LightCrossbow), Fire (covers Smash), and Slash
-  // (covers HeavyCrossbow-the-opponent). Wark is only selectable as a starter with its usual token
-  // toll waived for a brand-new account's very first character (see /characters in index.js).
+  // (covers HeavyCrossbow-the-opponent).
   Wark: [
     { opponent: "Nature" },
     { opponent: "Slash" },

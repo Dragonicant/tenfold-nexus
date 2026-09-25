@@ -13,7 +13,7 @@ const { cleanCharacterName } = require("./game/characterNames.js");
 const { MAX_TEAMS, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
 const { isValidSlotPosition, creationLoadoutError, tutorialKeyError } = require("./game/inputRules.js");
 const { moveCatalog } = require("./game/moveCatalog.js");
-const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality } = require("./game/tiers.js");
+const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
 const duelChallenges = require("./duelChallenges.js");
 const duelBattles = require("./duelBattles.js");
 const { bossTeamFor } = require("./game/bosses.js");
@@ -565,7 +565,9 @@ app.get("/me", requireAuth, (req, res) => {
   settleAccount(req.userId);
   const user = get("SELECT id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, repeat_notice, tutorials_seen, ladder_tier FROM users WHERE id = ?", [req.userId]);
   if (!user) return res.status(404).json({ error: "User not found" });
-  const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId]);
+  // level_up_cost rides along so the page shows exactly what POST /characters/:id/levelup charges.
+  const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId])
+    .map((c) => ({ ...c, level_up_cost: levelUpCost(c.cls, c.level) }));
   res.json({ user: { ...user, ladderTier: ladderTierFor(user), tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: devToolsAllowed(req) }, roster });
 });
 
@@ -595,24 +597,10 @@ app.post("/characters", requireAuth, (req, res) => {
 
   const hasAnyCharacter = get("SELECT id FROM characters WHERE user_id = ? LIMIT 1", [req.userId]);
 
-  // Every character after the free starter costs coin and needs Tier 2 (game/tiers.js). Checked before
-  // anything is spent, so a refusal never costs the Wark tokens below either.
+  // Every character after the free starter costs coin and needs Tier 2 (game/tiers.js).
   if (hasAnyCharacter) {
     const illegal = newFighterIllegality(get("SELECT tier, coin FROM users WHERE id = ?", [req.userId]));
     if (illegal) return res.status(illegal.status).json({ error: illegal.error });
-  }
-
-  // Wark toll: 1 of each class's ladder token per Wark fielded, spent (not just checked) on
-  // creation -- this is the whole point of the token design, so it has to actually happen here,
-  // not just be validated. Waived for a brand-new account's very first character: a new player
-  // has 0 tokens of anything, so without this Wark could never be picked as a starter at all. See
-  // EARLY_GAME_TRACK_DESIGN_v2.md's Wark starter track.
-  if (cls === "Wark" && hasAnyCharacter) {
-    const user = get("SELECT magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
-    if (user.magic_tokens < 1 || user.melee_tokens < 1 || user.ranged_tokens < 1) {
-      return res.status(402).json({ error: "Fielding Wark costs 1 Magic + 1 Melee + 1 Ranged token", tokens: user });
-    }
-    run("UPDATE users SET magic_tokens = magic_tokens - 1, melee_tokens = melee_tokens - 1, ranged_tokens = ranged_tokens - 1 WHERE id = ?", [req.userId]);
   }
 
   if (hasAnyCharacter) run("UPDATE users SET coin = coin - ? WHERE id = ?", [NEW_FIGHTER_COST, req.userId]);
@@ -687,10 +675,9 @@ app.post("/characters/:id/activate", requireAuth, (req, res) => {
 });
 
 // Character leveling: a meta-progression stat, not a battle-setup choice like boots or loadout.
-// Costs tokens of the character's own class (Wark: 1 of EACH type, matching its creation toll) to
-// go from its current level to the next -- a simple linear curve, `currentLevel` tokens per step
-// up, an explicit placeholder like this codebase's other reward/cost curves (easy to retune
-// later). Capped by the owning ACCOUNT's campaign_levels_beaten (schema.sql) -- a character can
+// Costs tokens of the character's own class (Wark: a share of EACH type) to go from its current
+// level to the next -- a simple linear curve (game/tiers.js's levelUpCost), an explicit
+// placeholder like this codebase's other reward/cost curves (easy to retune later). Capped by the owning ACCOUNT's campaign_levels_beaten (schema.sql) -- a character can
 // never be leveled past what the account has actually earned through campaign progress, so this
 // can't be used to bypass campaign progression, only to spend farmed tokens on an edge within it.
 app.post("/characters/:id/levelup", requireAuth, (req, res) => {
@@ -701,7 +688,7 @@ app.post("/characters/:id/levelup", requireAuth, (req, res) => {
   if (character.level >= cap) {
     return res.status(400).json({ error: `This character is already at your account's level cap (${cap}). Beat more campaign levels to raise it.` });
   }
-  const cost = character.level;
+  const cost = levelUpCost(character.cls, character.level);
   if (character.cls === "Wark") {
     if (user.magic_tokens < cost || user.melee_tokens < cost || user.ranged_tokens < cost) {
       return res.status(402).json({ error: `Leveling this Wark up costs ${cost} of each token type`, tokens: user });

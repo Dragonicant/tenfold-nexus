@@ -19,7 +19,7 @@
 const STRINGS = {
   // Pre-login landing hero (landingHero() in index.html).
   landing: {
-    kicker: "A PvP Monster Battler",
+    kicker: "PBBG PvP Monster Battler",
     wordmarkAlt: "Tenfold",
     subbrand: "Nexus",
     tagline: "10 affinities. One arena.",
@@ -65,9 +65,8 @@ const STRINGS = {
   privacy: {
     heading: "Privacy Policy",
     operator: "Thessaloniki Games",
-    // Real gap, not a stylistic placeholder -- replace with a real, monitored address before
-    // this is ever shown to a real user.
-    contactEmail: "[YOUR-CONTACT-EMAIL]",
+    // Routed by Cloudflare Email Routing to the owner's dedicated inbox (set up 2026-09-25).
+    contactEmail: "privacy@tenfold.nexus",
     // sections[0].body is a function -- bakes in operator + contactEmail at render time.
     sections: [
       { title: "Who we are", body: (operator, email) => `This Privacy Policy explains what data ${operator} ("we", "us") collects when you play the Game, why, and the rights you have over it. For any privacy request, contact ${email}.` },
@@ -144,7 +143,8 @@ const STRINGS = {
       const withTier = (label) => (ladderTier ? `${label}, Tier ${ladderTier}` : label);
       if (kind.startsWith("coin_")) {
         const role = kind.slice("coin_".length);
-        return `${withTier(`${role.charAt(0).toUpperCase()}${role.slice(1)} Coin Ladder`)} — `;
+        const id = `${role.charAt(0).toUpperCase()}${role.slice(1)}`; // "coin_stall" -> the Stall id
+        return `${withTier(`${STRINGS.coinLadders.names[id] || id} Coin Ladder`)} — `;
       }
       if (kind.startsWith("ladder_")) {
         const isStreak = kind.endsWith("_streak");
@@ -182,7 +182,7 @@ const STRINGS = {
     sectionLabel: "Class Ladders",
     introTitle: "How ladders work",
     intro: [
-      "A ladder is an endless farm of one class's teams, sized and levelled to the tier you pick below (your highest tier, unless you choose a lower one). Win fights to earn tokens -- tokens are what you spend to level fighters up.",
+      "Each ladder is an endless run of one class's teams, at the tier picked below. Wins pay tokens, which level up fighters.",
     ],
     cardTitle: (cls) => `${cls} Ladder`,
     fights: (cls, affinities) => `You fight ${cls} teams built from ${affinities}.`,
@@ -198,8 +198,11 @@ const STRINGS = {
   // Coin ladders (see game/coinLadders.js): the token -> coin half of the economy.
   coinLadders: {
     sectionLabel: "Coin Ladders",
-    intro: "Coin ladders turn tokens into coin. Each run costs tokens up front -- win or lose -- and pays coin only if you win, so a team that wins reliably earns far more. Every run also costs a tick, like any other fight.",
-    cardTitle: (role) => `${role} Coin Ladder`,
+    intro: "Coin ladders turn tokens into coin. A run costs tokens up front and pays coin only on a win. Each run takes a tick.",
+    // What players see for each coin ladder. The keys (Stall/Breaker/Speedster) are internal ids --
+    // stored in battle history, queued repeats and API calls -- so only these display names change.
+    names: { Stall: "Fortress", Breaker: "Juggernaut", Speedster: "Tempest" },
+    cardTitle: (role) => `${STRINGS.coinLadders.names[role] || role} Coin Ladder`,
     roles: {
       Stall: "A defensive team built to outlast you: Tank boots, protection and sustain.",
       Breaker: "A hard-hitting team built to break through defenses: Power boots and damage buffs.",
@@ -211,9 +214,9 @@ const STRINGS = {
     // Same shape as ladders.yourTier on the token ladder cards.
     yourTier: (tier, enemyLevel, coin) => `At Tier ${tier}: ${tier}v${tier} teams, enemy level ${enemyLevel}. Each win pays ${coin} coin.`,
     locked: (tier) => `Unlocks at Tier ${tier}.`,
-    runButton: (role) => `Run ${role} Coin Ladder`,
+    runButton: (role) => `Run ${STRINGS.coinLadders.names[role] || role} Coin Ladder`,
     tokensSpent: (n, type) => `-${n} ${type} ${n === 1 ? "token" : "tokens"}`,
-    repeatStoppedTokens: (role, need, token, have) => `Repeat stopped: a ${role} coin run needs ${need} ${token} tokens and you have ${have}.`,
+    repeatStoppedTokens: (role, need, token, have) => `Repeat stopped: a ${STRINGS.coinLadders.names[role] || role} coin run needs ${need} ${token} tokens and you have ${have}.`,
     repeatStoppedOther: "Repeat stopped: that action can't be started any more.",
     // The offline limit (game/ladderStreaks.js's MAX_CATCHUP_MS) -- keep the hours in sync with it.
     // A manual coin run whose fight was lost to a server restart/page reload, not to the player.
@@ -252,7 +255,7 @@ const STRINGS = {
     queuedFreshNotice: (label) => `${label} queued — it fires the instant the ring finishes, then keeps repeating every ring until you press Stop.`,
     queuedKindCampaign: "Campaign",
     queuedKindLadder: (cls) => `${cls} Ladder`,
-    queuedKindCoin: (role) => `${role} Coin Ladder`,
+    queuedKindCoin: (role) => `${STRINGS.coinLadders.names[role] || role} Coin Ladder`,
     queuedKindPush: "Push",
     cooldownActiveError: "Still on cooldown — manual battles can't be queued. Wait for the ring to finish.",
     policiesSectionLabel: "Ladder Policy",
@@ -332,7 +335,7 @@ const STRINGS = {
     levelBadge: (n) => `Lv ${n}`,
     levelSectionLabel: (level) => `Level ${level}`,
     // A Wark's cost is worded differently (all three token types, not one class's) since it has
-    // no class-specific token of its own -- matches how its creation toll is already worded.
+    // no class-specific token of its own.
     levelUpCostWark: (cost) => `Level Up (${cost} of each token)`,
     levelUpCost: (cost, cls) => `Level Up (${cost} ${cls} token${cost === 1 ? "" : "s"})`,
     levelCapNote: (cap) => `Capped at Level ${cap} by your account's campaign progress — beat more campaign levels to raise it.`,
@@ -457,7 +460,6 @@ const STRINGS = {
     hoverPrompt: "Hover a class or affinity above to see its combat role.",
     warkName: "Wark",
     warkBlurb: "Wark has no weaknesses and no resistances, disconnected from the affinity web.",
-    warkFirstPickFree: "Wark normally costs 1 Magic + 1 Melee + 1 Ranged token to field — waived for your very first fighter, since you don't have any tokens yet.",
     warkDescriptor: "Defensive powerhouse. Struggles to deal direct damage, but brings the pain in other ways. Possesses no affinity-based weaknesses.",
     // strongAgainst/weakAgainst/classBonus are literal text fragments, not whole-string functions
     // like the rest of this file -- the affinity/class names slotted into the blanks render as
@@ -471,7 +473,6 @@ const STRINGS = {
     lockIn: "Lock in this fighter",
     lockingIn: "Locking in…",
     cancel: "Cancel",
-    warkInsufficientTokens: "Fielding Wark costs 1 Magic + 1 Melee + 1 Ranged token — you don't have enough yet.",
     affinityDescriptors: {
       Water: "Mana efficiency. The only affinity that is net-positive on mana usage. Plays into the slowing powers of ice.",
       Fire: "Magic's heavy hitter. Hits hard, with the option to hit even harder but as a damage-over-time effect.",
@@ -491,6 +492,8 @@ const STRINGS = {
     tokenTabHeld: (n) => `You have ${n}`,
     loadingMarket: "Loading market…",
     loadingMyOrders: "Loading your orders…",
+    loadFailed: "Couldn't load the market.",
+    retryButton: "Try again",
     buyOrdersHeading: "Buy orders",
     sellOrdersHeading: "Sell orders",
     noOpenOrders: (side) => `No open ${side} orders.`,
@@ -513,6 +516,7 @@ const STRINGS = {
   leaderboard: {
     sectionLabel: "Leaderboard",
     loading: "Loading leaderboard…",
+    loadFailed: "Couldn't load the leaderboard.",
     empty: "No players yet.",
     rankLine: (rank, username) => `#${rank} ${username}`,
     progressLine: (tier, level) => `Tier ${tier}, Lv ${level}`,
@@ -603,7 +607,7 @@ const STRINGS = {
     tocHint: "Pick a topic to read about it.",
     backToTopics: "← All topics",
     // Column headings and unlock labels for the "Leveling costs" table (GUIDE_GRAPHICS.levelCosts).
-    levelCostHeaders: ["Reaching level", "That step costs", "Total from level 1", "Unlocks"],
+    levelCostHeaders: ["Reaching level", "Cost", "Total from level 1", "Unlocks"],
     levelCostUnlocks: { 11: "Signature, Boots, Tactics", 21: "Slot 3", 31: "Slot 4", 41: "Special" },
     levelCostTokens: (n) => `${n.toLocaleString()} ${n === 1 ? "token" : "tokens"}`,
     // Every number in these sections is sourced from the live game engine (harness.js), not
@@ -622,28 +626,34 @@ const STRINGS = {
         "Power Boots — +10% Power",
         "Tank Boots — -3 Speed, +10% Defense",
       ] },
-      { title: "Leveling up a fighter", body: "Every fighter also has a level, separate from everything above — it's meta-progression, not a battle-setup choice. In a fight, whoever's higher level gets a flat bonus to both Power and Defense equal to the gap between the two levels — a level 12 fighter facing a level 9 one fights with +3% Power and +3% Defense, one-sided, no penalty for the lower side. Raising a fighter's level costs tokens of its own class per step (Wark costs one of every token type instead, same as fielding it in the first place) — the exact number climbs with each level, so the first level costs the least and it gets steeper from there. How high you can push any one fighter is capped by your account's own campaign progress: the more campaign levels you've beaten in total, the higher that ceiling climbs. Two fighters at the same level fight exactly as if neither of this existed — the gap is what matters, not the number itself." },
+      { title: "Leveling up a fighter", body: "Fighters have a level. When two fighters of different levels meet, the higher one gets +1% Power and +1% Defense per level of difference. Leveling up costs tokens (see Leveling costs). Your campaign progress sets how high you can go." },
       // Exact numbers for the leveling cost curve (index.js's POST /characters/:id/levelup: going from
       // level L to L+1 costs L tokens). The table is computed live in index.html's GUIDE_GRAPHICS.levelCosts.
       { title: "Leveling costs", graphic: "levelCosts", body: [
-        "Raising a fighter from level L to level L+1 costs exactly L tokens of that fighter's own class: 1 → 2 costs 1 token, 2 → 3 costs 2, 10 → 11 costs 10, and so on. A Wark pays L of every token type instead.",
-        "Added up, getting a fighter from level 1 to level N costs N × (N − 1) ÷ 2 tokens in total, so doubling a fighter's level roughly quadruples what it took to get there.",
-        "You can't level a fighter past your account's cap: one more than the number of campaign levels you've beaten, up to a maximum of 100.",
+        "Raising a fighter from level L to level L+1 costs L tokens of that fighter's own class. A Wark pays ~L/3 of every token type instead.",
+        "Getting a fighter from level 1 to level N costs this many tokens in total:",
+        // A { math } entry renders as a typeset fraction (index.html's guideMathBlock), not a paragraph.
+        { math: { lhs: "Total", num: "N (N − 1)", den: "2" } },
+        "You can't level a fighter past your account's cap: one more than the number of campaign levels you've beaten.",
       ] },
       { title: "Speed, turn order and priority", formulaReveal: "speed", formulaRevealLabel: "Speed = Status Effects + Boots + Move", body: [
         "Whoever ends up faster acts first. Speed ties result in a 50/50 coinflip for who goes first, re-rolled fresh every time it happens.",
         "The moves Protect and Invincible have priority — they act before anything else, regardless of Speed.",
       ] },
-      { title: "Building a fighter", body: "Every fighter has four move slots plus a Special. Slot 1 is always your own affinity's basic attack, and Slot 2 is a fixed signature move tied to that affinity — neither is a choice, they come free, though Slot 2 only takes effect once this fighter reaches level 11. Slot 3 draws from your class's own ability pool (or one of your class's other two basics, if you'd rather diversify your damage type) and takes effect at level 21; Slot 4 is generic — Protect, Cleanse, Haste, Slow, Purge, or Toxin, the same six options no matter what you're playing — at level 31; Special is a shared pool of five (Insanity, Invincible, Revival Chant, Mystic, Fierce), triggering once per battle total, at level 41. Opponents run on a separate schedule: the AI starts using Slot 3/4/Special from account Tiers 3/4/5 on, regardless of any one fighter's own level, so don't assume a fight is basics-only just because your own kit isn't fully unlocked yet. None of it is locked in at creation — open the team editor any time to reshuffle a fighter's loadout." },
-      { title: "Move Compendium", graphic: "moveCompendium", body: "Every move a fighter can use, with the same numbers the battle engine uses. Power, Mana and Speed are the move's own base values — boots, levels, affinity matchups and status effects all adjust them in an actual fight." },
-      { title: "Status effects: sticky or not", body: "Not every status survives a switch, and knowing which ones do changes how you should think about swapping mid-fight. Most buffs and debuffs — speed changes, power changes, that kind of thing — clear the instant the affected fighter leaves the field, whether you switched them out on purpose or they just fainted. A smaller handful stick around even after benching: being Frozen or Stunned (both -3 Speed) and being Toxin-poisoned (unblockable damage every turn) all persist until something actually cures them — for Toxin, that's only Cleanse. Benching a poisoned fighter doesn't buy you a reset; they're still poisoned when you bring them back in." },
-      { title: "Tiers and the campaign", body: "Your tier doubles as your team size — Tier 1 is a 1v1, Tier 5 is a full 5v5. Each tier has 10 levels: levels 1-9, then a boss at level 10. Every level's opponent is fixed — the exact same one for you and every other player, every attempt, forever — not freshly rolled each time. Tier 1's first nine levels are a fixed, hand-picked run built around whichever fighter you started with; Tier 2 and up are procedurally generated instead, but just as fixed, with each of the 9 real affinities guaranteed to headline exactly one of the tier's nine levels rather than being left to chance." },
-      { title: "Farming the ladders", body: "Each of the three farming ladders is locked to one class, and a ladder drops the token of the class it counters -- not its own. Magic beats Melee, so the Magic ladder drops Melee tokens; Melee beats Ranged, so the Melee ladder drops Ranged tokens; Ranged beats Magic, so the Ranged ladder drops Magic tokens. Bringing the class that counters the ladder's is the efficient way to farm it — anything else still works, just less cleanly. Wark costs one token of every type to field, which is deliberate: if Wark becomes the strongest pick, demand for all three tokens rises, and the economy pulls itself back into balance." },
-      { title: "Coin ladders", body: "From Tier 2, three coin ladders turn tokens into coin -- the coin that pays for Tactics unlocks. Each is defended by a role team (Stall, Breaker or Speedster) whose members change every run, and each eats one kind of token: Stall eats Melee, Breaker eats Ranged, Speedster eats Magic. A run costs exactly as many tokens as one token-ladder win earns, and the tokens are spent the moment you start, win or lose. Coin is paid only on a win, so the more reliably your team wins, the more you earn. Every run also costs a tick, the same as any fight." },
-      { title: "The token market", body: "Can't farm what you're short on fast enough? Trade for it. The market is a real order book — place a buy order naming the price you'll pay, or a sell order naming the price you'll accept, and it matches automatically against the best available offer the moment it can. Anything that doesn't fully fill just sits in the book until it does, or until you cancel it and get back whatever's left unfilled." },
-      { title: "Replays", body: "Every battle you fight is saved. Open one from Recent Battles or your match history to watch it turn by turn — including, for most turns, a finer-grained view of each side's action resolving one at a time before the next begins." },
-      { title: "Tactics: automating a fighter", body: "At level 11, a fighter can carry a set of Tactics rules — one simple if-this-then-that decision per rule (a condition like \"self HP below 30%\" paired with an action like \"use Slot 2\"), evaluated in order every turn, falling back to a hardcoded \"always Slot 1\" if nothing matches or nothing's been set up. Every account starts with one free rule slot and zero unlocked conditions/actions, so that slot can't hold anything meaningful until you buy at least one of each from the Tactics screen — conditions run 100-250 coin, actions 150-300, and up to four more rule slots (200, 400, 700, then 1100 coin) stack on top of the first free one. A custom fallback action (instead of the hardcoded Slot 1) is its own 300-coin unlock. None of it applies below level 11 — an unconfigured or too-low-level fighter just always opens with Slot 1." },
-      { title: "Team slots and recruiting", body: "Your account's tier doubles as your team size, from a 1v1 at Tier 1 up to a full 5v5 from Tier 5 on, capped there through Tier 10 — five is the most fighters you'll ever field at once. Your very first character is free, picked the moment you sign up; every one after that costs 1000 coin from the roster panel and only becomes available once you've beaten the Tier 1 boss (Tier 2). Wark carries its own toll on top of that coin, win or first-pick: one Magic, one Melee and one Ranged token, spent the instant it's fielded." },
+      { title: "Building a fighter", body: "Every fighter has four move slots and a Special. Slot 1 is your affinity's basic attack. Slot 2 is your affinity's signature move, active from level 11. Slot 3 is a pick from your class's ability pool or one of its other basics, active from level 21. Slot 4 is Protect, Cleanse, Haste, Slow, Purge or Toxin, active from level 31. The Special is Insanity, Invincible, Revival Chant, Mystic or Fierce, usable once per battle, active from level 41. The AI uses Slot 3, Slot 4 and Specials from account Tiers 3, 4 and 5. Change a fighter's loadout any time in the team editor." },
+      { title: "Move Compendium", graphic: "moveCompendium", body: "Every move in the game, with the battle engine's numbers. Power, Mana and Speed are base values, before boots, levels, affinity matchups and status effects." },
+      { title: "Status effects", body: [
+        "Status effects are either volatile or non-volatile.",
+        "Volatile, cleared when the fighter switches out or faints: Chilled, Slowed, Hamstrung, Grappled.",
+        "Non-volatile, kept through switching until Cleansed: Frozen, Stunned, Toxin.",
+      ] },
+      { title: "Tiers and the campaign", body: "Your tier sets your team size: 1v1 at Tier 1, up to 5v5 from Tier 5. Each tier has 10 levels, with a boss at level 10. Every level's opponent is fixed and the same for every player. Tier 1's first nine levels are built around your starting fighter. From Tier 2, levels are generated, with each of the nine affinities leading one of the tier's nine levels." },
+      { title: "Farming the ladders", body: "Each farming ladder fights one class. The Magic ladder drops Melee tokens, the Melee ladder drops Ranged, and the Ranged ladder drops Magic. Past Tier 1, you can pick any tier you've cleared." },
+      { title: "Coin ladders", body: "From Tier 2, three coin ladders turn tokens into coin. Each fights a role team whose members change every run. Fortress takes Melee tokens, Juggernaut takes Ranged, and Tempest takes Magic. A run costs as many tokens as one token-ladder win pays, spent when the run starts. Coin is paid only on a win. Each run takes a tick. Coin ladders use the same tier as your token ladders, with Tier 2 as their lowest." },
+      { title: "The token market", body: "Trade tokens with other players. Place a buy order at the most you'll pay, or a sell order at the least you'll accept. Orders match automatically against the best offer. Anything unfilled stays in the book until it fills or you cancel it, which returns what's left." },
+      { title: "Replays", body: "Every battle is saved. Open one from Recent Battles or your match history to watch it turn by turn." },
+      { title: "Tactics: automating a fighter", body: "From level 11, a fighter can follow Tactics: a list of rules, each pairing a condition (like \"self HP below 30%\") with an action (like \"use Slot 2\"). Rules are checked in order every turn. If none match, the fighter uses Slot 1. Every account starts with one free rule slot and no conditions or actions; buy those on the Tactics screen. Conditions cost 100-250 coin, actions 150-300, and four more rule slots cost 200, 400, 700 and 1100. A custom fallback action, replacing Slot 1, costs 300." },
+      { title: "Team slots and recruiting", body: "Your tier sets your team size, up to 5 fighters. Your first fighter is free. After you beat the Tier 1 boss, you can recruit more for 1000 coin each from the roster panel. New recruits start at level 1." },
     ],
   },
 
@@ -803,30 +813,28 @@ const STRINGS = {
       "You have just picked your first fighter, and the Campaign lies ahead. The Campaign serves as your main form of progression, used to unlock more content and features. It is structured in sets of 10 levels, moving you up a tier after you beat the 10th. Each 10th fight is intentionally designed to challenge you, while fights 1-9 will often be procedural generated.",
       "These first 10 levels serve as a tutorial where you will fight each of the 10 possible affinities. Pay close attention to affinity matchups, and you will succeed.",
     ],
-    teammateGrantedTitle: "Someone joined your bench",
+    teammateGrantedTitle: "New teammate",
     teammateGrantedBody: [
-      "That's a free teammate, not a swap — your starter is still your active fighter. Open your roster and activate the new one yourself before your next attempt.",
-      "A couple of the fights ahead in Tier 1 are only winnable with the right one of you two standing in — if a fight refuses to go your way no matter how many tries, that's usually the sign.",
+      "A free teammate joined your bench. Your starter is still your active fighter; activate the new one from your roster to use them.",
+      "Some Tier 1 fights can only be won by one of the two.",
     ],
-    bossUnlockedTitle: "The boss is up",
+    bossUnlockedTitle: "Boss unlocked",
     bossUnlockedBody: [
-      "Level 10 isn't a random fight — it's built specifically to counter whichever fighter you started with, from a different class entirely.",
-      "Same rules as the rest of Tier 1: no boots yet, and you can field anyone you've unlocked, starter or teammate, whoever actually wins it. Beat it and you move up a tier for good.",
+      "Level 10 is a boss built to counter your starting fighter. You can field any fighter you've unlocked. Beat it to reach Tier 2.",
     ],
-    tierTwoUnlockedTitle: "Tier 2: recruiting opens up",
+    tierTwoUnlockedTitle: "Tier 2: recruiting",
     tierTwoUnlockedBody: [
-      "You can bring on a second fighter now — 1000 coin, from the roster panel. They start at level 1 with no kit built out, so give them a moment before you lean on them.",
-      "Wark costs a toll on top of the coin: one Magic, one Melee and one Ranged token, spent the instant you field it.",
+      "You can recruit more fighters for 1000 coin each from the roster panel. New recruits start at level 1.",
     ],
-    coinLaddersUnlockedTitle: "Coin ladders: tokens into coin",
+    coinLaddersUnlockedTitle: "Coin ladders",
     coinLaddersUnlockedBody: [
-      "Three coin ladders just opened — Stall, Breaker and Speedster — each defended by a role team that eats one kind of token (Melee, Ranged and Magic respectively) and pays coin on a win.",
-      "A run costs exactly as many tokens as one token-ladder win earns, spent the moment you start, win or lose — so the more reliably your team wins, the more you actually come out ahead.",
+      "Three coin ladders are open: Fortress, Juggernaut and Tempest. They take Melee, Ranged and Magic tokens respectively, and pay coin on a win.",
+      "A run costs as many tokens as one token-ladder win pays, spent when the run starts.",
     ],
-    tacticsUnlockedTitle: "Tactics: fight without your thumbs",
+    tacticsUnlockedTitle: "Level 11: Signature, Boots, Tactics",
     tacticsUnlockedBody: [
-      "Level 11 opens up three things on this fighter at once: their Signature move (Slot 2) becomes usable, Boots become equippable, and Tactics opens up — a set of if-this-then-that rules you hand them so they can play a ladder run on their own.",
-      "You get one rule slot free. More conditions, actions and slots are for sale from the Tactics screen if you want deeper control later.",
+      "At level 11, a fighter's Signature move (Slot 2) and Boots become active, and it can follow Tactics: rules that choose its moves for it.",
+      "You get one rule slot free. Conditions, actions and more slots are sold on the Tactics screen.",
     ],
     kitSlot3UnlockedTitle: "Slot 3 is open",
     kitSlot3UnlockedBody: "The third ability slot is unlocked now. Get a Fighter to level 21 to unlock it yourself. This slot can either be selected from a class-specific pool of moves, or it can be one of the other affinity-basics from the same class.",
@@ -834,12 +842,10 @@ const STRINGS = {
     kitSlot4UnlockedBody: "The fourth ability slot is unlocked now. Get a Fighter to level 31 to unlock it yourself. This slot is selected from a generic pool of abilities that any Fighter can access.",
     kitSpecialUnlockedTitle: "Special is open",
     kitSpecialUnlockedBody: "The special ability slot is unlocked now. Get a Fighter to level 41 to unlock it yourself. This slot can only be used by each fighter once per battle. It is selected from a generic pool that any Fighter can access.",
-    bankPushUnlockedTitle: "Bank/Push: deciding when to stop",
+    bankPushUnlockedTitle: "Bank or push",
     bankPushUnlockedBody: [
-      "Past level 51 on any fighter, winning a ladder run asks you a real question: bank what you've got, or push one more leg at the risk of losing it all.",
-      "If you'd rather not make that call every single time, Ladder Policy (in the shop) can automate it — push to a fixed depth for 200 coin, or push until you actually lose for 500.",
+      "Past level 51 on any fighter, winning a ladder run lets you bank your rewards or push one more leg, risking all of them.",
+      "Ladder Policy in the shop can make the choice for you: push to a fixed depth for 200 coin, or push until you lose for 500.",
     ],
-    recruitedFighterTitle: "A new face on the roster",
-    recruitedFighterBody: "They start at level 1 with a bare kit — Slot 1 and their basic boots, nothing else chosen yet. Open the team editor to build them out, and don't expect them to carry a fight until they've caught up a bit.",
   },
 };

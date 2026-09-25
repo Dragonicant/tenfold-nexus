@@ -10,7 +10,7 @@ function check(name, cond, detail) {
   if (cond) { passed++; } else { failed++; console.log(`FAIL: ${name}${detail ? " -- " + detail : ""}`); }
 }
 
-const BASE = "http://localhost:3001";
+const BASE = process.env.BASE || "http://localhost:3001";
 async function signup(username) {
   const res = await fetch(`${BASE}/signup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: "password123" }) });
   const data = await res.json();
@@ -58,19 +58,13 @@ async function main() {
   const atCapAgain = await api(token, `/characters/${created.data.character.id}/levelup`, { method: "POST" });
   check("Now at the cap (2) again, a further level-up is refused even with tokens available", atCapAgain.status === 400, JSON.stringify(atCapAgain.data));
 
-  // Wark: this account already has a character, so its usual creation toll (1 of each token
-  // type -- waived only for an account's very first character) applies normally here.
+  // Wark: recruiting one costs only the usual coin -- no token toll.
   dbRun("UPDATE users SET tier = 2, coin = 5000 WHERE username = ?", [`levelup_${suffix}`]); // recruiting needs Tier 2 + 1000 coin
-  const warkBlocked = await api(token, "/characters", { method: "POST", body: JSON.stringify({ cls: "Wark", aff: "Wark" }) });
-  check("Wark creation is refused with insufficient tokens (all zero right now)", warkBlocked.status === 402, JSON.stringify(warkBlocked.data));
-
-  dbRun("UPDATE users SET magic_tokens = 1, melee_tokens = 1, ranged_tokens = 1 WHERE username = ?", [`levelup_${suffix}`]);
   const warkCreated = await api(token, "/characters", { method: "POST", body: JSON.stringify({ cls: "Wark", aff: "Wark" }) });
-  check("Wark creation succeeds with 1 of each token type", warkCreated.status === 201 && warkCreated.data.character.level === 1, JSON.stringify(warkCreated.data));
+  check("Wark recruiting needs no tokens (all zero right now)", warkCreated.status === 201 && warkCreated.data.character.level === 1, JSON.stringify(warkCreated.data));
 
   // Cap is still 2 (shared account-wide, from the one campaign win earlier) -- Wark can level
-  // 1 -> 2, and per the same "1 of each" rule, that costs 1 of EACH token type, not just one class
-  // the way a real affinity's level-up does.
+  // 1 -> 2, which costs ceil(1/3) = 1 of EACH token type (game/tiers.js levelUpCost).
   dbRun("UPDATE users SET magic_tokens = 1, melee_tokens = 1, ranged_tokens = 1 WHERE username = ?", [`levelup_${suffix}`]);
   const warkLeveled = await api(token, `/characters/${warkCreated.data.character.id}/levelup`, { method: "POST" });
   check("Leveling up Wark succeeds and costs 1 of EACH token type", warkLeveled.status === 200 && warkLeveled.data.character.level === 2, JSON.stringify(warkLeveled.data));

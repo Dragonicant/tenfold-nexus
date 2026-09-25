@@ -254,26 +254,22 @@ function iconGroup(type, cx, cy, r, color) {
 //
 // opts:
 //   heading     - string shown above the diagram (first-pick vs. add-another-fighter wording)
-//   tokens      - { magic_tokens, melee_tokens, ranged_tokens }, to gray out Wark when unaffordable
 //   cancelable  - whether a Cancel button appears (false for the mandatory first-fighter gate)
-//   isFirstPick - true for that same mandatory first-fighter gate -- Wark's usual token toll is
-//                 waived for a brand-new player's very first character (see
-//                 EARLY_GAME_TRACK_DESIGN_v2.md's Wark starter track; the server enforces this
-//                 for real via "does this account already own a character," this just matches
-//                 that same rule client-side so the picker doesn't wrongly gray Wark out)
 //   onCancel    - called if Cancel is clicked
 //   onLock      - async (cls, aff) => void; called when "Lock in this fighter" is clicked.
 //                 Throwing an Error(message) surfaces that message inline and re-enables the button.
+// `embedded: true` renders the same diagram, info panel and stats banner INSIDE a page (the
+// Game Guide's Affinity Triangle) instead of as the full-screen picker: no heading, no Lock in /
+// Cancel, the banner sits in the flow, and no fit-to-window sizing. Clicking a type just pins its
+// highlight there.
 function renderTypeChartScreen(container, opts) {
-  const { heading, tokens, cancelable = false, isFirstPick = false, onCancel = () => {}, onLock } = opts;
-  container.className = "typechart-screen";
+  const { heading, cancelable = false, onCancel = () => {}, onLock, embedded = false } = opts;
+  if (embedded) container.classList.add("typechart-embedded");
+  else container.className = "typechart-screen";
   container.innerHTML = "";
 
   let hovered = null, selected = null, hoveredClass = null, locking = false, error = "";
 
-  function canAffordWark() {
-    return isFirstPick || (tokens.magic_tokens >= 1 && tokens.melee_tokens >= 1 && tokens.ranged_tokens >= 1);
-  }
   function activeAffinityOrWark() {
     return hoveredClass ? null : (hovered || selected);
   }
@@ -389,7 +385,7 @@ function renderTypeChartScreen(container, opts) {
     svg.appendChild(g);
   }
 
-  const svgWrap = h("div", { class: "typechart-svg-wrap", style: `max-width:${LAYOUT.svgMaxWidth}px` }, [
+  const svgWrap = h("div", { class: "typechart-svg-wrap", style: `max-width:${LAYOUT.svgMaxWidth}px` }, embedded ? [svg] : [
     h("h1", { class: "typechart-heading" }, heading),
     h("p", { class: "typechart-subtitle" }, STRINGS.typeChart.subtitle),
     svg,
@@ -475,7 +471,6 @@ function renderTypeChartScreen(container, opts) {
         h("h2", {}, STRINGS.typeChart.warkName),
       ]));
       infoChildren.push(h("p", { class: "typechart-info-text" }, STRINGS.typeChart.warkBlurb));
-      if (isFirstPick) infoChildren.push(h("p", { class: "typechart-info-text typechart-info-small" }, STRINGS.typeChart.warkFirstPickFree));
     } else {
       const cls = classOfAffinity(active);
       infoChildren.push(h("div", { class: "typechart-info-title" }, [
@@ -503,13 +498,13 @@ function renderTypeChartScreen(container, opts) {
       ]));
     }
 
-    if (selected) {
-      const wantsWark = selected === "Wark";
-      const affordable = !wantsWark || canAffordWark();
-      if (!affordable) infoChildren.push(h("p", { class: "typechart-warn" }, STRINGS.typeChart.warkInsufficientTokens));
-
+    if (selected && embedded) {
+      const clearBtn = h("button", { class: "secondary" }, STRINGS.typeChart.clearSelection);
+      clearBtn.addEventListener("click", () => { selected = null; update(); });
+      infoChildren.push(h("div", { class: "typechart-actions" }, [clearBtn]));
+    } else if (selected) {
       const lockBtn = h("button", { class: "primary" }, locking ? STRINGS.typeChart.lockingIn : STRINGS.typeChart.lockIn);
-      if (locking || !affordable) lockBtn.disabled = true;
+      if (locking) lockBtn.disabled = true;
       lockBtn.addEventListener("click", async () => {
         locking = true; error = ""; update();
         try {
@@ -618,6 +613,7 @@ function renderTypeChartScreen(container, opts) {
   }
 
   update();
+  if (embedded) return; // sized by its page's CSS, not fitted to the window
   fitDiagram();
   window.addEventListener("resize", fitDiagram);
 }
