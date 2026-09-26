@@ -155,6 +155,23 @@ async function main() {
     await req("POST", "/account/delete", { token: guest.data.token, body: {} });
   }
 
+  // ---- Framing and script policy: no page may be framed by another site, and each page's policy
+  // allows exactly its own inline script (by hash) and no others ----
+  {
+    const crypto = require("crypto");
+    for (const page of ["/", "/battle-replay-viewer.html", "/admin"]) {
+      const r = await fetch(BASE + page);
+      const html = await r.text();
+      const csp = r.headers.get("content-security-policy") || "";
+      check(`${page} refuses to be framed`, r.headers.get("x-frame-options") === "DENY" && csp.includes("frame-ancestors 'none'"), csp);
+      const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+      const allowed = inline.every((m) => csp.includes(`'sha256-${crypto.createHash("sha256").update(m[1].replace(/\r\n?/g, "\n")).digest("base64")}'`));
+      check(`${page} allows its own inline script and no other inline code`, inline.length === 1 && allowed && !/script-src[^;]*unsafe-inline/.test(csp), csp);
+    }
+    const api = await fetch(BASE + "/leaderboard");
+    check("API responses carry the no-framing headers too", api.headers.get("x-frame-options") === "DENY" && /frame-ancestors 'none'/.test(api.headers.get("content-security-policy") || ""));
+  }
+
   // ---- Guest accounts: at most 3 a day from one connection (internet traffic carries Cloudflare's
   // header -- local requests are exempt from rate limits, so the header is what makes this count) ----
   {

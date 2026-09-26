@@ -40,6 +40,36 @@ app.set("trust proxy", 1);
 // this app-level setting, and DOES benefit (the Cache-Control: no-cache above means the browser
 // revalidates via it on every load).
 app.set("etag", false);
+// ---- Security headers on every response. No other site may show our pages in a frame (a fake login
+// laid over a framed copy of the game), and the browser only runs scripts we ship: our own .js
+// files plus each page's one inline <script>, allowed by its hash. Anything injected into a page
+// (an escaping slip in chat, a name) can't run and can't send data to another site. Pages with an
+// inline script replace the default policy below with contentSecurityPolicy(html).
+function contentSecurityPolicy(html = "") {
+  const crypto = require("crypto");
+  // The browser hashes the script text after turning CRLF (and lone CR) into LF, so do the same.
+  const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) =>
+    `'sha256-${crypto.createHash("sha256").update(m[1].replace(/\r\n?/g, "\n"), "utf8").digest("base64")}'`);
+  return [
+    "default-src 'self'",
+    `script-src 'self'${hashes.map((h) => " " + h).join("")}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+const DEFAULT_CSP = contentSecurityPolicy();
+app.use((req, res, next) => {
+  res.setHeader("Content-Security-Policy", DEFAULT_CSP);
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "same-origin");
+  next();
+});
 // gzip/deflate every response over ~1KB (compression's own default threshold) -- JSON API
 // responses and the static JS/HTML below all compress well (repetitive keys, plain text), and
 // this is the origin-to-Cloudflare-Tunnel leg specifically, which Cloudflare's own automatic
@@ -70,15 +100,18 @@ function sendVersionedPage(page) {
       .filter((name) => fs.existsSync(path.join(PUBLIC_DIR, name)));
     const key = [pagePath, ...scripts.map((s) => path.join(PUBLIC_DIR, s))].map((f) => fs.statSync(f).mtimeMs).join("|");
     const cached = versionedPageCache.get(page);
+    let csp;
     if (cached && cached.key === key) {
-      html = cached.html;
+      ({ html, csp } = cached);
     } else {
       for (const name of scripts) {
         const hash = crypto.createHash("sha1").update(fs.readFileSync(path.join(PUBLIC_DIR, name))).digest("hex").slice(0, 10);
         html = html.split(`<script src="${name}"></script>`).join(`<script src="${name}?v=${hash}"></script>`);
       }
-      versionedPageCache.set(page, { key, html });
+      csp = contentSecurityPolicy(html);
+      versionedPageCache.set(page, { key, html, csp });
     }
+    res.setHeader("Content-Security-Policy", csp);
     res.setHeader("Cache-Control", "no-cache");
     res.type("html").send(html);
   };
@@ -273,7 +306,11 @@ function requireAdmin(req, res, next) {
   }
   next();
 }
-app.get("/admin", (req, res) => res.sendFile(require("path").join(__dirname, "admin.html")));
+app.get("/admin", (req, res) => {
+  const html = require("fs").readFileSync(require("path").join(__dirname, "admin.html"), "utf8");
+  res.setHeader("Content-Security-Policy", contentSecurityPolicy(html));
+  res.type("html").send(html);
+});
 app.get("/admin/metrics", requireAdmin, (req, res) => {
   res.json({
     uptimeSec: Math.floor((Date.now() - serverStartedAt) / 1000),
