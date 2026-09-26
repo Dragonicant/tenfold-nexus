@@ -155,6 +155,14 @@ async function main() {
     await req("POST", "/account/delete", { token: guest.data.token, body: {} });
   }
 
+  // ---- Pages and static files are rate limited too, not just the API ----
+  {
+    const ip = `203.0.113.${Math.floor(Math.random() * 250) + 1}`; // documentation range
+    const statuses = [];
+    for (let k = 0; k < 610; k++) statuses.push((await fetch(BASE + "/health", { headers: { "cf-connecting-ip": ip } })).status);
+    check("a loop hitting a non-API route gets cut off after 600 a minute", statuses.slice(0, 600).every((s) => s === 200) && statuses.slice(600).every((s) => s === 429), `${statuses.filter((s) => s === 429).length} refused`);
+  }
+
   // ---- Chat history: an old or made-up sinceId can't page back past the newest messages ----
   {
     const latest = await req("GET", "/chat/messages", { token: acct.token });

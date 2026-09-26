@@ -3898,12 +3898,9 @@ function renderDashboard(user) {
             await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: nextFreeSlot }) });
           } else {
             // No free slot -- swap in for whoever's occupying slot 0 (the only slot at Tier 1,
-            // and the predictable choice at any tier): free that slot first, then take it. This
-            // is the only way to bring in a benched character (e.g. an early-game-track
-            // teammate, see game/earlyGameTrack.js) once the roster is already full for the
-            // tier -- previously this button was just disabled here instead.
-            const occupant = roster.find((r) => r.slot_position === 0);
-            if (occupant) await api(`/characters/${occupant.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: null }) });
+            // and the predictable choice at any tier); the server benches them in the same step.
+            // This is the only way to bring in a benched character (e.g. an early-game-track
+            // teammate, see game/earlyGameTrack.js) once the roster is already full for the tier.
             await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: 0 }) });
           }
           await refreshAll();

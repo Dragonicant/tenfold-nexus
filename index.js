@@ -70,6 +70,12 @@ app.use((req, res, next) => {
   res.setHeader("Referrer-Policy", "same-origin");
   next();
 });
+// A first, looser per-connection limit on EVERY request, pages and static files included: the
+// main API limit further down sits after them, and a page load is the most expensive thing an
+// anonymous caller can ask for (read + gzip the whole page), so a loop fetching "/" could otherwise
+// keep the CPU busy on its own. 600 a minute is far above a player reloading (~15 files a load)
+// on top of the dashboard's own polling. See rateLimiter below.
+app.use(rateLimiter({ windowMs: 60_000, max: 600 }));
 // gzip/deflate every response over ~1KB (compression's own default threshold) -- JSON API
 // responses and the static JS/HTML below all compress well (repetitive keys, plain text), and
 // this is the origin-to-Cloudflare-Tunnel leg specifically, which Cloudflare's own automatic
@@ -855,11 +861,14 @@ app.post("/characters/:id/activate", requireAuth, (req, res) => {
   if (slotPosition !== null && (slotPosition < 0 || slotPosition >= teamSizeForTier(user.tier))) {
     return res.status(400).json({ error: `Slot position must be within your current team size (0-${teamSizeForTier(user.tier) - 1})` });
   }
-  if (slotPosition !== null) {
-    const occupied = get("SELECT id FROM characters WHERE user_id = ? AND slot_position = ? AND id != ?", [req.userId, slotPosition, req.params.id]);
-    if (occupied) return res.status(409).json({ error: "That slot is already occupied -- deactivate the other character first" });
-  }
-  run("UPDATE characters SET slot_position = ? WHERE id = ?", [slotPosition, req.params.id]);
+  // Moving into an occupied slot swaps: whoever is there takes this fighter's old place (the bench,
+  // if it came from there), in one step, so the team is never briefly a fighter short.
+  const occupant = slotPosition === null ? null
+    : get("SELECT id FROM characters WHERE user_id = ? AND slot_position = ? AND id != ?", [req.userId, slotPosition, req.params.id]);
+  transaction(() => {
+    if (occupant) run("UPDATE characters SET slot_position = ? WHERE id = ?", [character.slot_position, occupant.id]);
+    run("UPDATE characters SET slot_position = ? WHERE id = ?", [slotPosition, req.params.id]);
+  });
   res.json({ character: get("SELECT * FROM characters WHERE id = ?", [req.params.id]) });
 });
 

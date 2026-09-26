@@ -56,6 +56,22 @@ async function main() {
   check("the active team can't be deleted", (await call("DELETE", `/teams/${team2.id}`)).status === 400);
   await call("POST", `/teams/${team1.id}/activate`);
   check("an inactive team can be deleted", (await call("DELETE", `/teams/${team2.id}`)).data.teams.length === 1);
+  // Moving a fighter into an occupied slot swaps the two in one request: the team is never short.
+  await call("POST", `/characters/${a.id}/activate`, { slotPosition: 0 });
+  await call("POST", `/characters/${b.id}/activate`, { slotPosition: 1 });
+  let swap = await call("POST", `/characters/${b.id}/activate`, { slotPosition: 0 });
+  cs = await chars();
+  check("moving onto a teammate's slot swaps their places", swap.status === 200 && cs.find((c) => c.id === b.id).slot_position === 0 && cs.find((c) => c.id === a.id).slot_position === 1, JSON.stringify(cs.map((c) => [c.id, c.slot_position])));
+  await call("POST", `/characters/${a.id}/activate`, { slotPosition: null });
+  swap = await call("POST", `/characters/${a.id}/activate`, { slotPosition: 0 });
+  cs = await chars();
+  check("a benched fighter taking a slot sends its occupant to the bench", swap.status === 200 && cs.find((c) => c.id === a.id).slot_position === 0 && cs.find((c) => c.id === b.id).slot_position === null);
+  await Promise.all([0, 0, 0, 0].map((_, i) => call("POST", `/characters/${i % 2 ? a.id : b.id}/activate`, { slotPosition: 0 })));
+  cs = await chars();
+  check("simultaneous swaps never leave two fighters in one slot", cs.filter((c) => c.slot_position === 0).length === 1, JSON.stringify(cs.map((c) => [c.id, c.slot_position])));
+  await call("POST", `/characters/${a.id}/activate`, { slotPosition: 0 });
+  await call("POST", `/characters/${b.id}/activate`, { slotPosition: 1 });
+
   check("an unknown team is a 404", (await call("POST", "/teams/999999/activate")).status === 404);
 
   console.log(`\n${passed} passed, ${failed} failed`);
