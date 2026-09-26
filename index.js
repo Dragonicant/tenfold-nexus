@@ -2076,11 +2076,15 @@ function pruneChatChanges(now = Date.now()) {
 function noteChatRemovals(ids) { const at = Date.now(); for (const id of ids) chatRemovals.push({ id, at }); pruneChatChanges(at); }
 function noteChatRename(userId, username) { const at = Date.now(); chatRenames.push({ userId, username, at }); pruneChatChanges(at); }
 
+// Chat shows the newest CHAT_HISTORY_SIZE messages and nothing older: a poll's sinceId only picks
+// up where the client left off, so an old or made-up one can't page back through the history.
+const CHAT_HISTORY_SIZE = 50;
 app.get("/chat/messages", requireAuth, (req, res) => {
-  const sinceId = parseInt(req.query.sinceId, 10) || 0;
-  const rows = sinceId
-    ? all("SELECT id, user_id, username, body, created_at, event_json FROM chat_messages WHERE id > ? ORDER BY id ASC LIMIT 200", [sinceId])
-    : all("SELECT id, user_id, username, body, created_at, event_json FROM chat_messages ORDER BY id DESC LIMIT 50").reverse();
+  const raw = req.query.sinceId;
+  if (raw !== undefined && (typeof raw !== "string" || !/^\d{1,15}$/.test(raw))) return res.status(400).json({ error: "sinceId must be a message id" });
+  const oldestShown = get(`SELECT MIN(id) AS id FROM (SELECT id FROM chat_messages ORDER BY id DESC LIMIT ${CHAT_HISTORY_SIZE})`).id || 0;
+  const sinceId = Math.max(Number(raw || 0), oldestShown - 1);
+  const rows = all("SELECT id, user_id, username, body, created_at, event_json FROM chat_messages WHERE id > ? ORDER BY id ASC LIMIT ?", [sinceId, CHAT_HISTORY_SIZE]);
   // `event` is present only on system announcements (user_id null) -- see announceDuelResult.
   const messages = rows.map(({ event_json, ...m }) => (event_json ? { ...m, event: JSON.parse(event_json) } : m));
   pruneChatChanges();

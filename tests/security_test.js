@@ -155,6 +155,19 @@ async function main() {
     await req("POST", "/account/delete", { token: guest.data.token, body: {} });
   }
 
+  // ---- Chat history: an old or made-up sinceId can't page back past the newest messages ----
+  {
+    const latest = await req("GET", "/chat/messages", { token: acct.token });
+    const fromStart = await req("GET", "/chat/messages?sinceId=1", { token: acct.token });
+    const ids = (r) => (r.data.messages || []).map((m) => m.id).join(",");
+    check("sinceId=1 returns no more history than a fresh load", fromStart.status === 200 && ids(fromStart) === ids(latest), `${ids(fromStart).length} vs ${ids(latest).length}`);
+    check("chat never returns more than 50 messages", (fromStart.data.messages || []).length <= 50);
+    for (const bad of ["-5", "abc", "1e9", "1.5", ""]) {
+      const r = await req("GET", `/chat/messages?sinceId=${encodeURIComponent(bad)}`, { token: acct.token });
+      check(`chat refuses sinceId=${JSON.stringify(bad)}`, r.status === 400, String(r.status));
+    }
+  }
+
   // ---- Framing and script policy: no page may be framed by another site, and each page's policy
   // allows exactly its own inline script (by hash) and no others ----
   {
