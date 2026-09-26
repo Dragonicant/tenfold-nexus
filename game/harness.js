@@ -734,6 +734,14 @@ function scoreOneMove(aiFighter, oppFighter, oppGuessedBoots, move, preservation
 // fighter (using their own basic as the estimate, and the current guessed boots for order --
 // though a switch always resolves before the attack regardless of speed, so order doesn't
 // actually change the outcome here, only the damage formula's own multipliers matter).
+//
+// Switching out also clears the leaving fighter's VOLATILE statuses (battle rules 2 -- see
+// scenario.js VOLATILE_STATUS_KEYS, which these two lists must add up to; tests/tests.js checks):
+// its buffs are thrown away (each worth what Purge values stripping one) and its volatile debuffs
+// shed (each worth what Cleanse values removing one).
+const SWITCH_LOST_BUFF_KEYS = ["hasteActive", "berserkActive", "fierceActive", "insanityActive", "toughenActive", "invincibleActive"];
+const SWITCH_SHED_DEBUFF_KEYS = ["chilled", "slowActive", "hamstrungActive", "grappleActive"];
+const SWITCH_LOST_BUFF_VALUE = 90, SWITCH_SHED_DEBUFF_VALUE = 100;
 function scoreSwitch(currentAiFighter, targetFighter, oppFighter, sourcePreservationDiscount = 1.0) {
   const currentMult = classAffinityMult(oppFighter.cls, currentAiFighter.cls) * affinityMult(oppFighter.aff, currentAiFighter.aff);
   const targetMult = classAffinityMult(oppFighter.cls, targetFighter.cls) * affinityMult(oppFighter.aff, targetFighter.aff);
@@ -747,8 +755,12 @@ function scoreSwitch(currentAiFighter, targetFighter, oppFighter, sourcePreserva
   // the incoming fighter will eat (estCost) is never discounted -- that cost is honest regardless
   // of why the switch is happening.
   const opportunityCost = 30 * sourcePreservationDiscount;
-  const score = matchupGain - estCost * 0.5 - opportunityCost;
-  return { id: `switch_${targetFighter._teamIndex}`, name: `Switch to ${fighterDisplayName(targetFighter.aff, targetFighter.cls)}`, score, reason: `matchup swing ${matchupGain >= 0 ? "+" : ""}${Math.round(matchupGain)}, est. ${Math.round(estCost)} dmg taken coming in` };
+  const buffsLost = SWITCH_LOST_BUFF_KEYS.filter((k) => currentAiFighter[k]).length;
+  const debuffsShed = SWITCH_SHED_DEBUFF_KEYS.filter((k) => currentAiFighter[k]).length;
+  const statusSwing = debuffsShed * SWITCH_SHED_DEBUFF_VALUE - buffsLost * SWITCH_LOST_BUFF_VALUE;
+  const score = matchupGain - estCost * 0.5 - opportunityCost + statusSwing;
+  const statusNote = buffsLost || debuffsShed ? `, ${[buffsLost ? `loses ${buffsLost} buff${buffsLost > 1 ? "s" : ""}` : "", debuffsShed ? `sheds ${debuffsShed} debuff${debuffsShed > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ")}` : "";
+  return { id: `switch_${targetFighter._teamIndex}`, name: `Switch to ${fighterDisplayName(targetFighter.aff, targetFighter.cls)}`, score, reason: `matchup swing ${matchupGain >= 0 ? "+" : ""}${Math.round(matchupGain)}, est. ${Math.round(estCost)} dmg taken coming in${statusNote}` };
 }
 
 // Scores every legal candidate (moves + Special if unused + switches to living teammates) and
@@ -1207,4 +1219,4 @@ const AI_PRESETS = [
     return { left, right, turnLog, winner: left.hp <= 0 || right.hp <= 0 ? (left.hp <= 0 && right.hp <= 0 ? "draw" : (left.hp <= 0 ? "R" : "L")) : null, leftFirst, orderWasPriorityDetermined };
   }
 
-module.exports = { makeFighter, abilityOptions, resolveTurnHarness, resolveAttack, computeTurnSpeed, actionSpeedMod, canAfford, manaCostOf, initAiKnowledge, updateBootsBelief, updateAbilityKnowledge, scoreOneMove, scoreSwitch, scoreForcedSwitchCandidate, scoreAiCandidates, computeBalancedCores, bestDefensiveCompletion, PLAYSTYLES, randomTeam, classOfAffinity, randomSetupSlotForAffWithPlaystyle, weightedChoice, CLASSES, BASICS, CLASS_ABILITIES, GENERIC_ABILITIES, SIGNATURES, SPECIALS, BOOTS };
+module.exports = { AAffinityBeats, SWITCH_LOST_BUFF_KEYS, SWITCH_SHED_DEBUFF_KEYS, makeFighter, abilityOptions, resolveTurnHarness, resolveAttack, computeTurnSpeed, actionSpeedMod, canAfford, manaCostOf, initAiKnowledge, updateBootsBelief, updateAbilityKnowledge, scoreOneMove, scoreSwitch, scoreForcedSwitchCandidate, scoreAiCandidates, computeBalancedCores, bestDefensiveCompletion, PLAYSTYLES, randomTeam, classOfAffinity, randomSetupSlotForAffWithPlaystyle, weightedChoice, CLASSES, BASICS, CLASS_ABILITIES, GENERIC_ABILITIES, SIGNATURES, SPECIALS, BOOTS };

@@ -24,7 +24,7 @@
   // needed a home too, so "state" (blue) and "swap" (violet) are additions in the same style.
   const COND_CATEGORY = {
     self_hp_below: "hp", enemy_hp_below: "hp",
-    enemy_affinity_is: "affinity",
+    enemy_affinity_is: "affinity", enemy_class_is: "affinity",
     self_mana_available: "state", enemy_status_present: "state", self_status_present: "state",
   };
   const ACTION_CATEGORY = { slot1: "ability", slot2: "attack", special: "attack", slot3: "ability", slot4: "ability", switch: "swap" };
@@ -116,6 +116,12 @@
   .tx-chip { border:3px solid; border-radius:8px; padding:4px 14px; font-weight:700; color:#fff; box-shadow:3px 3px 0 rgba(0,0,0,.4); }
   .tx-chip.empty, .tx-hex-inner.empty { background:#2a2a2a; color:var(--tx-muted); border-style:dashed; font-style:italic; }
   .tx-chip.editing { outline:2px solid #fff; outline-offset:2px; }
+  .tx-conds { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  .tx-leaf.editing .tx-hex-outer { outline:2px solid #fff; outline-offset:2px; }
+  .tx-join { background:#1f1f1f; border:1px solid #555; color:#fbbf24; font-weight:700; font-size:0.68rem; letter-spacing:0.06em; padding:2px 7px; border-radius:4px; cursor:pointer; width:auto; margin:0; }
+  .tx-join:hover { border-color:#fbbf24; }
+  .tx-addcond { padding:2px 8px !important; }
+  .tx-not { display:inline-flex; align-items:center; gap:4px; font-size:0.78rem; color:#e5e5e5; cursor:pointer; }
   .tx-editor { display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:var(--tx-panel); border:2px solid var(--tx-accent); border-radius:8px; padding:8px 10px; margin-top:-6px; }
   .tx-editor select, .tx-editor input { background:#0a0a0a; color:#e5e5e5; border:2px solid var(--tx-border); border-radius:6px; padding:4px 8px; font:inherit; }
   .tx-editor input[type=number] { width:70px; }
@@ -155,7 +161,7 @@
     let selectedId = null;
     let abilityOpts = null;            // /ability-options for the selected character (real ability names)
     const drafts = new Map();          // charId -> { rules, fallback, dirty } so switching characters never loses edits
-    let editing = null;                // { kind: "cond"|"action"|"fallback", index } -- the chip whose editor strip is open
+    let editing = null;                // { kind: "cond"|"action"|"fallback", index, leaf? } -- the chip whose editor strip is open (leaf = which of a rule's conditions)
     let confirming = null;             // key of the locked row currently showing its inline "Unlock for N?" confirm
     let message = null;                // { text, error } shown next to Save / under a purchase
     const node = el("div", { class: "tx-screen" });
@@ -183,7 +189,7 @@
         abilityOpts = opts;
         if (tacticsData) {
           drafts.set(selectedId, {
-            rules: tacticsData.tactics.rules.map((r) => ({ condition: { ...r.condition }, action: { ...r.action } })),
+            rules: tacticsData.tactics.rules.map((r) => ({ condition: r.condition ? JSON.parse(JSON.stringify(r.condition)) : null, action: { ...r.action } })),
             fallback: { ...tacticsData.tactics.fallback },
             dirty: false,
           });
@@ -317,6 +323,7 @@
       if (def.needsValue === "percent") cond.value = 50;
       if (def.needsValue === "statusKey") cond.value = catalog.statusKeys[0];
       if (def.needsValue === "affinity") cond.value = catalog.affinities[0];
+      if (def.needsValue === "class") cond.value = catalog.classes[0];
       return cond;
     }
     function newAction(id) {
@@ -328,14 +335,36 @@
 
     // A palette click fills the chip currently being edited if it's the matching kind; otherwise
     // the first rule with that part still empty; otherwise appends a new rule (if a slot is free).
+    // A rule's condition is one condition or up to MAX_CONDITIONS joined by "all" (AND) / "any" (OR),
+    // each optionally flipped with `not` (see game/tactics.js). The editor works on the list form.
+    const MAX_CONDITIONS = 3;
+    function leavesOf(rule) { return !rule.condition ? [] : rule.condition.join ? rule.condition.conditions : [rule.condition]; }
+    function joinOf(rule) { return rule.condition && rule.condition.join === "any" ? "any" : "all"; }
+    function setLeaves(rule, leaves, join) {
+      rule.condition = !leaves.length ? null : leaves.length === 1 ? leaves[0] : { join, conditions: leaves };
+    }
     function useCondition(id) {
       const d = draft();
-      let rule = editing && editing.kind === "cond" ? d.rules[editing.index] : d.rules.find((r) => !r.condition);
+      if (editing && editing.kind === "cond") {
+        const rule = d.rules[editing.index], leaves = leavesOf(rule).slice(), j = editing.leaf || 0;
+        leaves[j] = { ...newCondition(id), ...(leaves[j] && leaves[j].not ? { not: true } : {}) };
+        setLeaves(rule, leaves, joinOf(rule)); touch(); return;
+      }
+      let rule = d.rules.find((r) => !r.condition);
       if (!rule) {
         if (d.rules.length >= catalog.unlocks.ruleSlots) { message = { text: S.noFreeSlot, error: true }; render(); return; }
         rule = { condition: null, action: null }; d.rules.push(rule); editing = null;
       }
       rule.condition = newCondition(id); touch();
+    }
+    // "+ condition": adds another condition to a rule (starting as the first unlocked type) and opens it.
+    function addLeaf(i) {
+      const d = draft(), rule = d.rules[i], leaves = leavesOf(rule).slice();
+      const first = catalog.conditions.find((c) => unlockedConds().has(c.id));
+      if (!first || leaves.length >= MAX_CONDITIONS) return;
+      leaves.push(newCondition(first.id));
+      setLeaves(rule, leaves, joinOf(rule));
+      editing = { kind: "cond", index: i, leaf: leaves.length - 1 }; touch();
     }
     function useAction(id) {
       const d = draft();
@@ -358,7 +387,8 @@
     // set its value, or clear it.
     function editorStrip(kind, index) {
       const d = draft();
-      const target = kind === "cond" ? d.rules[index].condition : kind === "action" ? d.rules[index].action : d.fallback;
+      const leafIdx = kind === "cond" ? (editing && editing.leaf) || 0 : 0;
+      const target = kind === "cond" ? leavesOf(d.rules[index])[leafIdx] || null : kind === "action" ? d.rules[index].action : d.fallback;
       const strip = el("div", { class: "tx-editor" });
       const isCond = kind === "cond";
       const options = isCond
@@ -372,7 +402,11 @@
       typeSel.value = target ? target.type : "";
       typeSel.addEventListener("change", () => {
         if (!typeSel.value) return;
-        if (isCond) d.rules[index].condition = newCondition(typeSel.value);
+        if (isCond) {
+          const rule = d.rules[index], leaves = leavesOf(rule).slice();
+          leaves[leafIdx] = { ...newCondition(typeSel.value), ...(target && target.not ? { not: true } : {}) };
+          setLeaves(rule, leaves, joinOf(rule));
+        }
         else if (kind === "action") d.rules[index].action = newAction(typeSel.value);
         else d.fallback = typeSel.value === "slot1" ? { type: "slot1" } : newAction(typeSel.value);
         touch();
@@ -385,13 +419,20 @@
           const input = el("input", { type: "number", min: "1", max: "99", step: "1", value: String(target.value), "aria-label": S.percentLabel });
           input.addEventListener("change", () => { target.value = Math.min(99, Math.max(1, parseInt(input.value, 10) || 1)); touch(); });
           strip.appendChild(input); strip.appendChild(el("span", {}, S.percentSuffix));
-        } else if (def.needsValue === "statusKey" || def.needsValue === "affinity") {
-          const choices = def.needsValue === "statusKey" ? catalog.statusKeys : catalog.affinities;
+        } else if (def.needsValue === "statusKey" || def.needsValue === "affinity" || def.needsValue === "class") {
+          const choices = def.needsValue === "statusKey" ? catalog.statusKeys : def.needsValue === "class" ? catalog.classes : catalog.affinities;
           const sel = el("select", {}, choices.map((v) => el("option", { value: v }, def.needsValue === "statusKey" ? (S.statusKeyLabels[v] || v) : v)));
           sel.value = target.value;
           sel.addEventListener("change", () => { target.value = sel.value; touch(); });
           strip.appendChild(sel);
         }
+      }
+      if (isCond && target) {
+        // NOT: the rule fires when this condition is FALSE instead.
+        const notBox = el("input", { type: "checkbox", id: `tx-not-${index}-${leafIdx}` });
+        notBox.checked = !!target.not;
+        notBox.addEventListener("change", () => { if (notBox.checked) target.not = true; else delete target.not; touch(); });
+        strip.appendChild(el("label", { class: "tx-not", for: `tx-not-${index}-${leafIdx}`, title: S.notTitle }, [notBox, S.notLabel]));
       }
       if (!isCond && target && target.type === "switch") {
         const mates = roster().filter((r) => r.id !== selectedId && (r.slot_position !== null || r.id === target.targetCharacterId));
@@ -408,7 +449,14 @@
       }
       if (kind !== "fallback" && target) {
         const clear = el("button", { class: "tx-btn small", type: "button" }, S.clearChip);
-        clear.addEventListener("click", () => { if (isCond) d.rules[index].condition = null; else d.rules[index].action = null; touch(); });
+        clear.addEventListener("click", () => {
+          if (isCond) {
+            const rule = d.rules[index], leaves = leavesOf(rule).filter((_, j) => j !== leafIdx);
+            setLeaves(rule, leaves, joinOf(rule));
+            editing = leaves.length ? { kind: "cond", index, leaf: Math.min(leafIdx, leaves.length - 1) } : null;
+          } else d.rules[index].action = null;
+          touch();
+        });
         strip.appendChild(clear);
       }
       const done = el("button", { class: "tx-btn small", type: "button" }, S.doneEditing);
@@ -417,9 +465,9 @@
       return strip;
     }
 
-    function chipButton(kind, index, isEditing, child) {
+    function chipButton(kind, index, isEditing, child, leaf) {
       const b = el("button", { type: "button", class: "tx-chipbtn", style: "background:none;border:none;padding:0", "aria-label": S.editChip }, child);
-      b.addEventListener("click", () => { editing = isEditing ? null : { kind, index }; render(); });
+      b.addEventListener("click", () => { editing = isEditing ? null : { kind, index, ...(leaf !== undefined ? { leaf } : {}) }; render(); });
       return b;
     }
 
@@ -475,6 +523,7 @@
 
       d.rules.forEach((rule, i) => {
         const condEditing = editing && editing.kind === "cond" && editing.index === i;
+        const leaves = leavesOf(rule), join = joinOf(rule);
         const actEditing = editing && editing.kind === "action" && editing.index === i;
         const up = setButtonIcon(el("button", { class: "tx-btn small", type: "button", "aria-label": S.moveUp }), "up", 14);
         const down = setButtonIcon(el("button", { class: "tx-btn small", type: "button", "aria-label": S.moveDown }), "down", 14);
@@ -484,7 +533,24 @@
         down.addEventListener("click", () => move(i, 1));
         rm.addEventListener("click", () => { d.rules.splice(i, 1); editing = null; touch(); });
 
-        const condChip = rule.condition ? hex(conditionChipLabel(rule.condition), COND_CATEGORY[rule.condition.type]) : hex(S.emptyCondition, null, { empty: true });
+        // IF [cond] AND/OR [cond] ... -- the join word is a toggle for the whole rule; "+" adds one.
+        const condParts = [];
+        if (!leaves.length) condParts.push(chipButton("cond", i, condEditing, hex(S.emptyCondition, null, { empty: true }), 0));
+        leaves.forEach((leaf, j) => {
+          if (j > 0) {
+            const joinBtn = el("button", { type: "button", class: "tx-join", title: S.joinToggleTitle }, join === "any" ? S.orLabel : S.andLabel);
+            joinBtn.addEventListener("click", () => { setLeaves(rule, leavesOf(rule), join === "any" ? "all" : "any"); touch(); });
+            condParts.push(joinBtn);
+          }
+          const leafEditing = condEditing && (editing.leaf || 0) === j;
+          const label = leaf.not ? S.notPrefix(conditionChipLabel(leaf)) : conditionChipLabel(leaf);
+          condParts.push(chipButton("cond", i, leafEditing, el("span", { class: leafEditing ? "tx-leaf editing" : "tx-leaf" }, hex(label, COND_CATEGORY[leaf.type])), j));
+        });
+        if (leaves.length && leaves.length < MAX_CONDITIONS) {
+          const plus = el("button", { type: "button", class: "tx-btn small tx-addcond", title: S.addConditionTitle }, S.addConditionButton);
+          plus.addEventListener("click", () => addLeaf(i));
+          condParts.push(plus);
+        }
         const actChip = rule.action
           ? el("span", { class: `tx-chip${actEditing ? " editing" : ""}`, style: `background:${COLORS[ACTION_CATEGORY[rule.action.type] || "ability"][0]}; border-color:${COLORS[ACTION_CATEGORY[rule.action.type] || "ability"][1]}` }, actionChipLabel(rule.action, c))
           : el("span", { class: "tx-chip empty" }, S.emptyAction);
@@ -492,7 +558,7 @@
         wrap.appendChild(el("div", { class: "tx-rule" }, [
           el("div", { class: "tx-rule-head" }, [
             el("span", { class: "tx-tag" }, S.ruleTag(i + 1)), el("span", { class: "tx-keyword" }, S.ifLabel.toUpperCase()),
-            chipButton("cond", i, condEditing, condChip),
+            el("span", { class: "tx-conds" }, condParts),
             el("span", { class: "tx-rule-tools" }, [up, down, rm]),
           ]),
           el("div", { class: "tx-rule-mouth" }, [el("span", { class: "tx-keyword" }, S.thenLabel.toUpperCase()), chipButton("action", i, actEditing, actChip)]),

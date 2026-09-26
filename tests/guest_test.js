@@ -44,6 +44,8 @@ async function newGuest() {
   check("guest can't chat", chat.status === 403 && chat.data.code === "guest_restricted", JSON.stringify(chat.data));
   const order = await call("/market/orders", { token: g.token, method: "POST", body: { tokenType: "Magic", side: "buy", price: 1, quantity: 1 } });
   check("guest can't place market orders", order.status === 403 && order.data.code === "guest_restricted", JSON.stringify(order.data));
+  const take = await call("/market/orders/1/take", { token: g.token, method: "POST", body: { quantity: 1 } });
+  check("guest can't take market orders either", take.status === 403 && take.data.code === "guest_restricted", JSON.stringify(take.data));
   const bookView = await call("/market/book/Magic", { token: g.token });
   check("guest can still view the market book", bookView.status === 200, JSON.stringify(bookView.data));
 

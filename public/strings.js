@@ -115,6 +115,10 @@ const STRINGS = {
     manualQueuedNotice: (label) => `${label} queued — it starts the moment the ring finishes. Keep this tab open.`,
     farmLadder: (cls) => `Farm ${cls} Ladder`,
     browseSectionLabel: "Menu",
+    // Home = the "What's going on" view (index.html homeNavBtn); the titles explain its badge.
+    navHome: "Home",
+    homeLiveTitle: "A battle replay is playing here",
+    homeNewTitle: "A new battle result is waiting here",
     navMarket: "Market",
     navLeaderboard: "Leaderboard",
     navGuide: "Game Guide",
@@ -207,6 +211,23 @@ const STRINGS = {
     // Tier picker for the token ladders (index.html renderLadderTierPicker).
     tierPickerLabel: "Ladder tier",
     tierOption: (t) => `Tier ${t}`,
+  },
+
+  // The Campaign screen (index.html campaignPanel; GET /campaign/preview).
+  campaign: {
+    navLabel: "Campaign",
+    sectionLabel: "Campaign",
+    tierTitle: (tier) => `Tier ${tier}`,
+    levelSub: (level, teamSize) => `Level ${level} of 10 · ${teamSize}v${teamSize}`,
+    bossSub: (tier) => tier >= 10 ? "The final boss" : `Boss fight · beat it to reach Tier ${tier + 1}`,
+    levelStop: (l) => `Level ${l}`,
+    bossStop: "Level 10: the boss",
+    nextOpponent: "Next opponent",
+    enemyLevel: (level) => `Lv ${level}`,
+    boots: (b) => `${b} Boots`,
+    weakTo: "Weak to",
+    noWeakness: "No weaknesses",
+    teammateGrant: (aff) => `Attempting this level grants you a free ${aff} teammate.`,
   },
 
   // Coin ladders (see game/coinLadders.js): the token -> coin half of the economy.
@@ -320,6 +341,9 @@ const STRINGS = {
     loading: "Loading your roster…",
     empty: "No characters yet.",
     benchButton: "Bench",
+    // The team strip's filled slots (index.html renderTeamStrip): a click benches that fighter.
+    removeFromTeamTitle: (name) => `Remove ${name} from the team`,
+    removeFromTeamLabel: "✕ Remove",
     activateButton: "Activate",
     benched: "Benched",
     activeSlot: (slot) => `Active (slot ${slot})`,
@@ -369,6 +393,7 @@ const STRINGS = {
       enemy_status_present: "Enemy has status",
       self_status_present: "I have status",
       enemy_affinity_is: "Enemy affinity is",
+      enemy_class_is: "Enemy class is",
     },
     conditionDescriptions: {
       self_hp_below: "Fires when your own HP drops below a chosen percent.",
@@ -377,6 +402,7 @@ const STRINGS = {
       enemy_status_present: "Fires while the opponent has a specific status (e.g. Chilled).",
       self_status_present: "Fires while you have a specific status (e.g. Frozen).",
       enemy_affinity_is: "Fires while the opponent's affinity is exactly the one you pick here -- picked by hand, never auto-detected.",
+      enemy_class_is: "Fires while the opponent's class (Magic, Melee, Ranged or Wark) is the one you pick here.",
     },
     actionNames: {
       slot2: "Slot 2 (Signature)",
@@ -393,6 +419,15 @@ const STRINGS = {
     fallbackSectionLabel: "Fallback (runs if no rule above fires)",
     ifLabel: "If",
     thenLabel: "then",
+    // Combining conditions (tacticsScreen.js): up to 3 per rule, joined by AND/OR, each can be NOT'd.
+    andLabel: "AND",
+    orLabel: "OR",
+    joinToggleTitle: "Click to switch between AND (all must be true) and OR (any can be true)",
+    addConditionButton: "+ condition",
+    addConditionTitle: "Add another condition to this rule (up to 3)",
+    notLabel: "NOT",
+    notTitle: "Fire when this condition is false instead",
+    notPrefix: (label) => `NOT ${label}`,
     percentSuffix: "%",
     switchTargetPlaceholder: "Choose a teammate…",
     switchNoTeammates: "You have no other characters to switch to yet.",
@@ -459,6 +494,7 @@ const STRINGS = {
       enemy_status_present: (v) => `Enemy is ${v}`,
       self_status_present: (v) => `I am ${v}`,
       enemy_affinity_is: (v) => `Enemy is ${v}`,
+      enemy_class_is: (v) => `Enemy is ${v}`,
     },
   },
 
@@ -524,6 +560,15 @@ const STRINGS = {
     bookLevelPrice: (price) => `${price} coin`,
     bookLevelQuantity: (quantity) => `× ${quantity}`,
     bookOrderMine: "you",
+    // Taking a listed order directly (index.html openTakeForm; POST /market/orders/:id/take).
+    takeBuy: "Buy",
+    takeSell: "Sell",
+    takeQuantityLabel: "How many?",
+    takeConfirmBuy: (n, total) => `Buy ${n} for ${total} coin`,
+    takeConfirmSell: (n, total) => `Sell ${n} for ${total} coin`,
+    takeCancel: "Cancel",
+    takeCantAfford: "You don't have enough coin for even one.",
+    takeNoTokens: (token) => `You have no ${token} tokens to sell.`,
     myOrderLine: (tokenType, remaining, quantity, price) => `${tokenType}: ${remaining}/${quantity} @ ${price} coin`,
   },
 
@@ -759,6 +804,12 @@ const STRINGS = {
     noIncoming: "No one's challenged you.",
     noOutgoing: "You haven't sent a challenge.",
     incomingFrom: (name) => `${name} challenged you:`,
+    // The alert card a new incoming challenge pops (index.html showDuelToast), and the background tab's title.
+    toastText: (name, tier, teamSize) => `⚔ ${name} challenged you to a Tier ${tier} ${teamSize}v${teamSize} duel`,
+    toastExpires: (countdown) => `Expires in ${countdown}`,
+    toastView: "View",
+    tabTitleAlert: (title) => `⚔ Duel challenge! | ${title}`,
+    baseTabTitle: "Tenfold",
     outgoingTo: (name) => `Waiting on ${name}:`,
     returnToDuelButton: "Return to your duel",
     battleSectionLabel: "Duel",

@@ -27,6 +27,7 @@ const CONDITIONS = [
   { id: "enemy_status_present", cost: 200, needsValue: "statusKey" },
   { id: "self_status_present", cost: 200, needsValue: "statusKey" },
   { id: "enemy_affinity_is", cost: 250, needsValue: "affinity" },
+  { id: "enemy_class_is", cost: 200, needsValue: "class" },
 ];
 
 // Status keys a condition can reference -- must stay in sync with battleEngine.js's STATUS_FLAGS
@@ -39,6 +40,8 @@ const STATUS_KEYS = ["frozen", "stunnedActive", "chilled", "slowActive", "hamstr
 // The 10 real affinities, for validating an "enemy_affinity_is" condition's hardcoded value --
 // duplicated from harness.js's CLASSES for the same standalone-module reason as STATUS_KEYS above.
 const AFFINITIES = ["Water", "Fire", "Nature", "Slash", "Stab", "Smash", "Bow", "LightCrossbow", "HeavyCrossbow", "Wark"];
+// The four classes, for an "enemy_class_is" condition's value (same standalone-module duplication).
+const CLASSES = ["Magic", "Melee", "Ranged", "Wark"];
 
 const { kitLocked } = require("./tiers.js");
 
@@ -118,23 +121,57 @@ function isActionUnlocked(unlocks, id) { return unlocks.actions.includes(id); }
 // config can never reference something unlocked, then un-bought (impossible today, but this is
 // the one place that invariant would be enforced if refunds/downgrades ever existed) or never
 // bought at all. Returns an error string, or null if the config is legal.
+// A rule's condition is either ONE condition ({ type, value?, not? }) or up to
+// MAX_CONDITIONS_PER_RULE of them joined together: { join: "all" | "any", conditions: [...] } --
+// "all" = every one must hold (AND), "any" = at least one (OR). Any single condition can be flipped
+// with `not: true` (NOT). One level only: a joined list's members are single conditions, never
+// another joined list. Old saved rules are single conditions, so they keep working unchanged.
+const MAX_CONDITIONS_PER_RULE = 3;
+const CONDITION_JOINS = ["all", "any"];
+function conditionLeaves(condition) {
+  return condition && condition.join ? condition.conditions : [condition];
+}
+function validateLeaf(leaf, unlocks) {
+  if (!leaf || typeof leaf !== "object" || leaf.join) return "Each condition in a rule must be a single condition (no nested groups)";
+  if (leaf.not !== undefined && typeof leaf.not !== "boolean") return "A condition's 'not' must be true or false";
+  const condDef = CONDITIONS.find((c) => c.id === leaf.type);
+  if (!condDef) return `Unknown condition type: ${leaf.type}`;
+  if (!isConditionUnlocked(unlocks, condDef.id)) return `Condition '${condDef.id}' isn't unlocked yet`;
+  if (condDef.needsValue === "percent" && !(Number.isInteger(leaf.value) && leaf.value >= 1 && leaf.value <= 99)) {
+    return `Condition '${condDef.id}' needs an integer percent value (1-99)`;
+  }
+  if (condDef.needsValue === "statusKey" && !STATUS_KEYS.includes(leaf.value)) {
+    return `Condition '${condDef.id}' needs a valid status key (one of: ${STATUS_KEYS.join(", ")})`;
+  }
+  if (condDef.needsValue === "class" && !CLASSES.includes(leaf.value)) {
+    return `Condition '${condDef.id}' needs a valid class (one of: ${CLASSES.join(", ")})`;
+  }
+  if (condDef.needsValue === "affinity" && !AFFINITIES.includes(leaf.value)) {
+    return `Condition '${condDef.id}' needs a valid affinity (one of: ${AFFINITIES.join(", ")})`;
+  }
+  return null;
+}
+function validateCondition(condition, unlocks) {
+  if (condition.join !== undefined) {
+    if (!CONDITION_JOINS.includes(condition.join)) return "A rule's conditions must be joined by 'all' (AND) or 'any' (OR)";
+    if (!Array.isArray(condition.conditions) || condition.conditions.length < 1 || condition.conditions.length > MAX_CONDITIONS_PER_RULE) {
+      return `A rule can combine 1-${MAX_CONDITIONS_PER_RULE} conditions`;
+    }
+  }
+  for (const leaf of conditionLeaves(condition)) {
+    const err = validateLeaf(leaf, unlocks);
+    if (err) return err;
+  }
+  return null;
+}
+
 function validateRuleList(rules, fallback, unlocks) {
   if (!Array.isArray(rules)) return "rules must be an array";
   if (rules.length > unlocks.ruleSlots) return `Only ${unlocks.ruleSlots} rule slot(s) unlocked -- this config has ${rules.length}`;
   for (const rule of rules) {
     if (!rule || typeof rule !== "object" || !rule.condition || !rule.action) return "Each rule needs a condition and an action";
-    const condDef = CONDITIONS.find((c) => c.id === rule.condition.type);
-    if (!condDef) return `Unknown condition type: ${rule.condition.type}`;
-    if (!isConditionUnlocked(unlocks, condDef.id)) return `Condition '${condDef.id}' isn't unlocked yet`;
-    if (condDef.needsValue === "percent" && !(Number.isInteger(rule.condition.value) && rule.condition.value >= 1 && rule.condition.value <= 99)) {
-      return `Condition '${condDef.id}' needs an integer percent value (1-99)`;
-    }
-    if (condDef.needsValue === "statusKey" && !STATUS_KEYS.includes(rule.condition.value)) {
-      return `Condition '${condDef.id}' needs a valid status key (one of: ${STATUS_KEYS.join(", ")})`;
-    }
-    if (condDef.needsValue === "affinity" && !AFFINITIES.includes(rule.condition.value)) {
-      return `Condition '${condDef.id}' needs a valid affinity (one of: ${AFFINITIES.join(", ")})`;
-    }
+    const condErr = validateCondition(rule.condition, unlocks);
+    if (condErr) return condErr;
     const actionErr = validateActionRef(rule.action, unlocks);
     if (actionErr) return actionErr;
   }
@@ -187,12 +224,20 @@ function evaluateCondition(condition, ctx) {
     case "enemy_status_present": return !!enemy[condition.value];
     case "self_status_present": return !!self[condition.value];
     case "enemy_affinity_is": return enemy.aff === condition.value;
+    case "enemy_class_is": return enemy.cls === condition.value;
     // ---- Designer-only (bosses): never in CONDITIONS, so no player can save a rule using them. ----
     case "self_countered": return CLASS_BEATS[enemy.cls] === self.cls; // the enemy's class beats mine
     case "counter_on_bench": // a living bench fighter beats the enemy's class and I don't already
       return CLASS_BEATS[self.cls] !== enemy.cls && (ctx.switches || []).some((s) => !s.dead && CLASS_BEATS[s.cls] === enemy.cls);
     default: return false;
   }
+}
+
+// A rule's whole condition: each single condition (flipped if `not`), then combined by the rule's
+// join -- "any" (OR) or, by default, "all" (AND). A lone condition is just itself.
+function evaluateRuleCondition(condition, ctx) {
+  const results = conditionLeaves(condition).map((leaf) => evaluateCondition(leaf, ctx) !== !!leaf.not);
+  return condition.join === "any" ? results.some(Boolean) : results.every(Boolean);
 }
 
 // Turns one rule's { type, targetCharacterId? } action reference into the real candidate the engine can
@@ -251,7 +296,7 @@ function chooseTacticsAction(fighter, oppFighter, special, switches, tacticsConf
     const candidate = resolveActionRef(rule.action, fighter, special, switches, oppFighter);
     if (!candidate) continue; // action not legal right now -- try the next rule, not the fallback
     const ctx = { self: fighter, enemy: oppFighter, pairedActionManaCost: candidate.manaCost || 0, switches };
-    if (evaluateCondition(rule.condition, ctx)) return candidate;
+    if (evaluateRuleCondition(rule.condition, ctx)) return candidate;
   }
   // Designer-only fallback: nothing scripted fired, so return null and the caller (battleEngine's
   // chooseAction) hands the decision to the normal opponent AI. Never valid for a player -- see
@@ -266,8 +311,8 @@ function chooseTacticsAction(fighter, oppFighter, special, switches, tacticsConf
 }
 
 module.exports = {
-  CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
+  CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES, CLASSES,
   DEFAULT_UNLOCKS, DEFAULT_TACTICS,
   parseUnlocks, parseTactics, isConditionUnlocked, isActionUnlocked, validateRuleList, upgradeLegacyTargets,
-  evaluateCondition, chooseTacticsAction,
+  evaluateCondition, evaluateRuleCondition, chooseTacticsAction, MAX_CONDITIONS_PER_RULE, CONDITION_JOINS,
 };

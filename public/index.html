@@ -235,7 +235,36 @@
   select:focus { border-color: var(--amber); }
   .create-form { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
-  .campaign-btn-row { margin-bottom: 8px; }
+  /* ---------------- Campaign screen (campaignPanel) ---------------- */
+  .campaign-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 14px 0 12px; flex-wrap: wrap; }
+  .campaign-tier { font-size: 1.25rem; font-weight: 700; color: var(--amber); letter-spacing: 0.02em; }
+  .campaign-sub { font-size: 0.82rem; color: var(--muted); }
+  /* The tier's 10 stops: beaten = filled, current = glowing, boss last and bigger. */
+  .campaign-track { display: flex; align-items: center; margin: 4px 0 20px; }
+  .campaign-stop {
+    flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 0.72rem; font-weight: 700; border: 2px solid var(--border); color: var(--muted2); background: var(--panel);
+  }
+  .campaign-stop.done { background: var(--amber); border-color: var(--amber); color: var(--bg); }
+  .campaign-stop.current { border-color: var(--amber); color: var(--amber); box-shadow: 0 0 0 4px var(--amber-dim); animation: campaign-pulse 1.6s ease-in-out infinite; }
+  .campaign-stop.boss { width: 38px; height: 38px; border-color: #ef4444; color: #fca5a5; }
+  .campaign-stop.boss.done { background: #ef4444; color: #fff; }
+  .campaign-stop.boss.current { border-color: #ef4444; box-shadow: 0 0 0 5px rgba(239,68,68,0.25); }
+  @keyframes campaign-pulse { 0%, 100% { box-shadow: 0 0 0 3px var(--amber-dim); } 50% { box-shadow: 0 0 0 7px transparent; } }
+  .campaign-link { flex: 1; height: 3px; min-width: 6px; background: var(--border); }
+  .campaign-link.done { background: var(--amber); }
+  .campaign-next-label { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; margin-bottom: 8px; }
+  .campaign-opponents { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .campaign-enemy { border: 1px solid var(--border); border-left: 4px solid var(--enemy-color); border-radius: 6px; padding: 10px 12px; background: color-mix(in srgb, var(--enemy-color) 8%, var(--panel)); }
+  .campaign-enemy-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .campaign-enemy-name { font-weight: 700; color: var(--enemy-color); }
+  .campaign-enemy-level { font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .campaign-enemy-meta, .campaign-enemy-moves { font-size: 0.74rem; color: var(--muted); margin-top: 3px; }
+  .campaign-enemy-moves { color: var(--text); }
+  .campaign-enemy-weak { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 7px; font-size: 0.7rem; color: var(--muted); }
+  .campaign-weak-chip { padding: 1px 6px; border-radius: 4px; font-weight: 600; font-size: 0.66rem; }
+  .campaign-fight-row { display: flex; }
+  button.campaign-fight-btn { display: inline-flex; align-items: center; gap: 8px; width: auto; margin: 0; padding: 10px 22px; }
   button.secondary {
     background: #000; border: 1px solid var(--border); color: var(--text);
     font-size: 0.8rem; padding: 8px 14px; border-radius: 6px; cursor: pointer;
@@ -337,6 +366,14 @@
     text-align: center; line-height: 1.2; padding: 4px 3px; white-space: normal;
   }
   .team-swatch.empty { border: 1px dashed var(--border); color: var(--muted2); }
+  /* A filled slot is a button: clicking it benches that fighter (renderTeamStrip). On hover its
+     label swaps to "Remove" so the click is obvious before it happens. */
+  button.team-swatch { width: auto; margin: 0; font-family: inherit; cursor: pointer; transition: filter 0.15s, box-shadow 0.15s; }
+  button.team-swatch:hover:not(:disabled) { filter: brightness(0.85); box-shadow: inset 0 0 0 2px rgba(0,0,0,0.35); }
+  button.team-swatch:disabled { opacity: 0.6; cursor: wait; }
+  button.team-swatch .swatch-remove { display: none; }
+  button.team-swatch:hover:not(:disabled) .swatch-label { display: none; }
+  button.team-swatch:hover:not(:disabled) .swatch-remove { display: inline; }
   .char-row .chevron { color: var(--muted2); font-size: 0.7rem; transition: transform 0.15s; }
   .char-row .chevron.open { transform: rotate(90deg); }
   .char-editor { padding: 4px 14px 16px; border-bottom: 1px solid var(--border-soft); background: rgba(0,0,0,0.15); }
@@ -492,8 +529,20 @@
   .nav-badge {
     margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex-shrink: 0;
   }
+  /* Home's badge while a replay is playing there out of sight (see setHomeBadge). */
+  .nav-badge.live { animation: nav-badge-pulse 1.1s ease-in-out infinite; }
+  @keyframes nav-badge-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.7); } }
+  .home-nav-btn { margin-bottom: 14px; }
 
   /* ---------------- Duels ---------------- */
+  /* Incoming-challenge alert cards, top-center over everything (showDuelToast). */
+  .duel-toast-stack { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 900; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+  .duel-toast { pointer-events: auto; background: var(--panel); border: 1px solid var(--amber); border-radius: 8px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); animation: duel-toast-in 0.25s ease-out; }
+  .duel-toast-text { font-size: 0.9rem; font-weight: 600; color: var(--text); }
+  .duel-toast-timer { display: block; margin-top: 4px; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .duel-toast-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .duel-toast-actions button { width: auto; margin: 0; padding: 6px 14px; }
+  @keyframes duel-toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
   .duel-card {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px;
     border: 1px solid var(--border-soft); border-radius: 6px; margin-bottom: 8px;
@@ -546,9 +595,9 @@
   .market-book { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
   .market-book-col { flex: 1; min-width: 160px; }
   .market-book-col h4 { margin: 0 0 6px; font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
-  /* One row per open order (renderBookColumn): price | quantity | who placed it. */
+  /* One row per open order (renderBookColumn): price | quantity | who placed it | Buy/Sell (others' orders). */
   .market-level {
-    display: grid; grid-template-columns: 1fr auto minmax(0, 1.2fr); gap: 10px; align-items: center;
+    display: grid; grid-template-columns: 1fr auto minmax(0, 1.2fr) 44px; gap: 10px; align-items: center;
     padding: 5px 9px; font-size: 0.8rem; border-radius: 5px; margin-bottom: 3px; font-variant-numeric: tabular-nums;
   }
   .market-level .market-owner { color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -556,6 +605,11 @@
   .market-level.mine .market-owner { color: var(--amber); }
   .market-level.buy { background: rgba(52,211,153,0.08); color: #6ee7b7; }
   .market-level.sell { background: rgba(239,68,68,0.08); color: #fca5a5; }
+  .market-level button.market-take-btn { width: auto; margin: 0; padding: 2px 8px; font-size: 0.72rem; }
+  /* The confirm row a Buy/Sell click opens under its order (openTakeForm). */
+  .market-take { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 9px 8px; margin: -1px 0 5px; border-radius: 0 0 5px 5px; background: var(--panel2); font-size: 0.78rem; }
+  .market-take input { width: 64px; margin: 0; padding: 4px 6px; }
+  .market-take button { width: auto; margin: 0; padding: 4px 10px; font-size: 0.75rem; }
   .market-empty-book { color: var(--muted2); font-size: 0.78rem; font-style: italic; padding: 6px 0; }
 
   .field-small { display: flex; flex-direction: column; gap: 4px; }
@@ -882,6 +936,7 @@ const TOKEN_KEY = "pbbg_token";
 // no icon library dependency for a handful of glyphs, matching how battle-prototype.jsx uses
 // lucide-react icons as small accents next to headers/buttons rather than decoration-heavy art.
 const ICONS = {
+  home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
   flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',
   swords: '<line x1="5" y1="19" x2="19" y2="5"/><line x1="14" y1="5" x2="19" y2="5"/><line x1="19" y1="5" x2="19" y2="10"/><line x1="5" y1="5" x2="19" y2="19"/><line x1="10" y1="5" x2="5" y2="5"/><line x1="5" y1="5" x2="5" y2="10"/>',
   logOut: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
@@ -1046,10 +1101,14 @@ function renderAuthScreen(mode = "login", { landing = false } = {}) {
   if (window.__pbbgChatPoll) { clearInterval(window.__pbbgChatPoll); window.__pbbgChatPoll = null; }
   // Every other dashboard timer too -- left running after a logout they kept polling with no
   // token (and, with handleSessionExpired, would re-render this screen under the player's typing).
-  for (const k of ["__pbbgRingTick", "__pbbgDuelPoll", "__pbbgDuelBattlePoll", "__pbbgStreakPoll"]) {
+  for (const k of ["__pbbgRingTick", "__pbbgDuelPoll", "__pbbgDuelBattlePoll", "__pbbgStreakPoll", "__pbbgDuelToastTick"]) {
     if (window[k]) { clearInterval(window[k]); window[k] = null; }
   }
   if (window.__pbbgChatDragCleanup) { window.__pbbgChatDragCleanup(); window.__pbbgChatDragCleanup = null; }
+  // Duel-challenge alerts live on <body>, outside #root, and may have retitled the tab.
+  document.querySelectorAll(".duel-toast-stack").forEach((n) => n.remove());
+  if (window.__pbbgDuelTitleListener) { document.removeEventListener("visibilitychange", window.__pbbgDuelTitleListener); window.__pbbgDuelTitleListener = null; }
+  document.title = STRINGS.duel.baseTabTitle;
   if (window.__pbbgSidebarDragCleanups) { window.__pbbgSidebarDragCleanups.forEach((fn) => fn()); window.__pbbgSidebarDragCleanups = null; }
   const root = document.getElementById("root");
   root.innerHTML = "";
@@ -1764,7 +1823,10 @@ function renderDashboard(user) {
   }
   const battleResult = el("div", {});
   // Styled like the sidebar nav buttons below it (icon, left-aligned label) so the column reads as one list.
-  const campaignBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("flag", 15) }), STRINGS.battle.fightCampaign]);
+  // The Campaign's own Fight button lives on the Campaign screen (campaignPanel below); the sidebar has
+  // a Campaign MENU button that opens that screen, like Ladders or Market.
+  const campaignBtn = el("button", { class: "primary campaign-fight-btn" }, [el("span", { html: icon("swords", 15) }), STRINGS.battle.fightCampaign]);
+  const campaignNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("flag", 15) }), STRINGS.campaign.navLabel]);
   const ladderBtns = Object.fromEntries(LADDER_CLASSES.map((cls) => [cls, el("button", { class: "secondary" }, STRINGS.battle.farmLadder(cls))]));
   const coinBtns = Object.fromEntries(COIN_ROLES.map((role) => [role, el("button", { class: "secondary" }, STRINGS.coinLadders.runButton(role))]));
 
@@ -2111,12 +2173,60 @@ function renderDashboard(user) {
     if (!orders.length) { col.appendChild(el("div", { class: "market-empty-book" }, STRINGS.market.noOpenOrders(side))); return; }
     for (const order of orders) {
       const mine = state.user && order.username === state.user.username;
-      col.appendChild(el("div", { class: `market-level ${side} ${mine ? "mine" : ""}` }, [
+      // Someone else's order can be taken directly: Buy from a sell order, Sell into a buy order.
+      const takeBtn = mine || isGuest ? el("span", {}) : el("button", { class: "secondary market-take-btn" }, side === "sell" ? STRINGS.market.takeBuy : STRINGS.market.takeSell);
+      const row = el("div", { class: `market-level ${side} ${mine ? "mine" : ""}` }, [
         el("span", {}, STRINGS.market.bookLevelPrice(order.price)),
         el("span", {}, STRINGS.market.bookLevelQuantity(order.quantity)),
         el("span", { class: "market-owner", title: order.username }, mine ? STRINGS.market.bookOrderMine : order.username),
-      ]));
+        takeBtn,
+      ]);
+      col.appendChild(row);
+      if (takeBtn.tagName === "BUTTON") takeBtn.addEventListener("click", () => openTakeForm(row, order, side));
     }
+  }
+
+  // The confirm step for taking an order: how many (pre-filled with the most you can -- the order's
+  // size, capped by your coin when buying or your tokens when selling), the total spelled out, and
+  // nothing is spent until Confirm. POST /market/orders/:id/take trades against exactly this order.
+  let openTakeForm_current = null;
+  function openTakeForm(row, order, side) {
+    if (openTakeForm_current) openTakeForm_current.remove();
+    const buying = side === "sell";
+    const held = state.user ? state.user[`${marketTokenType.toLowerCase()}_tokens`] : 0;
+    const max = Math.max(0, Math.min(order.quantity, buying ? Math.floor((state.user ? state.user.coin : 0) / order.price) : held));
+    const qty = el("input", { type: "number", min: "1", max: String(Math.max(1, max)), step: "1", value: String(Math.max(1, max)) });
+    const confirmBtn = el("button", { class: "primary" }, "");
+    const cancelBtn = el("button", { class: "secondary" }, STRINGS.market.takeCancel);
+    const label = () => {
+      const n = Math.max(0, parseInt(qty.value, 10) || 0);
+      confirmBtn.textContent = buying ? STRINGS.market.takeConfirmBuy(n, n * order.price) : STRINGS.market.takeConfirmSell(n, n * order.price);
+    };
+    qty.addEventListener("input", label);
+    label();
+    const form = el("div", { class: "market-take" }, [
+      el("span", {}, STRINGS.market.takeQuantityLabel),
+      qty, confirmBtn, cancelBtn,
+      max === 0 ? el("span", { class: "hint" }, buying ? STRINGS.market.takeCantAfford : STRINGS.market.takeNoTokens(marketTokenType)) : null,
+    ]);
+    cancelBtn.addEventListener("click", () => { form.remove(); openTakeForm_current = null; });
+    confirmBtn.addEventListener("click", async () => {
+      marketError.classList.remove("show");
+      confirmBtn.disabled = true;
+      try {
+        await api(`/market/orders/${order.id}/take`, { method: "POST", body: JSON.stringify({ quantity: parseInt(qty.value, 10) }) });
+        openTakeForm_current = null;
+        await Promise.all([refreshMarket(), refreshAll()]);
+      } catch (e) {
+        marketError.textContent = e.message;
+        marketError.classList.add("show");
+        confirmBtn.disabled = false;
+        refreshMarket().catch(() => {}); // the order may have changed or gone
+      }
+    });
+    row.after(form);
+    openTakeForm_current = form;
+    qty.focus();
   }
 
   // A failed load used to leave "Loading market…" up forever -- now it says so, with a retry.
@@ -2641,6 +2751,9 @@ function renderDashboard(user) {
       resultContainer = battleResult;
     }
 
+    // Playing on Home while the player's on another screen: flag it on the Home button.
+    homeReplayPlaying = resultContainer === battleResult;
+    if (homeReplayPlaying && currentCenterView !== "activity") setHomeBadge("live");
     resultContainer.appendChild(el("p", { class: "hint" }, intro));
     const turnCounterEl = el("p", { class: "hint" }, "");
     const fightersBox = el("div", { class: "manual-fighters" });
@@ -2651,7 +2764,7 @@ function renderDashboard(user) {
 
     let i = 0, prevStep = null;
     function step() {
-      if (generation !== autoReplayGeneration) return; // interrupted by navigation or a newer replay
+      if (generation !== autoReplayGeneration) return; // interrupted by navigation or a newer replay (which owns homeReplayPlaying now)
       const s = steps[i];
       turnCounterEl.textContent = s.turnNum === 0 ? STRINGS.replay.beforeTurn1 : STRINGS.replay.turnCounter(s.turnNum, lastTurnNum);
       fightersBox.innerHTML = "";
@@ -2672,6 +2785,10 @@ function renderDashboard(user) {
       if (i < steps.length) { setTimeout(step, AUTO_REPLAY_STEP_MS); return; }
       resultContainer.appendChild(resultBanner(record.winner, survivorScore(record), extraText));
       resultContainer.appendChild(replayLink(battleId));
+      if (resultContainer === battleResult) {
+        homeReplayPlaying = false;
+        if (currentCenterView !== "activity") setHomeBadge("new");
+      }
     }
     step();
   }
@@ -3162,6 +3279,58 @@ function renderDashboard(user) {
       ]));
     }
   }
+  // ---- Campaign screen: where you are in the tier (a 10-stop track, boss last), exactly who the next
+  // fight is against (GET /campaign/preview -- same team the fight will use), and the Fight button. ----
+  const campaignTrack = el("div", { class: "campaign-track" });
+  const campaignHeading = el("div", { class: "campaign-heading" });
+  const campaignOpponents = el("div", { class: "campaign-opponents" });
+  const campaignNote = el("p", { class: "hint" });
+  const campaignPanel = el("div", { class: "panel" }, [
+    sectionLabel("flag", STRINGS.campaign.sectionLabel),
+    campaignHeading,
+    campaignTrack,
+    el("div", { class: "campaign-next-label" }, STRINGS.campaign.nextOpponent),
+    campaignOpponents,
+    campaignNote,
+    el("div", { class: "campaign-fight-row" }, [campaignBtn]),
+  ]);
+  campaignPanel.style.display = "none";
+  function renderCampaignTrack(tier, level) {
+    campaignTrack.innerHTML = "";
+    for (let l = 1; l <= 10; l++) {
+      const state = l < level ? "done" : l === level ? "current" : "todo";
+      if (l > 1) campaignTrack.appendChild(el("div", { class: `campaign-link ${l <= level ? "done" : ""}` }));
+      campaignTrack.appendChild(el("div", { class: `campaign-stop ${state} ${l === 10 ? "boss" : ""}`, title: l === 10 ? STRINGS.campaign.bossStop : STRINGS.campaign.levelStop(l) },
+        l === 10 ? el("span", { html: icon("swords", 14) }) : String(l)));
+    }
+  }
+  async function refreshCampaignPreview() {
+    let p;
+    try { p = await api("/campaign/preview"); } catch { return; }
+    campaignHeading.innerHTML = "";
+    campaignHeading.appendChild(el("div", { class: "campaign-tier" }, STRINGS.campaign.tierTitle(p.tier)));
+    campaignHeading.appendChild(el("div", { class: "campaign-sub" }, p.isBoss ? STRINGS.campaign.bossSub(p.tier) : STRINGS.campaign.levelSub(p.level, p.teamSize)));
+    renderCampaignTrack(p.tier, p.level);
+    campaignOpponents.innerHTML = "";
+    for (const e of p.enemies) {
+      const color = AFFINITY_COLOR[e.aff] || "#8B8F98";
+      campaignOpponents.appendChild(el("div", { class: "campaign-enemy", style: `--enemy-color:${color}` }, [
+        el("div", { class: "campaign-enemy-top" }, [
+          el("span", { class: "campaign-enemy-name" }, `${AFFINITY_LABEL[e.aff] || e.aff}`),
+          el("span", { class: "campaign-enemy-level" }, STRINGS.campaign.enemyLevel(e.level)),
+        ]),
+        el("div", { class: "campaign-enemy-meta" }, [e.cls, e.boots ? STRINGS.campaign.boots(e.boots) : null].filter(Boolean).join(" · ")),
+        e.moves.length ? el("div", { class: "campaign-enemy-moves" }, e.moves.join(" · ")) : null,
+        e.weakTo.length ? el("div", { class: "campaign-enemy-weak" }, [
+          el("span", {}, STRINGS.campaign.weakTo),
+          ...e.weakTo.map((w) => el("span", { class: "campaign-weak-chip", style: `background:${AFFINITY_COLOR[w] || "#8B8F98"}; color:${textColorFor(AFFINITY_COLOR[w] || "#8B8F98")}` }, AFFINITY_LABEL[w] || w)),
+        ]) : el("div", { class: "campaign-enemy-weak" }, STRINGS.campaign.noWeakness),
+      ]));
+    }
+    campaignNote.textContent = p.teammateGrant ? STRINGS.campaign.teammateGrant(AFFINITY_LABEL[p.teammateGrant] || p.teammateGrant) : "";
+    campaignNote.style.display = p.teammateGrant ? "" : "none";
+  }
+
   const laddersPanel = el("div", { class: "panel" }, [
     sectionLabel("ladder", STRINGS.ladders.sectionLabel),
     el("div", { class: "ladder-intro" }, [el("h4", {}, STRINGS.ladders.introTitle), ...STRINGS.ladders.intro.map((t) => el("p", {}, t))]),
@@ -3188,6 +3357,18 @@ function renderDashboard(user) {
   const duelComposeBox = el("div", { class: "duel-compose" });
   const duelIncomingBox = el("div", { class: "duel-list" });
   const duelOutgoingBox = el("div", { class: "duel-list" });
+  // Home = the "What's going on" (activity) view. Its badge says something is happening there while
+  // you're looking at another screen: "live" (pulsing) while a replay plays there, "new" (solid) once
+  // that fight has finished and you haven't looked yet. Opening Home clears it (setCenterView).
+  const homeNavBadge = el("span", { class: "nav-badge" });
+  homeNavBadge.style.display = "none";
+  const homeNavBtn = el("button", { class: "nav-btn home-nav-btn active" }, [el("span", { html: icon("home", 15) }), STRINGS.battle.navHome, homeNavBadge]);
+  let homeReplayPlaying = false; // a replay is mid-playback on Home (playAutoReplay into battleResult)
+  function setHomeBadge(state) {
+    homeNavBadge.style.display = state ? "" : "none";
+    homeNavBadge.classList.toggle("live", state === "live");
+    homeNavBtn.title = state === "live" ? STRINGS.battle.homeLiveTitle : state === "new" ? STRINGS.battle.homeNewTitle : "";
+  }
   const duelNavBadge = el("span", { class: "nav-badge" });
   duelNavBadge.style.display = "none";
   const duelNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("duel", 15) }), STRINGS.duel.navLabel, duelNavBadge]);
@@ -3310,11 +3491,65 @@ function renderDashboard(user) {
     }
   }
 
+  // ---- Incoming-challenge alerts: a challenge expires in 3 minutes (duelChallenges.js TTL_MS), and a
+  // dot on the Duel button was all a challenged player used to get. Now each new challenge pops a
+  // card with View/Decline and a countdown, and a background tab's title says so. ----
+  const duelToasts = new Map(); // challenge id -> { card, timerEl, expiresAt }
+  const duelToastSeen = new Set(); // shown once per challenge -- dismissing one doesn't bring it back
+  document.querySelectorAll(".duel-toast-stack").forEach((n) => n.remove()); // a previous render's
+  const duelToastStack = el("div", { class: "duel-toast-stack" });
+  document.body.appendChild(duelToastStack);
+  const BASE_TITLE = STRINGS.duel.baseTabTitle;
+  function updateDuelTitle() {
+    document.title = document.hidden && duelIncoming.length ? STRINGS.duel.tabTitleAlert(BASE_TITLE) : BASE_TITLE;
+  }
+  if (window.__pbbgDuelTitleListener) document.removeEventListener("visibilitychange", window.__pbbgDuelTitleListener);
+  window.__pbbgDuelTitleListener = updateDuelTitle;
+  document.addEventListener("visibilitychange", updateDuelTitle);
+  function dismissDuelToast(id) {
+    const t = duelToasts.get(id);
+    if (t) { t.card.remove(); duelToasts.delete(id); }
+  }
+  function showDuelToast(c) {
+    const timerEl = el("span", { class: "duel-toast-timer" });
+    const viewBtn = el("button", { class: "primary" }, STRINGS.duel.toastView);
+    const declineBtn = el("button", { class: "secondary" }, STRINGS.duel.declineButton);
+    const card = el("div", { class: "duel-toast", role: "alert" }, [
+      el("div", { class: "duel-toast-text" }, STRINGS.duel.toastText(c.challengerName, c.tier, c.teamSize)),
+      timerEl,
+      el("div", { class: "duel-toast-actions" }, [viewBtn, declineBtn]),
+    ]);
+    viewBtn.addEventListener("click", () => { dismissDuelToast(c.id); setCenterView("duel"); });
+    declineBtn.addEventListener("click", async () => {
+      dismissDuelToast(c.id);
+      try { await api(`/duel/challenges/${c.id}/decline`, { method: "POST" }); } catch { /* already gone */ }
+      refreshDuels();
+    });
+    duelToasts.set(c.id, { card, timerEl, expiresAt: c.expiresAt });
+    duelToastStack.appendChild(card);
+    tickDuelToasts();
+  }
+  // Countdown on every open card (the server's clock -- see serverClockOffsetMs).
+  function tickDuelToasts() {
+    for (const [id, t] of duelToasts) {
+      const left = t.expiresAt - (Date.now() + serverClockOffsetMs);
+      if (left <= 0) { dismissDuelToast(id); continue; }
+      t.timerEl.textContent = STRINGS.duel.toastExpires(formatCountdown(left));
+    }
+  }
+  if (window.__pbbgDuelToastTick) clearInterval(window.__pbbgDuelToastTick);
+  window.__pbbgDuelToastTick = setInterval(tickDuelToasts, 1000);
+
   async function refreshDuels() {
     try {
       const data = await api("/duel/challenges");
       duelOutgoing = data.outgoing;
       duelIncoming = data.incoming;
+      // New challenges get a card; ones that are gone (accepted, declined, cancelled, expired) lose theirs.
+      const incomingIds = new Set(duelIncoming.map((c) => c.id));
+      for (const id of [...duelToasts.keys()]) if (!incomingIds.has(id)) dismissDuelToast(id);
+      for (const c of duelIncoming) if (!duelToasts.has(c.id) && !duelToastSeen.has(c.id)) { duelToastSeen.add(c.id); showDuelToast(c); }
+      updateDuelTitle();
       const wasInDuel = duelInProgress;
       duelInProgress = !!data.inDuel;
       // Our challenge was just accepted (or the page was reloaded mid-duel) -- a live duel is on a
@@ -3456,14 +3691,17 @@ function renderDashboard(user) {
   renderDuelCompose();
   renderDuelLists();
 
-  const CENTER_VIEWS = { activity: activityView, ladders: laddersPanel, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, tactics: tacticsPanel, settings: settingsPanel, manual: manualPanel, streak: streakPanel, duel: duelPanel, duelBattle: duelBattlePanel };
-  const NAV_BUTTONS = { ladders: laddersNavBtn, market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, tactics: tacticsNavBtn, settings: settingsNavBtn, duel: duelNavBtn };
+  const CENTER_VIEWS = { activity: activityView, campaign: campaignPanel, ladders: laddersPanel, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, tactics: tacticsPanel, settings: settingsPanel, manual: manualPanel, streak: streakPanel, duel: duelPanel, duelBattle: duelBattlePanel };
+  const NAV_BUTTONS = { activity: homeNavBtn, campaign: campaignNavBtn, ladders: laddersNavBtn, market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, tactics: tacticsNavBtn, settings: settingsNavBtn, duel: duelNavBtn };
   let currentCenterView = "activity";
   function setCenterView(view) {
     if (currentCenterView === "streak" && view !== "streak") stopStreakTimers(); // no point polling a screen nobody's looking at
     currentCenterView = view;
+    if (view === "activity") setHomeBadge(null);
+    else if (homeReplayPlaying) setHomeBadge("live"); // left Home mid-replay
     for (const [name, el2] of Object.entries(CENTER_VIEWS)) el2.style.display = name === view ? "" : "none";
     for (const [name, btn] of Object.entries(NAV_BUTTONS)) btn.classList.toggle("active", name === view);
+    if (view === "campaign") refreshCampaignPreview();
     if (view === "market") refreshMarket().catch(() => {});
     if (view === "leaderboard") refreshLeaderboard().catch(() => {});
     if (view === "ladders") refreshPolicies().catch(() => {});
@@ -3471,6 +3709,8 @@ function renderDashboard(user) {
     if (view === "duel") refreshDuels().catch(() => {});
   }
   function toggleCenterView(view) { setCenterView(currentCenterView === view ? "activity" : view); }
+  homeNavBtn.addEventListener("click", () => setCenterView("activity"));
+  campaignNavBtn.addEventListener("click", () => toggleCenterView("campaign"));
   laddersNavBtn.addEventListener("click", () => toggleCenterView("ladders"));
   duelNavBtn.addEventListener("click", () => toggleCenterView("duel"));
   if (isGuest) { duelNavBtn.disabled = true; duelNavBtn.title = STRINGS.guest.duelLocked; }
@@ -3496,9 +3736,10 @@ function renderDashboard(user) {
   const leftSidebar = el("div", { class: "sidebar left" }, [
     el("div", { class: "sidebar-panel sidebar-panel-column" }, [
       el("div", {}, [
+        homeNavBtn,
         sectionLabel("swords", STRINGS.battle.sectionLabel),
         subtitle,
-        el("div", { class: "campaign-btn-row" }, [campaignBtn]),
+        campaignNavBtn,
         laddersNavBtn,
         manualToggleRow,
         manualToggleHint,
@@ -3563,6 +3804,7 @@ function renderDashboard(user) {
       el("div", { class: "app-center" }, [
         el("div", { class: "app-main" }, [
           activityView,
+          campaignPanel,
           laddersPanel,
           marketPanel,
           leaderboardPanel,
@@ -3603,10 +3845,23 @@ function renderDashboard(user) {
         continue;
       }
       const color = AFFINITY_COLOR[c.aff] || "#8B8F98";
-      teamStrip.appendChild(el("div", {
-        class: "team-swatch", title: STRINGS.roster.characterName(c),
+      // Clicking a team member benches them -- the same call as the roster's Bench button.
+      const swatch = el("button", {
+        type: "button", class: "team-swatch", title: STRINGS.roster.removeFromTeamTitle(STRINGS.roster.characterName(c)),
         style: `background:${color}; color:${textColorFor(color)};`,
-      }, AFFINITY_LABEL[c.aff] || c.aff));
+      }, [el("span", { class: "swatch-label" }, AFFINITY_LABEL[c.aff] || c.aff), el("span", { class: "swatch-remove" }, STRINGS.roster.removeFromTeamLabel)]);
+      swatch.addEventListener("click", async () => {
+        swatch.disabled = true;
+        try {
+          await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: null }) });
+          await refreshAll();
+        } catch (err) {
+          createError.textContent = err.message;
+          createError.classList.add("show");
+          swatch.disabled = false;
+        }
+      });
+      teamStrip.appendChild(swatch);
     }
   }
 
@@ -3871,6 +4126,7 @@ function renderDashboard(user) {
     statMelee.textContent = String(me.user.melee_tokens);
     statRanged.textContent = String(me.user.ranged_tokens);
     refreshMarketTabHoldings(); // the market tabs' "You have N" -- else stale after an order until a tab switch
+    if (currentCenterView === "campaign") refreshCampaignPreview(); // a win moves you along the track
     subtitle.textContent = STRINGS.battle.tierLevel(me.user.tier, me.user.level);
 
     // Level 10 is only a real, fightable boss for Tier 1 right now (see game/earlyGameTrack.js);

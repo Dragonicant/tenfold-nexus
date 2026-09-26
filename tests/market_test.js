@@ -114,6 +114,50 @@ async function main() {
   check("Non-integer quantity is rejected (400)", (await placeOrder(buyerToken, "buy", "Magic", 1.5, 1)).status === 400);
   check("Zero price is rejected (400)", (await placeOrder(buyerToken, "buy", "Magic", 1, 0)).status === 400);
 
+  // --- Taking a listed order directly (POST /market/orders/:id/take) ---
+  {
+    // Same reason as the Magic book above: demo bots' Ranged orders would cross with these.
+    run("UPDATE market_orders SET remaining = 0, status = 'cancelled' WHERE status = 'open' AND token_type = 'Ranged'");
+    const sfx = uid();
+    const makerName = `mkt_maker_${sfx}`, takerName = `mkt_taker_${sfx}`;
+    const makerToken = await signup(makerName), takerToken = await signup(takerName);
+    seedBalance(makerName, { coin: 1000, ranged_tokens: 20 });
+    seedBalance(takerName, { coin: 100, ranged_tokens: 10 });
+    const ask = await placeOrder(makerToken, "sell", "Ranged", 8, 7); // maker lists 8 Ranged at 7 coin
+    const askId = ask.data.order.id;
+
+    const own = await api(makerToken, `/market/orders/${askId}/take`, { method: "POST", body: JSON.stringify({ quantity: 1 }) });
+    check("You can't take your own order (409)", own.status === 409, JSON.stringify(own.data));
+    const capped = await api(takerToken, `/market/orders/${askId}/take`, { method: "POST", body: JSON.stringify({ quantity: 50 }) });
+    check("Asking for more than the order holds takes just what's there", capped.status === 200 && capped.data.trade.quantity === 8, JSON.stringify(capped.data));
+    let t = userRow(takerName), m = userRow(makerName);
+    check("Buying from a sell order: taker pays price x qty and gets the tokens", t.coin === 100 - 56 && t.ranged_tokens === 10 + 8, JSON.stringify(t));
+    check("...and the maker is paid (their tokens were already escrowed)", m.coin === 1000 + 56 && m.ranged_tokens === 20 - 8, JSON.stringify(m));
+    check("A fully taken order is filled and gone", get("SELECT status FROM market_orders WHERE id = ?", [askId]).status === "filled");
+    const gone = await api(takerToken, `/market/orders/${askId}/take`, { method: "POST", body: JSON.stringify({ quantity: 1 }) });
+    check("Taking an order that's already gone is refused (409)", gone.status === 409);
+    check("The take is recorded as a trade", !!get("SELECT id FROM market_trades WHERE sell_order_id = ?", [askId]));
+
+    const bid = await placeOrder(makerToken, "buy", "Ranged", 5, 9); // maker bids 5 Ranged at 9 coin (escrows 45)
+    const bidId = bid.data.order.id;
+    t = userRow(takerName); m = userRow(makerName);
+    const sell = await api(takerToken, `/market/orders/${bidId}/take`, { method: "POST", body: JSON.stringify({ quantity: 3 }) });
+    const t2 = userRow(takerName), m2 = userRow(makerName);
+    check("Selling into a buy order: taker gives tokens and gets price x qty", sell.status === 200 && t2.ranged_tokens === t.ranged_tokens - 3 && t2.coin === t.coin + 27, JSON.stringify({ t: [t.coin, t.ranged_tokens], t2: [t2.coin, t2.ranged_tokens] }));
+    check("...and the maker gets the tokens (their coin was already escrowed)", m2.ranged_tokens === m.ranged_tokens + 3 && m2.coin === m.coin);
+    const partial = get("SELECT status, remaining FROM market_orders WHERE id = ?", [bidId]);
+    check("A partly taken order stays open with the rest", partial.status === "open" && partial.remaining === 2, JSON.stringify(partial));
+    seedBalance(takerName, { ranged_tokens: 0 });
+    const noTokens = await api(takerToken, `/market/orders/${bidId}/take`, { method: "POST", body: JSON.stringify({ quantity: 1 }) });
+    check("Selling tokens you don't have is refused (409)", noTokens.status === 409);
+    seedBalance(takerName, { coin: 0 });
+    const ask2 = await placeOrder(makerToken, "sell", "Ranged", 2, 5);
+    const broke = await api(takerToken, `/market/orders/${ask2.data.order.id}/take`, { method: "POST", body: JSON.stringify({ quantity: 1 }) });
+    check("Buying without enough coin is refused (409)", broke.status === 409);
+    check("A bad quantity is refused (400)", (await api(takerToken, `/market/orders/${bidId}/take`, { method: "POST", body: JSON.stringify({ quantity: 0 }) })).status === 400);
+    for (const tok of [makerToken, takerToken]) await api(tok, "/account/delete", { method: "POST", body: JSON.stringify({ password: "password123" }) });
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exitCode = failed ? 1 : 0;
 }

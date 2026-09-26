@@ -1,0 +1,51 @@
+// Runs every test suite that needs a live DEV server, against one server, in one go -- so they
+// actually get run (the fighter picker's "wantsWark is not defined" crash shipped because the UI
+// test that would have caught it was never run). Never point this at prod.
+//
+//   npm run test:server                                  (dev server on :3001)
+//   BASE=http://localhost:3011 npm run test:server       (a throwaway test server)
+const { spawnSync } = require("child_process");
+const path = require("path");
+
+const BASE = (process.env.BASE || "http://localhost:3001").replace(/\/$/, "");
+if (/:(3100|3101)\b/.test(BASE)) {
+  console.error(`Refusing to run tests against ${BASE} -- that's production.`);
+  process.exit(1);
+}
+
+// Each suite reads the server address from its own variable; all of them get the same one.
+const env = { ...process.env, BASE, HARDENING_TEST_BASE: BASE, SECURITY_TEST_BASE: BASE, DUEL_TEST_BASE: BASE };
+const SUITES = [
+  "tests/test_login_ui.js",
+  "tests/guest_test.js",
+  "tests/hardening_test.js",
+  "tests/security_test.js",
+  "tests/account_deletion_test.js",
+  "tests/market_test.js",
+  "tests/duel_test.js",
+  "tests/ladder_streak_test.js",
+  "tests/character_level_test.js",
+  "tests/tactics_test.js",
+  "tests/boss_test.js",
+  "tests/coin_ladder_test.js",
+  "tests/early_game_track_test.js",
+  "tests/manual_battle_test.js",
+  "tests/teams_test.js",
+  "tests/tick_economy_test.js",
+  "tools/route_fuzz.js",
+];
+
+const root = path.join(__dirname, "..");
+const results = [];
+for (const suite of SUITES) {
+  const r = spawnSync(process.execPath, [suite], { cwd: root, env, encoding: "utf8" });
+  const out = `${r.stdout || ""}${r.stderr || ""}`;
+  const summary = (out.match(/\d+ passed, \d+ failed|\d+ routes, \d+ calls, \d+ server errors/g) || []).pop() || "(no summary)";
+  const ok = r.status === 0;
+  results.push({ suite, ok, summary });
+  console.log(`${ok ? "PASS" : "FAIL"}  ${suite.padEnd(34)} ${summary}`);
+  if (!ok) console.log(out.split("\n").filter((l) => /FAIL|Error|CRASH/i.test(l)).slice(0, 8).map((l) => "      " + l).join("\n"));
+}
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} suites passed against ${BASE}`);
+process.exit(failed ? 1 : 0);

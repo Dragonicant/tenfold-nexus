@@ -1072,6 +1072,60 @@ for (const t of SUITE) {
   check("the statuses shown as 'clears on switch' are exactly the ones switching clears", switchKeys === [...VOLATILE_STATUS_KEYS].sort().join(","), `chips=${switchKeys} engine=${[...VOLATILE_STATUS_KEYS].sort().join(",")}`);
 }
 
+// Tactics conditions combine with AND ("all"), OR ("any") and NOT (game/tactics.js).
+{
+  const T = require("../game/tactics.js");
+  const self = { hp: 200, maxHp: 1000, mana: 50, toxinActive: true };
+  const enemy = { hp: 900, maxHp: 1000, aff: "Fire" };
+  const ctx = { self, enemy, pairedActionManaCost: 10 };
+  const lowHp = { type: "self_hp_below", value: 30 };       // true (20%)
+  const enemyLow = { type: "enemy_hp_below", value: 50 };    // false (90%)
+  const toxined = { type: "self_status_present", value: "toxinActive" }; // true
+  check("a lone condition still works as before", T.evaluateRuleCondition(lowHp, ctx) === true && T.evaluateRuleCondition(enemyLow, ctx) === false);
+  check("NOT flips a condition", T.evaluateRuleCondition({ ...enemyLow, not: true }, ctx) === true);
+  check("AND needs every condition", T.evaluateRuleCondition({ join: "all", conditions: [lowHp, toxined] }, ctx) === true
+    && T.evaluateRuleCondition({ join: "all", conditions: [lowHp, enemyLow] }, ctx) === false);
+  check("OR needs any condition", T.evaluateRuleCondition({ join: "any", conditions: [enemyLow, lowHp] }, ctx) === true
+    && T.evaluateRuleCondition({ join: "any", conditions: [enemyLow, { ...lowHp, not: true }] }, ctx) === false);
+  check("AND with NOT: low HP and NOT Toxined is false here", T.evaluateRuleCondition({ join: "all", conditions: [lowHp, { ...toxined, not: true }] }, ctx) === false);
+
+  const unlocks = { conditions: ["self_hp_below", "enemy_hp_below", "self_status_present"], actions: ["slot2"], ruleSlots: 3, fallbackConfigurable: false };
+  const rule = (condition) => [{ condition, action: { type: "slot2" } }];
+  check("saving a joined rule is allowed", T.validateRuleList(rule({ join: "any", conditions: [lowHp, { ...enemyLow, not: true }] }), null, unlocks) === null);
+  check("saving a NOT single condition is allowed", T.validateRuleList(rule({ ...lowHp, not: true }), null, unlocks) === null);
+  check("more than 3 conditions is refused", !!T.validateRuleList(rule({ join: "all", conditions: [lowHp, enemyLow, toxined, lowHp] }), null, unlocks));
+  check("a nested group is refused", !!T.validateRuleList(rule({ join: "all", conditions: [lowHp, { join: "any", conditions: [enemyLow] }] }), null, unlocks));
+  check("an unknown join is refused", !!T.validateRuleList(rule({ join: "xor", conditions: [lowHp] }), null, unlocks));
+  check("a locked condition inside a group is still refused", !!T.validateRuleList(rule({ join: "all", conditions: [lowHp, { type: "enemy_affinity_is", value: "Fire" }] }), null, unlocks));
+  check("a non-boolean 'not' is refused", !!T.validateRuleList(rule({ ...lowHp, not: "yes" }), null, unlocks));
+  const cls = { type: "enemy_class_is", value: "Magic" };
+  check("'Enemy class is' checks the opponent's class", T.evaluateRuleCondition(cls, { ...ctx, enemy: { ...enemy, cls: "Magic" } }) === true
+    && T.evaluateRuleCondition(cls, { ...ctx, enemy: { ...enemy, cls: "Ranged" } }) === false);
+  const clsUnlocks = { ...unlocks, conditions: [...unlocks.conditions, "enemy_class_is"] };
+  check("'Enemy class is' saves with a real class and refuses a made-up one", T.validateRuleList(rule(cls), null, clsUnlocks) === null
+    && !!T.validateRuleList(rule({ type: "enemy_class_is", value: "Wizard" }), null, clsUnlocks));
+}
+
+// The AI's switch scoring (harness.js scoreSwitch) knows what a switch-out costs under battle rules 2:
+// its lost-buff and shed-debuff lists must add up to exactly what switching clears, a buffed fighter
+// is less keen to leave, and a debuffed one keener.
+{
+  const { SWITCH_LOST_BUFF_KEYS, SWITCH_SHED_DEBUFF_KEYS, scoreSwitch } = require("../game/harness.js");
+  const { VOLATILE_STATUS_KEYS } = require("../game/scenario.js");
+  check("the AI's switch-cost status lists match what switching out clears",
+    [...SWITCH_LOST_BUFF_KEYS, ...SWITCH_SHED_DEBUFF_KEYS].sort().join(",") === [...VOLATILE_STATUS_KEYS].sort().join(","));
+  const me = makeFighter("Melee", "Stab", "Power", null, null, null);
+  const target = { ...makeFighter("Magic", "Water", "Power", null, null, null), _teamIndex: 1 };
+  const opp = makeFighter("Ranged", "Bow", "Power", null, null, null);
+  const base = scoreSwitch(me, target, opp).score;
+  const buffed = scoreSwitch({ ...me, berserkActive: true, toughenActive: true }, target, opp);
+  const debuffed = scoreSwitch({ ...me, slowActive: true }, target, opp);
+  check("switching away from 2 buffs scores 180 lower", Math.round(base - buffed.score) === 180 && /loses 2 buffs/.test(buffed.reason), `${base} vs ${buffed.score}: ${buffed.reason}`);
+  check("switching away from a volatile debuff scores 100 higher", Math.round(debuffed.score - base) === 100 && /sheds 1 debuff/.test(debuffed.reason), `${base} vs ${debuffed.score}`);
+  const frozen = scoreSwitch({ ...me, frozen: true }, target, opp).score;
+  check("a non-volatile debuff (Frozen) doesn't make switching look better -- it comes along", frozen === base);
+}
+
 // Replay/battle logs show real names instead of the engine's L/R side codes (replayFormat.js's
 // formatLogLine + replayLogNames), including mid-sentence ("...at the end of L's next turn").
 {

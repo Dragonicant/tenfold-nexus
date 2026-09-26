@@ -1,10 +1,11 @@
 // Drives the REAL login/signup page against the REAL running server with jsdom, simulating
 // actual typing and clicking -- not calling internal functions directly. Requires the server to
-// already be running on :3001 (node index.js). Run: node test_login_ui.js
+// already be running on :3001 (node index.js), or BASE. Run: BASE=http://localhost:3011 node tests/test_login_ui.js
 const { testName } = require("./testNames.js");
 const fs = require("fs");
 const path = require("path");
 const { JSDOM } = require("jsdom");
+const BASE = (process.env.BASE || "http://localhost:3001").replace(/\/$/, "") + "/";
 
 let passed = 0, failed = 0;
 function check(name, cond, detail) {
@@ -19,7 +20,7 @@ function newPage(presetLocalStorage) {
     // jsdom won't fetch external subresources at all unless resources: "usable" is set, which
     // is why this started throwing "STRINGS is not defined" once that split landed.
     resources: "usable",
-    url: "http://localhost:3001/",
+    url: BASE,
     pretendToBeVisual: true,
     // JSDOM executes inline <script> tags synchronously DURING parsing -- by the time the
     // constructor call above returns, the page's own boot() has already run and already
@@ -28,7 +29,7 @@ function newPage(presetLocalStorage) {
     // ever see it. beforeParse fires on the window before any parsing/script execution starts,
     // which is the only point pre-seeded state actually arrives in time.
     beforeParse(window) {
-      window.fetch = (url, opts) => fetch(new URL(url, "http://localhost:3001/"), opts);
+      window.fetch = (url, opts) => fetch(new URL(url, BASE), opts);
       if (presetLocalStorage) for (const [k, v] of Object.entries(presetLocalStorage)) window.localStorage.setItem(k, v);
     },
   });
@@ -219,6 +220,49 @@ async function testSessionRestoresOnFreshPageLoad(uniqueName) {
   await wait(200); dom4.window.close();
 }
 
+// The picker's Lock in for the two other paths it serves: a Wark first pick (Wark is picked from the
+// chart's center, not a class ring) and recruiting a second fighter from the dashboard (the
+// cancelable picker). Both go through the same Lock in handler that once broke every signup.
+async function testWarkFirstPickAndRecruit() {
+  const api = (p, token, body) => fetch(new URL(p, BASE), { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.json());
+  const signup = await api("/signup", null, { username: testName("warkpick"), password: "hunter22" });
+  const token = signup.token;
+
+  let dom = newPage({ pbbg_token: token });
+  let { document } = dom.window;
+  const onPicker = await waitFor(() => !!document.querySelector('[data-aff="Wark"]'));
+  check("An account with no fighters lands on the picker", onPicker);
+  document.querySelector('[data-aff="Wark"]').dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await wait(30);
+  const lockWark = [...document.querySelectorAll(".typechart-actions button")].find((b) => b.textContent.includes("Lock in"));
+  check("Selecting Wark reveals a Lock in button", !!lockWark);
+  lockWark && lockWark.click();
+  const warkIn = await waitFor(() => document.querySelector(".char-row")?.textContent.includes("Wark"), 3000);
+  check("Locking in Wark as the first fighter reaches the dashboard with Wark on the roster", warkIn, document.body.textContent.slice(0, 200));
+  await wait(200); dom.window.close();
+
+  // Recruiting needs Tier 2 and 1000 coin (game/tiers.js).
+  require("../db.js").run("UPDATE users SET tier = 2, coin = 5000 WHERE id = ?", [signup.user.id]);
+  dom = newPage({ pbbg_token: token });
+  ({ document } = dom.window);
+  const recruitBtn = await waitFor(() => [...document.querySelectorAll("button")].some((b) => b.textContent.startsWith("Recruit Fighter") && !b.disabled), 3000)
+    && [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Recruit Fighter"));
+  check("At Tier 2 with enough coin, the Recruit Fighter button is available", !!recruitBtn);
+  if (recruitBtn) {
+    recruitBtn.click();
+    await waitFor(() => !!document.querySelector('[data-aff="Fire"]'));
+    document.querySelector('[data-aff="Fire"]').dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    await wait(30);
+    const lockFire = [...document.querySelectorAll(".typechart-actions button")].find((b) => b.textContent.includes("Lock in"));
+    check("The recruit picker offers Lock in (and it's a cancelable picker)", !!lockFire && [...document.querySelectorAll(".typechart-actions button")].some((b) => b.textContent.includes("Cancel")));
+    lockFire && lockFire.click();
+    const recruited = await waitFor(() => [...document.querySelectorAll(".char-row")].some((r) => r.textContent.includes("Fire")), 3000);
+    check("Recruiting through the picker adds the second fighter", recruited);
+  }
+  await wait(200); dom.window.close();
+  await api("/account/delete", token, { password: "hunter22" });
+}
+
 async function main() {
   await testSignupValidation();
   await testLoginModeHasNoConsentCheckboxes();
@@ -228,6 +272,7 @@ async function main() {
   await testPasswordShowHideToggle();
   await testModeToggleBetweenLoginAndSignup();
   await testSessionRestoresOnFreshPageLoad(uniqueName);
+  await testWarkFirstPickAndRecruit();
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exitCode = failed ? 1 : 0;

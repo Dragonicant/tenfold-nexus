@@ -6,7 +6,7 @@ const { runBattle, runBattleFromTeams, replayBattleFromLog, instantiateSide, mir
 const { generateCampaignLevelTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
 const { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
 const {
-  CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES,
+  CONDITIONS, ACTIONS, ADDITIONAL_RULE_SLOTS, FALLBACK_UNLOCK_COST, STATUS_KEYS, AFFINITIES, CLASSES: TACTICS_CLASSES,
   parseUnlocks, parseTactics, validateRuleList, upgradeLegacyTargets,
 } = require("./game/tactics.js");
 const { cleanCharacterName } = require("./game/characterNames.js");
@@ -19,7 +19,7 @@ const duelBattles = require("./duelBattles.js");
 const { bossTeamFor } = require("./game/bosses.js");
 const { CURRENT_RULES } = require("./game/scenario.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
-const { abilityOptions, classOfAffinity } = require("./game/harness.js");
+const { abilityOptions, classOfAffinity, AAffinityBeats } = require("./game/harness.js");
 const { TRACK: EARLY_TRACK, entryFor: earlyTrackEntryFor, bossOpponentFor: earlyTrackBossOpponentFor } = require("./game/earlyGameTrack.js");
 const manualBattle = require("./game/manualBattle.js");
 const { COIN_LADDER_MIN_TIER, COIN_LADDERS, coinPayout, tokenCost, generateCoinLadderTeam } = require("./game/coinLadders.js");
@@ -244,6 +244,8 @@ function collectDbStats() {
   for (const table of ["users", "characters", "teams", "battles", "chat_messages", "market_orders", "market_trades"]) {
     counts[table] = get(`SELECT COUNT(*) AS n FROM ${table}`).n;
   }
+  // market_orders above counts every order ever placed; this is how many are sitting in the book now.
+  counts["market_orders (open)"] = get("SELECT COUNT(*) AS n FROM market_orders WHERE status = 'open'").n;
   return { dbSizeMb, walSizeMb, counts };
 }
 
@@ -318,7 +320,9 @@ app.get("/admin/players/:id", requireAdmin, (req, res) => {
     [user.id]
   );
   const openOrders = all(
-    "SELECT id, side, token_type, price, quantity, remaining, status, created_at FROM market_orders WHERE user_id = ? ORDER BY created_at DESC",
+    // Only orders still OPEN (the panel's "Open market orders"): filled/cancelled ones used to be listed
+    // here too, which read as orders that never closed. Completed trades are in trade history below.
+    "SELECT id, side, token_type, price, quantity, remaining, status, created_at FROM market_orders WHERE user_id = ? AND status = 'open' ORDER BY created_at DESC",
     [user.id]
   );
   // "Who they've traded with": buyer_id/seller_id are nullable (an account-deletion anonymizes
@@ -1064,6 +1068,42 @@ function runCampaignBattle(userId, user, atMs) {
   return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tier: newTier, level: newLevel, opponentAff, teammatesGranted };
 }
 
+// The Campaign screen's preview of the NEXT fight: which tier/level you're on and exactly who you'll
+// face, built the same way runCampaignBattle builds the real fight -- but with no side effects (the
+// Tier 1 builders grant teammates and lock in the starter, so the Tier 1 schedule is read directly).
+// Each enemy carries what its affinity is weak to, and its chosen moves by name.
+app.get("/campaign/preview", requireAuth, (req, res) => {
+  const user = get("SELECT tier, level, early_track_starter_aff, early_track_teammates_granted FROM users WHERE id = ?", [req.userId]);
+  const teamSize = teamSizeForTier(user.tier);
+  let enemies = [], teammateGrant = null;
+  if (user.tier === 1) {
+    const active = get("SELECT aff FROM characters WHERE user_id = ? AND slot_position = 0", [req.userId]);
+    const starterAff = user.early_track_starter_aff || (active && active.aff);
+    if (starterAff && EARLY_TRACK[starterAff]) {
+      const opp = user.level === 10 ? earlyTrackBossOpponentFor(starterAff) : earlyTrackEntryFor(starterAff, user.level).opponent;
+      enemies = [{ cls: classOfAffinity(opp), aff: opp, boots: null, level: user.level }];
+      if (user.level < 10) {
+        const due = EARLY_TRACK[starterAff].slice(0, user.level).filter((e) => e.teammateGrant);
+        const entry = earlyTrackEntryFor(starterAff, user.level);
+        if (entry.teammateGrant && due.length > (user.early_track_teammates_granted || 0)) teammateGrant = entry.teammateGrant;
+      }
+    }
+  } else if (user.level === 10) {
+    enemies = bossTeamFor(user.tier);
+  } else {
+    enemies = generateCampaignLevelTeam(user.tier, user.level, teamSize).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+  }
+  const moveName = (id) => { const m = id && MOVE_CATALOG.find((x) => x.key === id); return m ? m.name : null; };
+  res.json({
+    tier: user.tier, level: user.level, teamSize, isBoss: user.level === 10, teammateGrant,
+    enemies: enemies.map((e) => ({
+      aff: e.aff, cls: e.cls, level: e.level || 1, boots: e.boots || null,
+      moves: [e.slot3, e.slot4, e.special].map(moveName).filter(Boolean),
+      weakTo: Object.keys(AAffinityBeats).filter((a) => AAffinityBeats[a].includes(e.aff)),
+    })),
+  });
+});
+
 app.post("/campaign/attempt", requireAuth, (req, res) => {
   settleAccount(req.userId);
   const pendingStreak = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
@@ -1520,7 +1560,7 @@ app.get("/tactics/catalog", requireAuth, (req, res) => {
   const user = get("SELECT tactics_unlocks_json, coin FROM users WHERE id = ?", [req.userId]);
   res.json({
     conditions: CONDITIONS, actions: ACTIONS, ruleSlotCosts: ADDITIONAL_RULE_SLOTS, fallbackUnlockCost: FALLBACK_UNLOCK_COST,
-    statusKeys: STATUS_KEYS, affinities: AFFINITIES,
+    statusKeys: STATUS_KEYS, affinities: AFFINITIES, classes: TACTICS_CLASSES,
     unlocks: parseUnlocks(user.tactics_unlocks_json), coin: user.coin,
   });
 });
@@ -2056,6 +2096,53 @@ app.post("/market/orders", requireAuth, requireFullAccount, (req, res) => {
     res.status(201).json({ order, user });
   } catch (e) {
     if (e instanceof MarketError) return res.status(402).json({ error: e.message });
+    throw e;
+  }
+});
+
+// Take a listed order directly: buy from a sell order, or sell into a buy order, at ITS price, for up
+// to its remaining quantity -- without placing an order of your own. Trades only against the order
+// clicked (not whatever is best in the book), and never leaves anything resting: if it's already
+// gone or smaller than asked, the request fails or fills less, nothing more. Same settlement and
+// trade record as matchOrder, with the taker's side filled in directly.
+app.post("/market/orders/:id/take", requireAuth, requireFullAccount, (req, res) => {
+  const orderId = parseInt(req.params.id, 10);
+  const { quantity } = req.body || {};
+  if (!Number.isInteger(quantity) || quantity < 1) return res.status(400).json({ error: "Quantity must be a positive whole number" });
+  try {
+    const trade = transaction(() => {
+      const order = get("SELECT * FROM market_orders WHERE id = ?", [orderId]);
+      if (!order || order.status !== "open" || order.remaining < 1) throw new MarketError("That order is no longer available");
+      if (order.user_id === req.userId) throw new MarketError("That's your own order");
+      const qty = Math.min(quantity, order.remaining);
+      const tokenColumn = LADDER_TOKEN_COLUMN[order.token_type];
+      const taker = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+      const total = qty * order.price;
+      if (order.side === "sell") {
+        // Taker buys: pays coin to the seller, receives the tokens the sell order already escrowed.
+        if (taker.coin < total) throw new MarketError(`Buying ${qty} costs ${total} coin -- you have ${taker.coin}`);
+        run(`UPDATE users SET coin = coin - ?, ${tokenColumn} = ${tokenColumn} + ? WHERE id = ?`, [total, qty, req.userId]);
+        run("UPDATE users SET coin = coin + ? WHERE id = ?", [total, order.user_id]);
+      } else {
+        // Taker sells: hands over tokens to the buyer, receives the coin the buy order already escrowed.
+        if (taker[tokenColumn] < qty) throw new MarketError(`You have ${taker[tokenColumn]} ${order.token_type} tokens -- not enough to sell ${qty}`);
+        run(`UPDATE users SET ${tokenColumn} = ${tokenColumn} - ?, coin = coin + ? WHERE id = ?`, [qty, total, req.userId]);
+        run(`UPDATE users SET ${tokenColumn} = ${tokenColumn} + ? WHERE id = ?`, [qty, order.user_id]);
+      }
+      const left = order.remaining - qty;
+      run("UPDATE market_orders SET remaining = ?, status = ? WHERE id = ?", [left, left === 0 ? "filled" : "open", order.id]);
+      const buyerId = order.side === "sell" ? req.userId : order.user_id;
+      const sellerId = order.side === "sell" ? order.user_id : req.userId;
+      run(
+        "INSERT INTO market_trades (token_type, price, quantity, buy_order_id, sell_order_id, buyer_id, seller_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [order.token_type, order.price, qty, order.side === "buy" ? order.id : null, order.side === "sell" ? order.id : null, buyerId, sellerId]
+      );
+      return { tokenType: order.token_type, price: order.price, quantity: qty, side: order.side === "sell" ? "buy" : "sell" };
+    });
+    const user = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
+    res.json({ trade, user });
+  } catch (e) {
+    if (e instanceof MarketError) return res.status(409).json({ error: e.message });
     throw e;
   }
 });
