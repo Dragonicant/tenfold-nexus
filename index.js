@@ -1071,7 +1071,8 @@ function runCampaignBattle(userId, user, atMs) {
 // The Campaign screen's preview of the NEXT fight: which tier/level you're on and exactly who you'll
 // face, built the same way runCampaignBattle builds the real fight -- but with no side effects (the
 // Tier 1 builders grant teammates and lock in the starter, so the Tier 1 schedule is read directly).
-// Each enemy carries what its affinity is weak to, and its chosen moves by name.
+// Each enemy shows only what's public about it -- affinity, class, level and what that affinity is weak
+// to. Boots and chosen moves are deliberately NOT sent: finding those out is part of the fight.
 app.get("/campaign/preview", requireAuth, (req, res) => {
   const user = get("SELECT tier, level, early_track_starter_aff, early_track_teammates_granted FROM users WHERE id = ?", [req.userId]);
   const teamSize = teamSizeForTier(user.tier);
@@ -1093,12 +1094,10 @@ app.get("/campaign/preview", requireAuth, (req, res) => {
   } else {
     enemies = generateCampaignLevelTeam(user.tier, user.level, teamSize).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
   }
-  const moveName = (id) => { const m = id && MOVE_CATALOG.find((x) => x.key === id); return m ? m.name : null; };
   res.json({
     tier: user.tier, level: user.level, teamSize, isBoss: user.level === 10, teammateGrant,
     enemies: enemies.map((e) => ({
-      aff: e.aff, cls: e.cls, level: e.level || 1, boots: e.boots || null,
-      moves: [e.slot3, e.slot4, e.special].map(moveName).filter(Boolean),
+      aff: e.aff, cls: e.cls, level: e.level || 1,
       weakTo: Object.keys(AAffinityBeats).filter((a) => AAffinityBeats[a].includes(e.aff)),
     })),
   });

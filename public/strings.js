@@ -115,10 +115,8 @@ const STRINGS = {
     manualQueuedNotice: (label) => `${label} queued — it starts the moment the ring finishes. Keep this tab open.`,
     farmLadder: (cls) => `Farm ${cls} Ladder`,
     browseSectionLabel: "Menu",
-    // Home = the "What's going on" view (index.html homeNavBtn); the titles explain its badge.
+    // Home = the "What's going on" view (index.html homeNavBtn).
     navHome: "Home",
-    homeLiveTitle: "A battle replay is playing here",
-    homeNewTitle: "A new battle result is waiting here",
     navMarket: "Market",
     navLeaderboard: "Leaderboard",
     navGuide: "Game Guide",
@@ -224,7 +222,6 @@ const STRINGS = {
     bossStop: "Level 10: the boss",
     nextOpponent: "Next opponent",
     enemyLevel: (level) => `Lv ${level}`,
-    boots: (b) => `${b} Boots`,
     weakTo: "Weak to",
     noWeakness: "No weaknesses",
     teammateGrant: (aff) => `Attempting this level grants you a free ${aff} teammate.`,
