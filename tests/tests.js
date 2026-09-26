@@ -1106,6 +1106,42 @@ for (const t of SUITE) {
     && !!T.validateRuleList(rule({ type: "enemy_class_is", value: "Wizard" }), null, clsUnlocks));
 }
 
+// Leak guard (tests/leak_guard.js): nothing secret-shaped in any file the server hands to browsers
+// -- comments ship too. Each rule is also proven to fire on a planted example.
+{
+  const { scan, scanText } = require("./leak_guard.js");
+  const hits = scan();
+  check("no file served to browsers contains anything secret-shaped", hits.length === 0, hits.slice(0, 5).join(" | "));
+  const bs = "\\";
+  const planted = {
+    "a Windows path": `// C:${bs}Users${bs}someone${bs}project`,
+    "a Unix home path": "// /home/someone/project",
+    "a secret with a value": 'const TOKEN_SECRET = "a8f3k2m9x7q1w5e4";',
+    "a long hex key": "// 3f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c",
+    "an email address": "// mail someone@example.com",
+    "an IP address": "// at 203.0.113.7",
+    "a localhost port": "// on localhost:3001",
+    "a .env file name": "// in .env.production",
+    "a prod-internal name": "// restart tenfold-prod",
+  };
+  const missed = Object.entries(planted).filter(([, text]) => scanText("x.js", text).length === 0).map(([k]) => k);
+  check("the leak guard catches every kind of leak it looks for", missed.length === 0, missed.join(", "));
+  check("the leak guard allows the public privacy address", scanText("x.js", "privacy@tenfold.nexus").length === 0);
+}
+
+// Links in player text are refused (game/linkGuard.js): schemes, www., bare domains and the usual
+// dodges -- without flagging ordinary sentences, abbreviations or the game's own domain.
+{
+  const { containsLink } = require("../game/linkGuard.js");
+  const links = ["check https://evil.example", "go to www.freecoins.io", "freecoins.xyz", "join discord.gg/abc123", "bit.ly/xyz",
+    "site . com", "site(dot)com", "site[.]com", "site [ dot ] net", "HTTP://X.CO", "steamcommunity.ru/gift", "evil. com"];
+  const plain = ["gg. rematch?", "i.e. use water", "3.5 damage", "play tenfold.nexus with me", "e.g. fire beats nature",
+    "Mr. Smash", "U.S. servers?", "wait... what", "thanks.gonna farm", "coverage \u{1F973}"];
+  const missed = links.filter((t) => !containsLink(t)), flagged = plain.filter((t) => containsLink(t));
+  check("every link and link dodge is caught", !missed.length, JSON.stringify(missed));
+  check("ordinary chat is never mistaken for a link", !flagged.length, JSON.stringify(flagged));
+}
+
 // The AI's switch scoring (harness.js scoreSwitch) knows what a switch-out costs under battle rules 2:
 // its lost-buff and shed-debuff lists must add up to exactly what switching clears, a buffed fighter
 // is less keen to leave, and a debuffed one keener.

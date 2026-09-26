@@ -4,7 +4,7 @@
 // auth.js's requireAuth/token_version, index.js's usernameError/requireAdmin/devToolsAllowed.
 // Requires the server already running (node index.js) on :3001, or on SECURITY_TEST_BASE if set.
 // Run: node tests/security_test.js
-const { testName } = require("./testNames.js");
+const { uid, testName } = require("./testNames.js");
 
 let passed = 0, failed = 0;
 function check(name, cond, detail) {
@@ -96,6 +96,75 @@ async function main() {
   check("dev cooldown reset is refused for a request that came through Cloudflare", devViaCf.status === 403, String(devViaCf.status));
   const meViaCf = await req("GET", "/me", { token: acct.token, headers: cf });
   check("/me reports dev tools off for a request that came through Cloudflare", meViaCf.data.user && meViaCf.data.user.devToolsEnabled === false, JSON.stringify(meViaCf.data.user && meViaCf.data.user.devToolsEnabled));
+
+
+  // ---- Name spoofing: lookalike usernames are refused, chat padding is squeezed ----
+  {
+    const sfx = uid().slice(0, 6);
+    const real = `Hall${sfx}`;                      // e.g. "Hallab12cd"
+    const orig = await req("POST", "/signup", { body: { username: real, password: "password123" } });
+    check("the original name signs up", orig.status === 201, JSON.stringify(orig.data));
+    for (const fake of [`HaII${sfx}`, `Ha1l${sfx}`, `Ha_ll${sfx}`, `hall${sfx}`]) {
+      const r = await req("POST", "/signup", { body: { username: fake, password: "password123" } });
+      check(`a lookalike name (${fake}) is refused`, r.status === 409, JSON.stringify(r.data));
+    }
+    const guest = await req("POST", "/guest");
+    const claim = await req("POST", "/account/claim", { token: guest.data.token, body: { username: `HaI1${sfx}`, password: "password123" } });
+    check("a guest can't save its account under a lookalike name either", claim.status === 409, JSON.stringify(claim.data));
+    const unrelated = await req("POST", "/signup", { body: { username: `Zed${sfx}`, password: "password123" } });
+    check("an unrelated name still signs up fine", unrelated.status === 201);
+
+    const nbsp = " ".repeat(300), zw = "​".repeat(20);
+    const msg = await req("POST", "/chat/messages", { token: orig.data.token, body: { body: `hola${nbsp}${zw}xx   and   more` } });
+    check("chat squeezes padding (incl. non-breaking spaces) and strips zero-width characters", msg.status === 201 && msg.data.message.body === "hola xx and more", JSON.stringify(msg.data.message && msg.data.message.body));
+    const onlyInvisible = await req("POST", "/chat/messages", { token: orig.data.token, body: { body: `${zw}${nbsp}` } });
+    check("a message of only invisible characters is still refused", onlyInvisible.status === 400);
+    const linkMsg = await req("POST", "/chat/messages", { token: orig.data.token, body: { body: "free coins at freecoins.xyz" } });
+    check("a chat message with a link is refused", linkMsg.status === 400 && /link/i.test(linkMsg.data.error || ""), JSON.stringify(linkMsg.data));
+    const plainMsg = await req("POST", "/chat/messages", { token: orig.data.token, body: { body: "gg. play tenfold.nexus" } });
+    check("a normal message (and the game's own domain) still posts", plainMsg.status === 201, JSON.stringify(plainMsg.data));
+    const made = await req("POST", "/characters", { token: orig.data.token, body: { cls: "Magic", aff: "Fire", boots: "Power" } });
+    const rename = await req("PUT", `/characters/${made.data.character.id}/name`, { token: orig.data.token, body: { name: "visit evil.xyz" } });
+    check("a character can't be named a link", rename.status === 400, JSON.stringify(rename.data));
+    const teams = await req("GET", "/teams", { token: orig.data.token });
+    const teamId = teams.data.teams && teams.data.teams[0] && teams.data.teams[0].id;
+    if (teamId) {
+      const teamRename = await req("PUT", `/teams/${teamId}/name`, { token: orig.data.token, body: { name: "discord.gg/scam" } });
+      check("a team can't be named a link", teamRename.status === 400, JSON.stringify(teamRename.data));
+    }
+    // ---- No route over-shares about OTHER players (the page hides it; the data must not carry it) ----
+    const lb = await req("GET", "/leaderboard", { token: orig.data.token });
+    check("the leaderboard never sends anyone's coin", lb.status === 200 && lb.data.entries.every((e) => !("coin" in e)), JSON.stringify(lb.data.entries[0]));
+    const oppMe = await req("GET", "/me", { token: unrelated.data.token });
+    if (!oppMe.data.roster.length) await req("POST", "/characters", { token: unrelated.data.token, body: { cls: "Melee", aff: "Slash", boots: "Power" } });
+    const oppRoster = (await req("GET", "/me", { token: unrelated.data.token })).data.roster;
+    await req("POST", "/duel/challenges", { token: unrelated.data.token, body: { targetUserId: orig.data.user.id, characterIds: [oppRoster[0].id] } });
+    const inbox = await req("GET", "/duel/challenges", { token: orig.data.token });
+    check("an incoming duel challenge doesn't reveal the challenger's picked fighters",
+      inbox.data.incoming.length > 0 && inbox.data.incoming.every((c) => !("challengerCharacterIds" in c)), JSON.stringify(inbox.data.incoming[0]));
+    // A 2v2 manual fight: the opponent's unrevealed bench fighter shows class + HP only.
+    require("../db.js").run("UPDATE users SET tier = 2, coin = 5000, early_track_starter_aff = 'Fire' WHERE id = ?", [orig.data.user.id]);
+    const second = await req("POST", "/characters", { token: orig.data.token, body: { cls: "Melee", aff: "Stab", boots: "Power" } });
+    if (second.data.character) await req("POST", `/characters/${second.data.character.id}/activate`, { token: orig.data.token, body: { slotPosition: 1 } });
+    await req("POST", "/dev/reset-cooldown", { token: orig.data.token });
+    const fight = await req("POST", "/battle/manual/start", { token: orig.data.token, body: { mode: "campaign" } });
+    const hiddenBench = fight.data.state ? fight.data.state.right.bench.filter((f) => f.hidden) : [];
+    check("a hidden opponent's affinity and level aren't sent", hiddenBench.length > 0 && hiddenBench.every((f) => f.aff === null && f.level === null && f.cls), JSON.stringify(fight.data.state && fight.data.state.right.bench));
+    await req("POST", "/battle/manual/forfeit", { token: orig.data.token });
+    for (const t of [orig.data.token, unrelated.data.token]) await req("POST", "/account/delete", { token: t, body: { password: "password123" } });
+    await req("POST", "/account/delete", { token: guest.data.token, body: {} });
+  }
+
+  // ---- Guest accounts: at most 3 a day from one connection (internet traffic carries Cloudflare's
+  // header -- local requests are exempt from rate limits, so the header is what makes this count) ----
+  {
+    const fakeIp = `198.51.100.${Math.floor(Math.random() * 250) + 1}`; // documentation range, never a real player
+    const made = [];
+    for (let k = 0; k < 4; k++) made.push(await req("POST", "/guest", { headers: { "cf-connecting-ip": fakeIp } }));
+    check("three guest accounts a day from one connection are allowed", made.slice(0, 3).every((r) => r.status === 201), JSON.stringify(made.map((r) => r.status)));
+    check("a fourth guest account from the same connection is refused", made[3].status === 429, JSON.stringify(made[3].data));
+    for (const g of made.slice(0, 3)) if (g.data.token) await req("POST", "/account/delete", { token: g.data.token, body: {} });
+  }
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

@@ -854,6 +854,11 @@
      can't be half-missed by a stray click landing on the game underneath it. There's no backdrop-
      click-to-dismiss and no Escape handler for the same reason: the message closes only via its
      own button, once actually acknowledged. ---- */
+  /* The blocking "choose a new username" dialog (showForcedRenameDialog). */
+  .rename-overlay { position: fixed; inset: 0; z-index: 950; background: rgba(2,6,23,0.88); display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .rename-card { width: min(420px, 100%); background: var(--panel); border: 1px solid var(--amber); border-radius: 10px; padding: 22px; }
+  .rename-card h2 { margin: 0 0 8px; font-size: 1.1rem; color: var(--amber); }
+  .rename-card p { margin: 0 0 14px; font-size: 0.85rem; color: var(--muted); line-height: 1.5; }
   .tutorial-overlay {
     position: fixed; inset: 0; z-index: 500; background: rgba(2,6,23,0.8);
     display: flex; align-items: center; justify-content: center; padding: 24px;
@@ -955,7 +960,7 @@ const ICONS = {
   guide: '<rect x="4" y="4" width="16" height="16" rx="1"/><line x1="12" y1="4" x2="12" y2="20"/>',
   ladder: '<line x1="8" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="16" y2="21"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="18" x2="16" y2="18"/>',
   // The same ⚔ glyph as the per-name challenge button in chat (STRINGS.duel.challengeIcon) --
-  // owner's call: a shield read as "combat-readiness" rather than dueling specifically, and
+  // a shield read as "combat-readiness" rather than dueling specifically, and
   // Tactics' own "swords" icon (crossed diagonal lines) is a distinct abstract mark, not this
   // actual character. Rendered as SVG <text> so it still drops into icon()'s normal size/stroke
   // wrapper like every other icon here, rather than needing a special-cased raw-text call site.
@@ -1001,8 +1006,8 @@ async function api(path, options = {}) {
   if (!res.ok) { const err = new Error(data.error || `Request failed (${res.status})`); err.status = res.status; throw err; }
   return data;
 }
-// The game server is restarting for an update: gateway.js (the production front door) answers
-// for it with 503 { code: "maintenance" }. Cover the page instead of letting every click error,
+// The game server is restarting for an update, so requests get 503 { code: "maintenance" }.
+// Cover the page instead of letting every click error,
 // check back every 2 s, and reload once the game answers normally -- which also loads the
 // update's new files.
 let updatingOverlayShown = false;
@@ -1061,8 +1066,8 @@ function renderPrivacyScreen(returnMode) {
 }
 
 // The wordmark everywhere it appears (landing hero, auth screen, dashboard header). The ?v= is a
-// cache-buster: index.js serves .svg with max-age=86400 (and Cloudflare caches it too), so after
-// replacing the logo file, bump this or browsers keep showing the old one for up to a day.
+// cache-buster: .svg files are cached for up to a day, so after replacing the logo file, bump this
+// or browsers keep showing the old one.
 const LOGO_SRC = "tenfold-logo.svg?v=2";
 
 // Pre-login landing hero (TenfoldLanding.jsx): a full-screen layer over the auth screen that slides
@@ -1543,7 +1548,7 @@ function showTutorialPopup({ title, body, buttonLabel, onClose, anchorTo, placem
 const TUTORIAL_SCHEDULE = [
   // The first time a player loses 3 campaign fights in a row at the same level, point them at the
   // way through (farm ladders, level up) -- a new player can otherwise stall on a wall like Tier 1
-  // Level 4 with no idea what to do. Fires ONCE per account, ever (owner's call). `battles` is the
+  // Level 4 with no idea what to do. Fires ONCE per account, ever. `battles` is the
   // history list, newest first; winner "R" is a loss from the player's side.
   { key: "stuckOnLevel", when: (u, roster, battles) => {
     const recent = (battles || []).filter((b) => b.opponent_kind === "campaign").slice(0, 3);
@@ -1563,9 +1568,8 @@ const TUTORIAL_SCHEDULE = [
   { key: "kitSlot3Unlocked", when: (u) => u.tier >= KIT_TIER_UNLOCKS.slot3 },
   { key: "kitSlot4Unlocked", when: (u) => u.tier >= KIT_TIER_UNLOCKS.slot4 },
   { key: "kitSpecialUnlocked", when: (u) => u.tier >= KIT_TIER_UNLOCKS.special },
-  // bankPushUnlocked: FROZEN (owner's call) -- Bank/Push isn't properly implemented yet, so this
-  // entry is intentionally absent for now. STRINGS.tutorial.bankPushUnlocked* is left in place,
-  // ready to re-add here once the feature itself comes back.
+  // No bankPushUnlocked entry: that tutorial is switched off. Its text (STRINGS.tutorial.bankPushUnlocked*)
+  // is kept so the entry can be added back here.
 ];
 
 // ---- Tutorial popup queue: several unlock conditions crossed in the SAME checkTutorials pass are
@@ -1949,6 +1953,10 @@ function renderDashboard(user) {
     chatInput.placeholder = STRINGS.guest.chatLocked;
   }
   let lastMessageId = 0;
+  // Every message id already on screen. Your own message arrives twice by design -- in the send's
+  // response AND in a poll (one already in flight when you sent it asked for "everything after N",
+  // which now includes it) -- so each message is drawn once, whichever copy lands first.
+  const shownMessageIds = new Set();
   let chatLoaded = false;
 
   // SQLite's datetime('now') returns UTC as "YYYY-MM-DD HH:MM:SS" -- treat it as such
@@ -1968,6 +1976,8 @@ function renderDashboard(user) {
     if (!chatLoaded) { chatLog.innerHTML = ""; chatLoaded = true; }
     const atBottom = chatLog.scrollTop + chatLog.clientHeight >= chatLog.scrollHeight - 12;
     for (const m of messages) {
+      if (shownMessageIds.has(m.id)) continue;
+      shownMessageIds.add(m.id);
       const ts = chatTimestamp(m.created_at);
       // A system announcement (e.g. a duel result, see index.js's announceDuelResult): worded from
       // STRINGS.chat.event and shown as plain text -- NOT through formatChatBody, since usernames
@@ -1975,7 +1985,7 @@ function renderDashboard(user) {
       if (m.event) {
         const format = { duel_result: STRINGS.chat.event.duelResult }[m.event.type];
         if (format) {
-          chatLog.appendChild(el("div", { class: "chat-msg system" }, [
+          chatLog.appendChild(el("div", { class: "chat-msg system", "data-msg-id": String(m.id) }, [
             el("span", { class: "when", title: ts.full }, ts.short),
             el("span", { class: "who" }, STRINGS.chat.systemName),
             el("span", { class: "body" }, format(m.event)),
@@ -1984,7 +1994,7 @@ function renderDashboard(user) {
         lastMessageId = Math.max(lastMessageId, m.id);
         continue;
       }
-      const whoParts = [m.username];
+      const whoParts = [el("span", { class: "who-name" }, m.username)];
       // user_id > 0 also excludes system announcements (user_id null) -- there's no one to challenge.
       if (m.user_id > 0 && m.user_id !== state.user.id) {
         // html (not a child span) so the <svg> lands as a DIRECT flex child of the button --
@@ -1995,7 +2005,7 @@ function renderDashboard(user) {
         duelBtn.addEventListener("click", () => requestDuel(m.user_id, m.username));
         whoParts.push(duelBtn);
       }
-      chatLog.appendChild(el("div", { class: `chat-msg ${m.user_id === state.user.id ? "mine" : ""}` }, [
+      chatLog.appendChild(el("div", { class: `chat-msg ${m.user_id === state.user.id ? "mine" : ""}`, "data-msg-id": String(m.id), "data-user-id": String(m.user_id) }, [
         el("span", { class: "when", title: ts.full }, ts.short),
         el("span", { class: "who" }, whoParts),
         el("span", { class: "body", html: formatChatBody(m.body) }),
@@ -2004,11 +2014,27 @@ function renderDashboard(user) {
     }
     if (atBottom) chatLog.scrollTop = chatLog.scrollHeight;
   }
+  // Changes to messages already on screen (index.js's chat change feed): deleted ones disappear,
+  // renamed players' names update. Harmless to re-apply -- the feed repeats for a few minutes.
+  function applyChatChanges({ removedIds = [], renames = [] }) {
+    for (const id of removedIds) {
+      const row = chatLog.querySelector(`[data-msg-id="${Number(id)}"]`);
+      if (row) row.remove();
+    }
+    for (const { userId, username } of renames) {
+      for (const n of chatLog.querySelectorAll(`[data-user-id="${Number(userId)}"] .who-name`)) n.textContent = username;
+    }
+  }
+  let chatPollInFlight = false; // one poll at a time -- a slow one used to overlap the next
   async function pollChat() {
+    if (chatPollInFlight) return;
+    chatPollInFlight = true;
     try {
       const data = await api(`/chat/messages${lastMessageId ? `?sinceId=${lastMessageId}` : ""}`);
       appendChatMessages(data.messages);
+      applyChatChanges(data);
     } catch (e) { /* transient poll failure -- try again next tick, don't spam an error box */ }
+    finally { chatPollInFlight = false; }
   }
   async function sendChatMessage() {
     const body = chatInput.value.trim();
@@ -2289,6 +2315,7 @@ function renderDashboard(user) {
       el("div", { class: "field-small" }, [el("label", {}, STRINGS.market.priceLabel), priceInput]),
       placeOrderBtn,
     ]),
+    isGuest ? null : el("p", { class: "hint" }, STRINGS.market.orderLimitNote(3)), // mirrors index.js MAX_OPEN_ORDERS_PER_TOKEN
     marketError,
     sectionLabel("history", STRINGS.market.myOpenOrdersSectionLabel),
     marketMyOrdersBox,
@@ -3346,7 +3373,7 @@ function renderDashboard(user) {
   const duelIncomingBox = el("div", { class: "duel-list" });
   const duelOutgoingBox = el("div", { class: "duel-list" });
   // Home = the "What's going on" (activity) view. No badge: with the idle repeat a fight resolves
-  // every tick, so a "something new" light was on almost constantly (owner's call to drop it).
+  // every tick, so a "something new" light would be on almost constantly.
   const homeNavBtn = el("button", { class: "nav-btn home-nav-btn active" }, [el("span", { html: icon("home", 15) }), STRINGS.battle.navHome]);
   const duelNavBadge = el("span", { class: "nav-badge" });
   duelNavBadge.style.display = "none";
@@ -3701,9 +3728,8 @@ function renderDashboard(user) {
   function updateTacticsNavLock() {
     const unlocked = state.roster.some((c) => c.level >= TACTICS_UNLOCK_LEVEL);
     tacticsNavBtn.style.display = unlocked ? "" : "none"; // hidden, not just disabled, until level 11 -- same moment STRINGS.tutorial.tacticsUnlockedBody explains it
-    // FROZEN (owner's call): Bank/Push and Ladder Policy aren't properly implemented yet -- the
-    // server already refuses /ladder/streak/policy unconditionally (see bankPushUnlocked in
-    // index.js), so the panel stays hidden here too rather than offering a control that 403s.
+    // The Ladder Policy panel stays hidden: the server doesn't accept policy changes
+    // (/ladder/streak/policy), so showing the control would only lead to an error.
     policyPanel.style.display = "none";
     if (!unlocked && currentCenterView === "tactics") setCenterView("activity");
   }
@@ -3807,6 +3833,7 @@ function renderDashboard(user) {
     setCenterView("activity");
   });
   root.appendChild(shell);
+  if (user.must_rename) showForcedRenameDialog(user);
   if (!battleResult.childNodes.length) battleResult.appendChild(el("div", { class: "empty-note" }, STRINGS.battle.noResultYet));
 
   // The active team's affinity composition at a glance -- one swatch per tier slot. This reads
@@ -4106,13 +4133,8 @@ function renderDashboard(user) {
     if (currentCenterView === "campaign") refreshCampaignPreview(); // a win moves you along the track
     subtitle.textContent = STRINGS.battle.tierLevel(me.user.tier, me.user.level);
 
-    // Level 10 is only a real, fightable boss for Tier 1 right now (see game/earlyGameTrack.js);
-    // Tier 2+ bosses are still the honest "not implemented" stub, so the button stays disabled
-    // there -- but disabling it unconditionally at level 10 (the original rule, from before Tier
-    // 1's boss existed) would permanently wall a Tier 1 player out of their own boss fight. Every
-    // OTHER battle-starting button stays enabled always now: with no resource to run out of,
-    // clicking either fights right away or queues for when the ring finishes (see
-    // ladder-streak-system-spec.md) -- there's no "can't act" state left to disable for.
+    // Battle-starting buttons stay enabled: with no resource to run out of, a click either fights
+    // right away or queues for when the ring finishes (see ladder-streak-system-spec.md).
 
     renderCooldown(streakStatus ? streakStatus.cooldown : me.user.cooldown);
     renderRepeatNotice((streakStatus ? streakStatus.cooldown : me.user.cooldown).notice);
@@ -4215,7 +4237,45 @@ function renderDashboard(user) {
   }, 1000);
 }
 
-// A logged-out visitor always sees the landing hero before the login form (owner's call).
+// An admin forced this account to rename (POST /admin/players/:id/force-rename): it's already been
+// given a placeholder name, and nothing else is usable until the player picks a new one. Same rules
+// as signup (checked by the server); the dashboard re-renders under the new name once it's taken.
+function showForcedRenameDialog(user) {
+  document.querySelectorAll(".rename-overlay").forEach((n) => n.remove());
+  const input = el("input", { type: "text", maxlength: "20", placeholder: STRINGS.auth.usernamePlaceholderSignup, autocomplete: "username" });
+  const error = el("div", { class: "error-box" });
+  const save = el("button", { class: "primary" }, STRINGS.forcedRename.saveButton);
+  const overlay = el("div", { class: "rename-overlay", role: "dialog", "aria-modal": "true" }, [
+    el("div", { class: "rename-card" }, [
+      el("h2", {}, STRINGS.forcedRename.title),
+      el("p", {}, STRINGS.forcedRename.body(user.username)),
+      error,
+      el("div", { class: "field" }, [input]),
+      save,
+    ]),
+  ]);
+  async function submit() {
+    error.classList.remove("show");
+    const username = input.value.trim();
+    if (username.length < 3) { error.textContent = STRINGS.auth.errorUsernameTooShort; error.classList.add("show"); return; }
+    save.disabled = true;
+    try {
+      await api("/account/rename", { method: "POST", body: JSON.stringify({ username }) });
+      overlay.remove();
+      const fresh = await api("/me");
+      renderDashboard(fresh.user);
+    } catch (e) {
+      error.textContent = e.message; error.classList.add("show");
+      save.disabled = false;
+    }
+  }
+  save.addEventListener("click", submit);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+  document.body.appendChild(overlay);
+  input.focus();
+}
+
+// A logged-out visitor always sees the landing hero before the login form.
 function shouldShowLanding() {
   return true;
 }

@@ -76,7 +76,6 @@ const STRINGS = {
   privacy: {
     heading: "Privacy Policy",
     operator: "Thessaloniki Games",
-    // Routed by Cloudflare Email Routing to the owner's dedicated inbox (set up 2026-09-25).
     contactEmail: "privacy@tenfold.nexus",
     // sections[0].body is a function -- bakes in operator + contactEmail at render time.
     sections: [
@@ -168,7 +167,7 @@ const STRINGS = {
         const label = withTier(`${cls.charAt(0).toUpperCase()}${cls.slice(1)} Ladder`);
         const depthMatch = isStreak && ref.match(/_depth(\d+)$/);
         // Only a real push (depth 2+) is worth naming -- every plain ladder fight is still stored as
-        // a depth-1 "streak" internally, and Bank/Push is frozen, so saying so would just be noise.
+        // a depth-1 "streak" internally, so saying so would just be noise.
         return (depthMatch && depthMatch[1] !== "1" ? `${label} (Streak, Depth ${depthMatch[1]})` : label) + " — ";
       }
       if (kind === "ai_preset") return "Practice Match — ";
@@ -549,6 +548,7 @@ const STRINGS = {
     buyToggle: "Buy",
     sellToggle: "Sell",
     placeOrder: "Place Order",
+    orderLimitNote: (n) => `Up to ${n} open orders per token.`,
     lastTrade: (price, quantity) => `Last trade: <strong>${price} coin</strong> × ${quantity}`,
     noTradesYet: "No trades yet for this token.",
     myOpenOrdersSectionLabel: "My open orders",
@@ -713,6 +713,13 @@ const STRINGS = {
     ],
   },
 
+  // The blocking dialog shown after an admin forces a rename (index.html showForcedRenameDialog).
+  forcedRename: {
+    title: "Choose a new username",
+    body: (placeholder) => `Your username has been reset by an admin (for now you're ${placeholder}). Pick a new one to keep playing. Your fighters and progress are untouched.`,
+    saveButton: "Save Username",
+  },
+
   // Guest accounts (index.js POST /guest and /account/claim).
   guest: {
     banner: "You're playing as a guest. Your progress lives in this browser until you save your account.",
@@ -747,7 +754,7 @@ const STRINGS = {
     errorDeletePasswordRequired: "Enter your password to confirm.",
     // Local-only convenience for testing the cooldown ring without waiting out the real minute
     // or hand-editing the DB -- only rendered at all when /me reports the server will honor it
-    // (see index.js's DEV_TOOLS_ENABLED, off by default in production).
+    // (a local development aid; it's never offered to players).
   },
 
   // The "Updating..." overlay shown while the server restarts for a deploy (index.html's

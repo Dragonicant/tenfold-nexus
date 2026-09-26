@@ -323,7 +323,7 @@ function render(data) {
         </div>`).join("")
     : `<div class="empty">No errors recorded this run.</div>`;
 
-  // Requests over the server's slow threshold, newest first -- the same entries as pm2's "[slow]" log lines.
+  // Requests over the server's slow threshold, newest first -- the same entries as the server log's "[slow]" lines.
   const slowList = document.getElementById("slow-list");
   const slow = data.slow || [];
   slowList.innerHTML = slow.length
@@ -393,6 +393,17 @@ function fmtWinner(w) {
   if (w === "L") return `<span class="win">Win</span>`;
   if (w === "R") return `<span class="loss">Loss</span>`;
   return `<span class="draw">Draw</span>`;
+}
+
+// Re-fetches a player's detail after a moderation action changed it (orders, name, balances), then
+// shows the action's result message on the fresh view.
+async function refreshPlayerDetail(id, resultHtml) {
+  try {
+    const res = await authedFetch(`/admin/players/${id}`);
+    if (res.ok) renderPlayerDetail(await res.json());
+  } catch { /* keep the old view */ }
+  const out = document.getElementById("gm-reset-result");
+  if (out) out.innerHTML = resultHtml;
 }
 
 async function selectPlayer(id) {
@@ -475,6 +486,9 @@ function renderPlayerDetail(data) {
     <div class="detail-section">
       <h3>Account</h3>
       <button class="gm-btn danger" id="gm-reset-password">Reset password</button>
+      <button class="gm-btn danger" id="gm-force-rename">Force rename</button>
+      ${openOrders.length ? `<button class="gm-btn danger" id="gm-cancel-orders">Cancel all open orders (${openOrders.length})</button>` : ""}
+      ${user.must_rename ? `<span class="badge">rename pending${user.previous_username ? " -- was " + esc(user.previous_username) : ""}</span>` : ""}
       <div id="gm-reset-result"></div>
     </div>
 
@@ -506,6 +520,29 @@ function renderPlayerDetail(data) {
 
   // No email on accounts, so this is the only way back in after a forgotten password. The new
   // password is shown once, here; the player is signed out everywhere and should change it in Settings.
+  // Renames the player to a placeholder Guest-NNNNNN name right away (chat history included) and
+  // makes them choose a new name next time they load the game.
+  document.getElementById("gm-force-rename").onclick = async (e) => {
+    if (!confirm(`Force ${user.username} to pick a new username? Their name changes to a placeholder right away.`)) return;
+    e.target.disabled = true;
+    const out = document.getElementById("gm-reset-result");
+    const res = await authedPost(`/admin/players/${user.id}/force-rename`);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) await refreshPlayerDetail(user.id, `<div class="gm-result"><b>${esc(data.oldName)}</b> is now <b>${esc(data.placeholder)}</b> and must choose a new name on their next visit. They can still log in with their old name until then.</div>`);
+    else out.innerHTML = `<div class="gm-result">Rename failed: ${esc(data.error || res.status)}</div>`;
+    e.target.disabled = false;
+  };
+  // Cancels every open market order this player has, each refunded like a normal cancel.
+  const cancelOrdersBtn = document.getElementById("gm-cancel-orders");
+  if (cancelOrdersBtn) cancelOrdersBtn.onclick = async (e) => {
+    if (!confirm(`Cancel all ${openOrders.length} of ${user.username}'s open market orders? Their coin/tokens are refunded.`)) return;
+    e.target.disabled = true;
+    const out = document.getElementById("gm-reset-result");
+    const res = await authedPost(`/admin/players/${user.id}/cancel-orders`);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) await refreshPlayerDetail(user.id, `<div class="gm-result">Cancelled <b>${data.cancelled}</b> open order(s) for <b>${esc(data.username)}</b>, refunded.</div>`);
+    else out.innerHTML = `<div class="gm-result">Cancel failed: ${esc(data.error || res.status)}</div>`;
+  };
   document.getElementById("gm-reset-password").onclick = async (e) => {
     if (!confirm(`Reset ${user.username}'s password? They'll be signed out everywhere.`)) return;
     e.target.disabled = true;

@@ -158,6 +158,30 @@ async function main() {
     for (const tok of [makerToken, takerToken]) await api(tok, "/account/delete", { method: "POST", body: JSON.stringify({ password: "password123" }) });
   }
 
+  // --- At most 3 open orders per token per player (MAX_OPEN_ORDERS_PER_TOKEN) ---
+  {
+    run("UPDATE market_orders SET remaining = 0, status = 'cancelled' WHERE status = 'open' AND token_type IN ('Melee', 'Magic')");
+    const sfx = uid();
+    const spamName = `mkt_spam_${sfx}`, otherName = `mkt_other_${sfx}`;
+    const spamToken = await signup(spamName), otherToken = await signup(otherName);
+    seedBalance(spamName, { coin: 1000, melee_tokens: 50, magic_tokens: 50 });
+    seedBalance(otherName, { coin: 1000, melee_tokens: 50 });
+    const placed = [];
+    for (let k = 0; k < 3; k++) placed.push(await placeOrder(spamToken, "sell", "Melee", 1, 90 + k)); // high asks: nothing fills
+    check("three open orders in one token are allowed", placed.every((r) => r.status === 201), JSON.stringify(placed.map((r) => r.status)));
+    const fourth = await placeOrder(spamToken, "buy", "Melee", 1, 1);
+    check("a fourth open order in the same token is refused (buys and sells count together)", fourth.status === 409 && /at most 3/.test(fourth.data.error || ""), JSON.stringify(fourth.data));
+    const otherToken1 = await placeOrder(spamToken, "sell", "Magic", 1, 90);
+    check("the cap is per token -- another token still takes orders", otherToken1.status === 201, JSON.stringify(otherToken1.data));
+    await api(spamToken, `/market/orders/${placed[0].data.order.id}/cancel`, { method: "POST" });
+    const afterCancel = await placeOrder(spamToken, "sell", "Melee", 1, 95);
+    check("cancelling one frees a slot", afterCancel.status === 201, JSON.stringify(afterCancel.data));
+    const listing = await placeOrder(otherToken, "sell", "Melee", 2, 5);
+    const take = await api(spamToken, `/market/orders/${listing.data.order.id}/take`, { method: "POST", body: JSON.stringify({ quantity: 1 }) });
+    check("buying from a listing works even at the cap (it never rests in the book)", take.status === 200, JSON.stringify(take.data));
+    for (const tok of [spamToken, otherToken]) await api(tok, "/account/delete", { method: "POST", body: JSON.stringify({ password: "password123" }) });
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exitCode = failed ? 1 : 0;
 }

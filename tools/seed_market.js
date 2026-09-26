@@ -14,7 +14,8 @@ const { run } = require("../db.js");
 
 const BASE = process.env.BASE || "http://localhost:3001";
 const PASSWORD = "mktbot-dev-only";
-const BOTS = ["mktbot_ada", "mktbot_bram", "mktbot_cyra"];
+// Four bots so none exceeds the market's 3-open-orders-per-token cap (index.js MAX_OPEN_ORDERS_PER_TOKEN).
+const BOTS = ["mktbot_ada", "mktbot_bram", "mktbot_cyra", "mktbot_dov"];
 const TOKENS = ["Magic", "Melee", "Ranged"];
 
 async function call(path, { token, method = "GET", body } = {}) {
@@ -71,7 +72,7 @@ async function main() {
       ["mktbot_bram", "buy", 5, mid - 1], ["mktbot_cyra", "buy", 12, mid - 2], ["mktbot_ada", "buy", 4, mid - 2],
       ["mktbot_cyra", "buy", 20, mid - 4], ["mktbot_bram", "buy", 8, mid - 6],
       ["mktbot_cyra", "sell", 6, mid + 1], ["mktbot_ada", "sell", 10, mid + 2], ["mktbot_bram", "sell", 3, mid + 2],
-      ["mktbot_ada", "sell", 15, mid + 4], ["mktbot_cyra", "sell", 25, mid + 7],
+      ["mktbot_ada", "sell", 15, mid + 4], ["mktbot_dov", "sell", 25, mid + 7],
     ];
     for (const [bot, side, qty, price] of spread) { await place(bot, side, tokenType, qty, price); placed++; }
   }

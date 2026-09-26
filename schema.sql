@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS users (
   -- 1 = a guest account (POST /guest): generated name, no usable password, no market/chat/duels,
   -- deleted after 30 days without play. POST /account/claim turns it into a normal account (0).
   is_guest INTEGER NOT NULL DEFAULT 0,
+  -- 1 = an admin forced a rename (POST /admin/players/:id/force-rename): the account was given a
+  -- placeholder Guest-NNNNNN name and the player must pick a new one (POST /account/rename).
+  -- previous_username keeps the old name meanwhile so they can still log in with it.
+  must_rename INTEGER NOT NULL DEFAULT 0,
+  previous_username TEXT,
   -- Tokens a live MANUAL coin run spent on entry, as JSON {token, amount}, while that fight is
   -- still in progress (manual fights live only in server memory). Cleared when the fight ends,
   -- is forfeited, or is replaced by another manual battle; still set at boot = the restart killed

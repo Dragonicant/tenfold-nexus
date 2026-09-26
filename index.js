@@ -10,6 +10,7 @@ const {
   parseUnlocks, parseTactics, validateRuleList, upgradeLegacyTargets,
 } = require("./game/tactics.js");
 const { cleanCharacterName } = require("./game/characterNames.js");
+const { containsLink } = require("./game/linkGuard.js");
 const { MAX_TEAMS, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
 const { isValidSlotPosition, creationLoadoutError, tutorialKeyError } = require("./game/inputRules.js");
 const { moveCatalog } = require("./game/moveCatalog.js");
@@ -160,7 +161,9 @@ app.use((req, res, next) => {
 // reason to hit either more than a handful of times a minute.
 const authLimiter = rateLimiter({ windowMs: 15 * 60_000, max: 20, message: "Too many attempts -- wait a few minutes before trying again" });
 // Guest accounts are free to create, so creation is capped per connection -- a real person needs one.
-const guestLimiter = rateLimiter({ windowMs: 60 * 60_000, max: 5, message: "Too many guest accounts from here -- try again later" });
+// 3 a day: enough for a household sharing a connection, too few to farm accounts (each abandoned guest
+// with auto-repeat running costs up to a day of simulated fights before the offline limit stops it).
+const guestLimiter = rateLimiter({ windowMs: 24 * 60 * 60_000, max: 3, message: "Too many guest accounts from here today -- try again tomorrow, or create a normal account" });
 
 // ---- Operational metrics + the /admin dashboard. In-memory and per-process, like the rate limiter above; a
 // restart resets it, which is fine for a live "is it healthy right now" view, not meant to be a
@@ -294,7 +297,7 @@ app.get("/admin/metrics", requireAdmin, (req, res) => {
 // out of every response -- this is the one place in the app that can read ANY player's row, so
 // that guarantee matters more here than anywhere else.
 const PLAYER_LIST_FIELDS = "id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, cooldown_ends_at, created_at";
-const PLAYER_DETAIL_FIELDS = PLAYER_LIST_FIELDS + ", queued_action_json, repeat_notice, ladder_policy, ladder_policy_depth, unlocked_policy_tier";
+const PLAYER_DETAIL_FIELDS = PLAYER_LIST_FIELDS + ", queued_action_json, repeat_notice, ladder_policy, ladder_policy_depth, unlocked_policy_tier, must_rename, previous_username";
 
 app.get("/admin/players", requireAdmin, (req, res) => {
   const q = `%${(req.query.q || "").trim()}%`;
@@ -367,14 +370,44 @@ app.post("/admin/players/:id/reset-password", requireAdmin, async (req, res) => 
   run("UPDATE users SET password_hash = ?, password_salt = ?, token_version = token_version + 1 WHERE id = ?", [hash, salt, user.id]);
   res.json({ username: user.username, tempPassword });
 });
+// Force a player to rename (e.g. a name impersonating someone): the account is renamed at once to a
+// placeholder Guest-NNNNNN name -- so the offending name disappears everywhere, chat history
+// included -- and the player must choose a new name the next time they load the game.
+app.post("/admin/players/:id/force-rename", requireAdmin, (req, res) => {
+  const user = get("SELECT id, username, previous_username, must_rename FROM users WHERE id = ?", [parseInt(req.params.id, 10)]);
+  if (!user) return res.status(404).json({ error: "Player not found" });
+  const placeholder = freeGuestName();
+  if (!placeholder) return res.status(503).json({ error: "Couldn't find a free placeholder name -- try again" });
+  transaction(() => {
+    // Keep the ORIGINAL name for login if they were already mid-rename, not the previous placeholder.
+    const loginName = user.must_rename && user.previous_username ? user.previous_username : user.username;
+    run("UPDATE users SET username = ?, previous_username = ?, must_rename = 1 WHERE id = ?", [placeholder, loginName, user.id]);
+    run("UPDATE chat_messages SET username = ? WHERE user_id = ?", [placeholder, user.id]);
+  });
+  noteChatRename(user.id, placeholder);
+  res.json({ oldName: user.username, placeholder });
+});
+
+// Market moderation: cancel every open order a player has (e.g. book spam), each refunded exactly as
+// if they'd cancelled it themselves.
+app.post("/admin/players/:id/cancel-orders", requireAdmin, (req, res) => {
+  const user = get("SELECT id, username FROM users WHERE id = ?", [parseInt(req.params.id, 10)]);
+  if (!user) return res.status(404).json({ error: "Player not found" });
+  const open = all("SELECT * FROM market_orders WHERE user_id = ? AND status = 'open'", [user.id]);
+  transaction(() => { for (const order of open) cancelOrderAndRefund(order); });
+  res.json({ username: user.username, cancelled: open.length });
+});
+
 // Chat moderation: the newest messages (system announcements included), and deleting one.
 app.get("/admin/chat", requireAdmin, (req, res) => {
   const messages = all("SELECT id, user_id, username, body, event_json, created_at FROM chat_messages ORDER BY id DESC LIMIT 200");
   res.json({ messages });
 });
 app.post("/admin/chat/:id/delete", requireAdmin, (req, res) => {
-  const result = run("DELETE FROM chat_messages WHERE id = ?", [parseInt(req.params.id, 10)]);
+  const id = parseInt(req.params.id, 10);
+  const result = run("DELETE FROM chat_messages WHERE id = ?", [id]);
   if (!result.changes) return res.status(404).json({ error: "Message not found" });
+  noteChatRemovals([id]); // open chats drop it on their next poll
   res.json({ ok: true });
 });
 app.get("/admin/players/:playerId/battles/:battleId", requireAdmin, (req, res) => {
@@ -569,12 +602,26 @@ function usernameError(username) {
   return null;
 }
 
+// Usernames that merely LOOK like an existing one are refused too (someone registered "ThessaIoniki",
+// capital I, to pass as "Thessaloniki"). Both names are reduced to a look-alike skeleton -- lowercase,
+// I/l/1/| as one letter, O/0 as one, "rn" as "m", "vv" as "w", 5 as s, "_" and "-" dropped -- and a
+// match against any other account's skeleton counts as taken. A scan of every name is fine at this
+// scale; it's only run at signup and when a guest saves its account.
+function usernameSkeleton(name) {
+  return name.toLowerCase().replace(/rn/g, "m").replace(/vv/g, "w").replace(/[il1|]/g, "i").replace(/[o0]/g, "o").replace(/5/g, "s").replace(/[_-]/g, "");
+}
+function usernameLookalikeTaken(name, exceptUserId = null) {
+  const skeleton = usernameSkeleton(name);
+  return all("SELECT id, username FROM users").some((u) => u.id !== exceptUserId && usernameSkeleton(u.username) === skeleton);
+}
+
 app.post("/signup", authLimiter, async (req, res) => {
   const { username, password } = req.body || {};
   const nameErr = usernameError(username);
   if (nameErr) return res.status(400).json({ error: nameErr });
   if (!password || typeof password !== "string" || password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters" });
   if (get("SELECT id FROM users WHERE username = ? COLLATE NOCASE", [username])) return res.status(409).json({ error: "Username already taken" });
+  if (usernameLookalikeTaken(username)) return res.status(409).json({ error: "That username looks too much like an existing player's -- pick another" });
 
   const { hash, salt } = await hashPassword(password);
   const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at) VALUES (?, ?, ?, ?)", [username, hash, salt, new Date().toISOString()]);
@@ -589,12 +636,16 @@ app.post("/signup", authLimiter, async (req, res) => {
 // use the market, chat or duels (requireFullAccount) until POST /account/claim gives them a real
 // name and password; unclaimed guests are deleted after GUEST_MAX_IDLE_MS without play.
 const GUEST_MAX_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
-app.post("/guest", guestLimiter, async (req, res) => {
-  let username = null;
-  for (let i = 0; i < 20 && !username; i++) {
+// A free "Guest-NNNNNN" name (the prefix is reserved -- usernameError), or null if none turned up.
+function freeGuestName() {
+  for (let i = 0; i < 20; i++) {
     const candidate = `Guest-${require("crypto").randomInt(100000, 1000000)}`;
-    if (!get("SELECT id FROM users WHERE username = ? COLLATE NOCASE", [candidate])) username = candidate;
+    if (!get("SELECT id FROM users WHERE username = ? COLLATE NOCASE", [candidate])) return candidate;
   }
+  return null;
+}
+app.post("/guest", guestLimiter, async (req, res) => {
+  const username = freeGuestName();
   if (!username) return res.status(503).json({ error: "Couldn't create a guest account right now -- try again" });
   const { hash, salt } = await hashPassword(require("crypto").randomBytes(32).toString("hex"));
   const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at, is_guest) VALUES (?, ?, ?, ?, 1)", [username, hash, salt, new Date().toISOString()]);
@@ -612,10 +663,29 @@ app.post("/account/claim", authLimiter, requireAuth, async (req, res) => {
   if (nameErr) return res.status(400).json({ error: nameErr });
   if (!password || typeof password !== "string" || password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters" });
   if (get("SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id != ?", [username, req.userId])) return res.status(409).json({ error: "Username already taken" });
+  if (usernameLookalikeTaken(username, req.userId)) return res.status(409).json({ error: "That username looks too much like an existing player's -- pick another" });
   const { hash, salt } = await hashPassword(password);
   run("UPDATE users SET username = ?, password_hash = ?, password_salt = ?, is_guest = 0 WHERE id = ?", [username, hash, salt, req.userId]);
   // A normal-length login from here on, like any other account's.
   res.json({ token: signToken({ userId: req.userId, tv: user.token_version }), username });
+});
+
+// A forced rename (see /admin/players/:id/force-rename): the player picks their new name, under the
+// same rules as signup -- lookalikes included. Only open while an admin has required it.
+app.post("/account/rename", authLimiter, requireAuth, (req, res) => {
+  const user = get("SELECT id, must_rename FROM users WHERE id = ?", [req.userId]);
+  if (!user.must_rename) return res.status(400).json({ error: "Your username doesn't need changing" });
+  const { username } = req.body || {};
+  const nameErr = usernameError(username);
+  if (nameErr) return res.status(400).json({ error: nameErr });
+  if (get("SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id != ?", [username, req.userId])) return res.status(409).json({ error: "Username already taken" });
+  if (usernameLookalikeTaken(username, req.userId)) return res.status(409).json({ error: "That username looks too much like an existing player's -- pick another" });
+  transaction(() => {
+    run("UPDATE users SET username = ?, must_rename = 0, previous_username = NULL WHERE id = ?", [username, req.userId]);
+    run("UPDATE chat_messages SET username = ? WHERE user_id = ?", [username, req.userId]); // their chat history follows the new name
+  });
+  noteChatRename(req.userId, username);
+  res.json({ username });
 });
 
 // For routes a guest can't use yet. Runs after requireAuth.
@@ -627,7 +697,10 @@ function requireFullAccount(req, res, next) {
 
 app.post("/login", authLimiter, async (req, res) => {
   const { username, password } = req.body || {};
-  const user = get("SELECT * FROM users WHERE username = ?", [username || ""]);
+  // A player an admin force-renamed doesn't know their placeholder name, so until they pick a new
+  // one (must_rename), their old name still logs them in.
+  const user = get("SELECT * FROM users WHERE username = ?", [username || ""])
+    || get("SELECT * FROM users WHERE must_rename = 1 AND previous_username = ? COLLATE NOCASE", [username || ""]);
   if (!user || !(await verifyPassword(password || "", user.password_hash, user.password_salt))) {
     return res.status(401).json({ error: "Invalid username or password" });
   }
@@ -637,7 +710,7 @@ app.post("/login", authLimiter, async (req, res) => {
 
 app.get("/me", requireAuth, (req, res) => {
   settleAccount(req.userId, POLL_CATCHUP_STEPS);
-  const user = get("SELECT id, username, is_guest, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, repeat_notice, tutorials_seen, ladder_tier FROM users WHERE id = ?", [req.userId]);
+  const user = get("SELECT id, username, is_guest, must_rename, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, repeat_notice, tutorials_seen, ladder_tier FROM users WHERE id = ?", [req.userId]);
   if (!user) return res.status(404).json({ error: "User not found" });
   // A guest's token is its only way in, so keep it from running out while they're still playing:
   // once a day's worth has been used, hand back a fresh 30-day one (the page stores it).
@@ -1816,7 +1889,12 @@ app.get("/duel/matchup/:userId", requireAuth, (req, res) => {
 });
 
 app.get("/duel/challenges", requireAuth, (req, res) => {
-  res.json({ incoming: duelChallenges.incomingFor(req.userId), outgoing: duelChallenges.outgoingFor(req.userId), inDuel: duelBattles.activeFor(req.userId) });
+  // Incoming challenges carry only what the target needs to decide -- never the challenger's picked
+  // fighters (their ids would give away the team they chose before the duel starts).
+  const incoming = duelChallenges.incomingFor(req.userId).map((c) => ({
+    id: c.id, challengerId: c.challengerId, challengerName: c.challengerName, tier: c.tier, teamSize: c.teamSize, createdAt: c.createdAt, expiresAt: c.expiresAt,
+  }));
+  res.json({ incoming, outgoing: duelChallenges.outgoingFor(req.userId), inDuel: duelBattles.activeFor(req.userId) });
 });
 
 app.post("/duel/challenges", requireAuth, requireFullAccount, (req, res) => {
@@ -1946,6 +2024,21 @@ app.post("/duel/challenges/:id/cancel", requireAuth, (req, res) => {
 
 // ---- Chat: one global room, polled rather than pushed (no websocket infra here yet). ----
 const CHAT_BODY_MAX_LENGTH = 500;
+// Chat changes to messages already on players' screens: removals (an admin delete, or an account
+// deletion taking its messages with it) and renames (a forced rename or the player's new name).
+// Open chats only ever poll for NEW messages, so without this they kept showing a deleted message
+// or an old name until a refresh. Every poll carries the last CHAT_CHANGE_WINDOW_MS of changes; a
+// page opened later never had those messages in the first place. In memory: a restart reloads pages.
+const CHAT_CHANGE_WINDOW_MS = 10 * 60_000;
+const chatRemovals = []; // { id, at }
+const chatRenames = []; // { userId, username, at }
+function pruneChatChanges(now = Date.now()) {
+  while (chatRemovals.length && chatRemovals[0].at < now - CHAT_CHANGE_WINDOW_MS) chatRemovals.shift();
+  while (chatRenames.length && chatRenames[0].at < now - CHAT_CHANGE_WINDOW_MS) chatRenames.shift();
+}
+function noteChatRemovals(ids) { const at = Date.now(); for (const id of ids) chatRemovals.push({ id, at }); pruneChatChanges(at); }
+function noteChatRename(userId, username) { const at = Date.now(); chatRenames.push({ userId, username, at }); pruneChatChanges(at); }
+
 app.get("/chat/messages", requireAuth, (req, res) => {
   const sinceId = parseInt(req.query.sinceId, 10) || 0;
   const rows = sinceId
@@ -1953,7 +2046,12 @@ app.get("/chat/messages", requireAuth, (req, res) => {
     : all("SELECT id, user_id, username, body, created_at, event_json FROM chat_messages ORDER BY id DESC LIMIT 50").reverse();
   // `event` is present only on system announcements (user_id null) -- see announceDuelResult.
   const messages = rows.map(({ event_json, ...m }) => (event_json ? { ...m, event: JSON.parse(event_json) } : m));
-  res.json({ messages });
+  pruneChatChanges();
+  res.json({
+    messages,
+    removedIds: chatRemovals.map((r) => r.id),
+    renames: chatRenames.map((r) => ({ userId: r.userId, username: r.username })), // oldest first: the last one wins
+  });
 });
 
 // Per-player chat throttle -- deliberately loose: a burst of CHAT_BURST messages in any
@@ -1966,13 +2064,17 @@ setInterval(() => {
   for (const [id, times] of chatSendTimes) if (!times.some((t) => t > cutoff)) chatSendTimes.delete(id);
 }, 60_000).unref();
 // Zero-width/invisible characters and whitespace only would post a blank message.
+const ZERO_WIDTH_RE = /[\u200B-\u200F\u2060-\u2064\uFEFF\u00AD\u034F\u180E]/g;
 const INVISIBLE_CHARS_RE = /[\s​-‏⁠-⁤﻿­͏᠎]/g;
 app.post("/chat/messages", requireAuth, requireFullAccount, (req, res) => {
   const raw = req.body && req.body.body;
   if (raw !== undefined && typeof raw !== "string") return res.status(400).json({ error: "Message must be text" });
-  const body = (raw || "").trim();
+  // Zero-width characters stripped and every whitespace run (incl. non-breaking spaces, which browsers
+  // don't collapse) squeezed to one space: padding can't push text onto a fake line of its own.
+  const body = (raw || "").replace(ZERO_WIDTH_RE, "").replace(/\s+/g, " ").trim();
   if (!body || !body.replace(INVISIBLE_CHARS_RE, "")) return res.status(400).json({ error: "Message can't be empty" });
   if (body.length > CHAT_BODY_MAX_LENGTH) return res.status(400).json({ error: `Message must be ${CHAT_BODY_MAX_LENGTH} characters or fewer` });
+  if (containsLink(body)) return res.status(400).json({ error: "Links aren't allowed in chat" });
   // Throttle last, so only messages that actually post count against the burst.
   const nowMs = Date.now();
   const recent = (chatSendTimes.get(req.userId) || []).filter((t) => t > nowMs - CHAT_WINDOW_MS);
@@ -2063,12 +2165,19 @@ app.get("/market/orders/mine", requireAuth, (req, res) => {
   res.json({ orders: all("SELECT * FROM market_orders WHERE user_id = ? AND status = 'open' ORDER BY created_at DESC", [req.userId]) });
 });
 
+// Open orders one player may have per token type (buys and sells together) -- stops a player
+// flooding the book with dozens of tiny orders. Taking a listed order never rests, so it's exempt.
+const MAX_OPEN_ORDERS_PER_TOKEN = 3;
 app.post("/market/orders", requireAuth, requireFullAccount, (req, res) => {
   const { side, tokenType, quantity, price } = req.body || {};
   if (!MARKET_SIDES.includes(side)) return res.status(400).json({ error: "Side must be 'buy' or 'sell'" });
   if (!LADDER_TOKEN_COLUMN[tokenType]) return res.status(400).json({ error: "Token type must be Magic, Melee, or Ranged" });
   if (!Number.isInteger(quantity) || quantity < 1) return res.status(400).json({ error: "Quantity must be a positive whole number" });
   if (!Number.isInteger(price) || price < 1) return res.status(400).json({ error: "Price must be a positive whole number of coin" });
+  const openHere = get("SELECT COUNT(*) AS n FROM market_orders WHERE user_id = ? AND token_type = ? AND status = 'open'", [req.userId, tokenType]).n;
+  if (openHere >= MAX_OPEN_ORDERS_PER_TOKEN) {
+    return res.status(409).json({ error: `You can have at most ${MAX_OPEN_ORDERS_PER_TOKEN} open ${tokenType} orders -- cancel one or wait for one to fill` });
+  }
 
   try {
     const order = transaction(() => {
@@ -2146,20 +2255,24 @@ app.post("/market/orders/:id/take", requireAuth, requireFullAccount, (req, res) 
   }
 });
 
+// Cancels one open order and hands its unfilled escrow back to its owner (coin for a buy, tokens for
+// a sell). Call inside a transaction. Shared by a player's own cancel and the admin's cancel-all.
+function cancelOrderAndRefund(order) {
+  if (order.side === "buy") {
+    run("UPDATE users SET coin = coin + ? WHERE id = ?", [order.remaining * order.price, order.user_id]);
+  } else {
+    const tokenColumn = LADDER_TOKEN_COLUMN[order.token_type];
+    run(`UPDATE users SET ${tokenColumn} = ${tokenColumn} + ? WHERE id = ?`, [order.remaining, order.user_id]);
+  }
+  run("UPDATE market_orders SET remaining = 0, status = 'cancelled' WHERE id = ?", [order.id]);
+}
+
 app.post("/market/orders/:id/cancel", requireAuth, (req, res) => {
   const order = get("SELECT * FROM market_orders WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
   if (!order) return res.status(404).json({ error: "Order not found" });
   if (order.status !== "open") return res.status(400).json({ error: "Order is no longer open" });
 
-  transaction(() => {
-    if (order.side === "buy") {
-      run("UPDATE users SET coin = coin + ? WHERE id = ?", [order.remaining * order.price, req.userId]);
-    } else {
-      const tokenColumn = LADDER_TOKEN_COLUMN[order.token_type];
-      run(`UPDATE users SET ${tokenColumn} = ${tokenColumn} + ? WHERE id = ?`, [order.remaining, req.userId]);
-    }
-    run("UPDATE market_orders SET remaining = 0, status = 'cancelled' WHERE id = ?", [order.id]);
-  });
+  transaction(() => cancelOrderAndRefund(order));
 
   const user = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
   res.json({ user });
@@ -2170,8 +2283,9 @@ app.post("/market/orders/:id/cancel", requireAuth, (req, res) => {
 // arbitrary stat. Cheap enough as a straight query that it doesn't need caching at this scale. ----
 app.get("/leaderboard", requireAuth, (req, res) => {
   // Same tier and level: whoever reached it first ranks higher (progress_reached_at); coin only after that.
-  const rows = all("SELECT username, tier, level, coin FROM users WHERE is_guest = 0 ORDER BY tier DESC, level DESC, COALESCE(progress_reached_at, replace(created_at, ' ', 'T') || 'Z') ASC, coin DESC LIMIT 50");
-  const entries = rows.map((row, i) => ({ rank: i + 1, ...row }));
+  // Coin is only a tiebreaker in the ORDER BY -- it's never sent: other players' balances are private.
+  const rows = all("SELECT username, tier, level FROM users WHERE is_guest = 0 ORDER BY tier DESC, level DESC, COALESCE(progress_reached_at, replace(created_at, ' ', 'T') || 'Z') ASC, coin DESC LIMIT 50");
+  const entries = rows.map((row, i) => ({ rank: i + 1, username: row.username, tier: row.tier, level: row.level }));
   res.json({ entries });
 });
 
@@ -2217,6 +2331,7 @@ function deleteAccountData(userId) {
   if (duelBattles.activeFor(userId)) duelBattles.forfeit(userId);
   for (const c of [...duelChallenges.incomingFor(userId), ...duelChallenges.outgoingFor(userId)]) duelChallenges.remove(c.id);
 
+  const goneChatIds = all("SELECT id FROM chat_messages WHERE user_id = ? OR subject_a_id = ? OR subject_b_id = ?", [userId, userId, userId]).map((r) => r.id);
   transaction(() => {
     run("DELETE FROM ladder_streaks WHERE user_id = ?", [userId]);
     run("DELETE FROM boss_clears WHERE user_id = ?", [userId]);
@@ -2236,6 +2351,7 @@ function deleteAccountData(userId) {
     run("DELETE FROM market_orders WHERE user_id = ?", [userId]);
     run("DELETE FROM users WHERE id = ?", [userId]);
   });
+  if (goneChatIds.length) noteChatRemovals(goneChatIds);
 }
 
 app.post("/account/delete", requireAuth, async (req, res) => {

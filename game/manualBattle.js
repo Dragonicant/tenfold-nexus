@@ -60,7 +60,9 @@ function redactedOpponentSnapshot(team, activeIdx) {
   const snap = snapshotSide(team, activeIdx);
   return {
     active: snap.active,
-    bench: snap.bench.map((b, i) => (team[i].revealed ? { ...b, hidden: false } : { ...b, aff: null, hidden: true })),
+    // An unrevealed fighter shows only its class and HP (what the battle screen draws for a "?" tile);
+    // its affinity and level stay secret until it comes in.
+    bench: snap.bench.map((b, i) => (team[i].revealed ? { ...b, hidden: false } : { ...b, aff: null, level: null, hidden: true })),
   };
 }
 

@@ -32,6 +32,7 @@ const SUITES = [
   "tests/manual_battle_test.js",
   "tests/teams_test.js",
   "tests/tick_economy_test.js",
+  "tests/rename_test.js", // needs ADMIN_TOKEN (the test server's admin token); skips without it
   "tools/route_fuzz.js",
 ];
 

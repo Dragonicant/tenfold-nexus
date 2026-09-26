@@ -35,7 +35,7 @@ The standalone viewer (`public/battle-replay-viewer.html`) and the inline auto-r
 ```bash
 npm test              # the engine test suite (no server needed)
 npm run test:gateway  # the production gateway (no server needed)
-npm run test:server   # EVERY suite that needs a live dev server, in one go (BASE=http://localhost:3011 for a throwaway one)
+npm run test:server   # EVERY suite that needs a live dev server, in one go (BASE=http://localhost:3011 for a throwaway one; ADMIN_TOKEN=<its admin token> also runs the admin-only checks)
 ```
 Run `test:server` before committing anything that touches the server or the page -- the fighter picker's Lock in crash shipped because the UI test that covers it was never run.
 Suites that need a running **dev** server (default `:3001`; most take a BASE-style env var, see each file's header) include `tests/hardening_test.js`, `tests/security_test.js`, `tests/account_deletion_test.js`, `tests/guest_test.js`, `tests/duel_test.js`, `tests/market_test.js` and `tests/playbot_test.js`. `npm run fuzz:routes` throws junk at every route and fails on any 5xx. Never point any of these at prod.

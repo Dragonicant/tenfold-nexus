@@ -191,6 +191,13 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
     replace(created_at, ' ', 'T') || 'Z')`);
 })();
 
+// One-time migration adding users.must_rename / previous_username (see schema.sql) -- plain ADD COLUMNs.
+(function migrateForcedRenameColumns() {
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  if (!cols.some((c) => c.name === "must_rename")) db.exec("ALTER TABLE users ADD COLUMN must_rename INTEGER NOT NULL DEFAULT 0");
+  if (!cols.some((c) => c.name === "previous_username")) db.exec("ALTER TABLE users ADD COLUMN previous_username TEXT");
+})();
+
 // One-time migration adding users.is_guest (see schema.sql) -- existing accounts are all real ones.
 (function migrateIsGuestColumn() {
   const cols = db.prepare("PRAGMA table_info(users)").all();
