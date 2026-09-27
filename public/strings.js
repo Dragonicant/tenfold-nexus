@@ -349,6 +349,12 @@ const STRINGS = {
     recruitNeedCoin: (coin) => `Costs ${coin} coin`,
     editorLoading: "Loading ability options…",
     editorBoots: "Boots",
+    // Same numbers as the Guide's "Boots" entry -- shown as each button's hover text.
+    editorBootsNote: {
+      Fast: "+3 Speed, -10% Defense",
+      Power: "+10% Power",
+      Tank: "-3 Speed, +10% Defense",
+    },
     editorSlot1Auto: "Move Slot 1 — automatic",
     editorSlot2Auto: "Move Slot 2 — automatic",
     editorOwnBasicTag: "own basic",

@@ -3981,7 +3981,7 @@ function renderDashboard(user) {
       el("div", { class: "slot-label" }, STRINGS.roster.editorBoots),
       bootsUnlocked
         ? el("div", { class: "slot-options" }, BOOTS_OPTIONS.map((b) => {
-          const btn = el("button", { class: `slot-btn ${c.boots === b ? "selected" : ""}` }, b);
+          const btn = el("button", { class: `slot-btn ${c.boots === b ? "selected" : ""}`, title: STRINGS.roster.editorBootsNote[b] || "" }, b);
           btn.addEventListener("click", () => saveLoadout(c, { boots: b }, btn));
           return btn;
         }))
