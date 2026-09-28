@@ -45,6 +45,12 @@ module.exports = {
       error_file: "logs/error.log",
       time: true, // timestamp every log line
       max_memory_restart: "500M",
+      // Graceful stops on Windows: pm2's usual stop signal just kills a process there, so it sends a
+      // "shutdown" message instead (index.js listens for it), then waits up to kill_timeout for the
+      // server to finish in-flight requests, write its buffered health logs and fold the WAL back into
+      // game.db. (pm2's default wait is 1.6 s; index.js gives up by itself after 10 s.)
+      shutdown_with_message: true,
+      kill_timeout: 12000,
     },
     {
       // The front door Cloudflare talks to (port 3100). Never restarted by a deploy: while the

@@ -8,3 +8,5 @@ tests/render_target.js
 .token_secret
 # Production secrets (TOKEN_SECRET/ADMIN_TOKEN) -- lives only in the prod checkout, see CLAUDE.md
 .env.production
+# Rolling health logs (diagnostics.js) -- per server, never committed
+/logs/

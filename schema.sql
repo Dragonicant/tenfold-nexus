@@ -153,6 +153,15 @@ CREATE INDEX IF NOT EXISTS idx_teams_user ON teams(user_id);
 -- One row per resolved battle, for history/audit -- the full turn log is stored as JSON text
 -- (matches the shape capture_battle.js already produces) so a real client can replay it later
 -- without needing to re-simulate anything.
+-- Daily gameplay totals (diagnostics.js): one row per UTC day and counter, e.g. ("2026-09-28",
+-- "campaign.t3.l7.wins", 41). Aggregates only -- nothing here identifies a player.
+CREATE TABLE IF NOT EXISTS daily_stats (
+  day TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, key)
+);
+
 CREATE TABLE IF NOT EXISTS battles (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id),

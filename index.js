@@ -1,7 +1,8 @@
 const express = require("express");
 const compression = require("compression");
 const { run, get, all, transaction, db, sqlClock, sqlStats, SLOW_SQL_MS, startBackgroundCheckpoints, checkpointStats } = require("./db.js");
-const { hashPassword, verifyPassword, signToken, requireAuth, GUEST_TOKEN_TTL_MS } = require("./auth.js");
+const { hashPassword, verifyPassword, signToken, verifyToken, requireAuth, GUEST_TOKEN_TTL_MS } = require("./auth.js");
+const diag = require("./diagnostics.js"); // rolling health logs, disk/GC probes, daily gameplay totals
 const { runBattle, runBattleFromTeams, replayBattleFromLog, instantiateSide, mirrorBattleResult } = require("./game/battleEngine.js");
 const { generateCampaignLevelTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
 const { LADDER_DROPS, BANK_PUSH_UNLOCK_LEVEL, TICK_INTERVAL_MS, MAX_CATCHUP_MS, MAX_CATCHUP_STEPS, streakReward, POLICIES, isPolicyUnlocked, decidePolicyAction } = require("./game/ladderStreaks.js");
@@ -75,7 +76,7 @@ app.use((req, res, next) => {
 // anonymous caller can ask for (read + gzip the whole page), so a loop fetching "/" could otherwise
 // keep the CPU busy on its own. 600 a minute is far above a player reloading (~15 files a load)
 // on top of the dashboard's own polling. See rateLimiter below.
-app.use(rateLimiter({ windowMs: 60_000, max: 600 }));
+app.use(rateLimiter({ name: "everything", windowMs: 60_000, max: 600 }));
 // gzip/deflate every response over ~1KB (compression's own default threshold) -- JSON API
 // responses and the static JS/HTML below all compress well (repetitive keys, plain text), and
 // this is the origin-to-Cloudflare-Tunnel leg specifically, which Cloudflare's own automatic
@@ -160,7 +161,7 @@ function isExemptLocalCaller(req) {
   if (req.headers["cf-connecting-ip"]) return false;
   return req.ip === "127.0.0.1" || req.ip === "::1" || req.ip === "::ffff:127.0.0.1";
 }
-function rateLimiter({ windowMs, max, message }) {
+function rateLimiter({ name = "unnamed", windowMs, max, message }) {
   const hits = new Map(); // key -> { count, resetAt }
   setInterval(() => {
     const now = Date.now();
@@ -176,14 +177,17 @@ function rateLimiter({ windowMs, max, message }) {
       hits.set(key, entry);
     }
     entry.count += 1;
-    if (entry.count > max) return res.status(429).json({ error: message || "Too many requests -- try again in a bit" });
+    if (entry.count > max) {
+      diag.count(`ratelimit.${name}`);
+      return res.status(429).json({ error: message || "Too many requests -- try again in a bit" });
+    }
     next();
   };
 }
 // Generous -- sized to comfortably clear the client's own steady-state polling (chat every 3s,
 // the ladder-streak decision box every 5s, each firing 1-3 requests) even across a few open tabs,
 // while still catching a runaway script or scraper. Applied to everything.
-app.use(rateLimiter({ windowMs: 60_000, max: 300 }));
+app.use(rateLimiter({ name: "api", windowMs: 60_000, max: 300 }));
 // Requests currently being handled -- the offline catch-up worker (see runOfflineCatchupWorker) only
 // runs while this is 0. Registered before every route so it sees all of them.
 let inFlightRequests = 0;
@@ -198,11 +202,11 @@ app.use((req, res, next) => {
 // Much stricter, and only on signup/login: scrypt is deliberately slow (see auth.js), so these
 // are the most expensive requests in the app to let someone spam, and a real player has no
 // reason to hit either more than a handful of times a minute.
-const authLimiter = rateLimiter({ windowMs: 15 * 60_000, max: 20, message: "Too many attempts -- wait a few minutes before trying again" });
+const authLimiter = rateLimiter({ name: "auth", windowMs: 15 * 60_000, max: 20, message: "Too many attempts -- wait a few minutes before trying again" });
 // Guest accounts are free to create, so creation is capped per connection -- a real person needs one.
 // 3 a day: enough for a household sharing a connection, too few to farm accounts (each abandoned guest
 // with auto-repeat running costs up to a day of simulated fights before the offline limit stops it).
-const guestLimiter = rateLimiter({ windowMs: 24 * 60 * 60_000, max: 3, message: "Too many guest accounts from here today -- try again tomorrow, or create a normal account" });
+const guestLimiter = rateLimiter({ name: "guest", windowMs: 24 * 60 * 60_000, max: 3, message: "Too many guest accounts from here today -- try again tomorrow, or create a normal account" });
 
 // ---- Operational metrics + the /admin dashboard. In-memory and per-process, like the rate limiter above; a
 // restart resets it, which is fine for a live "is it healthy right now" view, not meant to be a
@@ -232,17 +236,23 @@ const stalls = [];
 const loopDelay = require("perf_hooks").monitorEventLoopDelay({ resolution: 20 });
 loopDelay.enable();
 {
-  let expected = Date.now() + STALL_TICK_MS, sqlAtLastTick = sqlClock.totalMs;
+  let expected = Date.now() + STALL_TICK_MS, sqlAtLastTick = sqlClock.totalMs, gcAtLastTick = 0, catchupAtLastTick = 0;
   setInterval(() => {
     const now = Date.now(), late = now - expected;
     if (late >= STALL_MIN_MS) {
-      // sqlMs: how much of the frozen stretch was spent inside SQLite. Most of it -> the database (a
-      // slow disk, a big query); little of it -> something else held the server (CPU, GC, the machine).
-      stalls.unshift({ t: now - late, ms: late, sqlMs: Math.round(sqlClock.totalMs - sqlAtLastTick) });
+      // How the frozen stretch was spent: inside SQLite (a slow disk or a big query), in garbage
+      // collection (memory), or running away-time catch-up fights (CPU). What's left is none of those
+      // -- the machine itself (another program, the OS, antivirus).
+      const stall = {
+        t: now - late, ms: late, sqlMs: Math.round(sqlClock.totalMs - sqlAtLastTick),
+        gcMs: Math.round(diag.clocks.gcMs - gcAtLastTick), catchupMs: Math.round(diag.clocks.catchupMs - catchupAtLastTick),
+      };
+      stalls.unshift(stall);
       if (stalls.length > MAX_STALLS) stalls.pop();
+      diag.event("stall", stall);
     }
     expected = now + STALL_TICK_MS;
-    sqlAtLastTick = sqlClock.totalMs;
+    sqlAtLastTick = sqlClock.totalMs; gcAtLastTick = diag.clocks.gcMs; catchupAtLastTick = diag.clocks.catchupMs;
   }, STALL_TICK_MS).unref();
 }
 let catchupRingsSimulated = 0; // total rings settleAccount has worked off -- for the slow log's breakdown
@@ -255,6 +265,14 @@ let intervalReqCount = 0, intervalLatencyMs = 0, interval4xx = 0, interval5xx = 
 app.use((req, res, next) => {
   const startedAt = process.hrtime.bigint();
   const sqlAtStart = sqlClock.totalMs, stepsAtStart = catchupRingsSimulated;
+  // Server-Timing: the browser's network tab shows each response's database and total server time.
+  const writeHead = res.writeHead;
+  res.writeHead = function (...args) {
+    if (!res.headersSent && !res.getHeader("Server-Timing")) {
+      res.setHeader("Server-Timing", `db;dur=${(sqlClock.totalMs - sqlAtStart).toFixed(1)}, app;dur=${(Number(process.hrtime.bigint() - startedAt) / 1e6).toFixed(1)}`);
+    }
+    return writeHead.apply(this, args);
+  };
   res.on("finish", () => {
     const ms = Number(process.hrtime.bigint() - startedAt) / 1e6;
     metrics.requestCount++;
@@ -280,6 +298,7 @@ app.use((req, res, next) => {
       };
       metrics.slow.unshift(entry);
       if (metrics.slow.length > MAX_SLOW_LOG) metrics.slow.pop();
+      diag.event("slow", entry);
       console.warn(`[slow] ${entry.ms}ms ${entry.method} ${entry.route} -> ${entry.status} (sql ${entry.sqlMs}ms, ${entry.rings} rings)${entry.userId ? ` user ${entry.userId}` : ""}`);
     }
   });
@@ -360,7 +379,26 @@ app.get("/admin/metrics", requireAdmin, (req, res) => {
     checkpoints: checkpointStats,
     history: metrics.history,
     db: collectDbStats(),
+    clientErrors: diag.clientErrors.slice(0, 25),
   });
+});
+
+// Uncaught errors from players' browsers (public/errorReporter.js). No login needed -- a crash on the
+// login screen matters too -- but a valid token links the report to the player's id. Truncated,
+// and rate-limited per connection so a looping error can't flood it.
+const clientErrorLimiter = rateLimiter({ name: "client_error", windowMs: 60 * 60_000, max: 30, message: "Too many error reports" });
+app.post("/client-error", clientErrorLimiter, (req, res) => {
+  const b = req.body || {};
+  const str = (v, n) => (typeof v === "string" ? v : "").slice(0, n);
+  const message = str(b.message, 500);
+  if (!message) return res.status(400).json({ error: "message is required" });
+  const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || "");
+  const payload = bearer ? verifyToken(bearer[1]) : null;
+  diag.recordClientError({
+    t: Date.now(), message, source: str(b.source, 300), stack: str(b.stack, 2000), page: str(b.page, 100),
+    browser: str(req.headers["user-agent"], 200), userId: payload ? payload.userId : null,
+  });
+  res.status(204).end();
 });
 
 // One JSON file with everything useful for diagnosing server health, downloaded from /admin ("Download
@@ -405,8 +443,73 @@ app.get("/admin/health-report", requireAdmin, (req, res) => {
     checkpoints: checkpointStats,
     history: metrics.history,
     errors: metrics.errors,
+    clientErrors: diag.clientErrors,
+    persisted: persistedDiagnostics(),
+    gameplay: gameplaySummary(),
   });
 });
+
+// The last REPORT_LOG_DAYS days from the rolling log files (diagnostics.js) -- survives restarts,
+// unlike everything above, which only covers the time since this process started.
+const REPORT_LOG_DAYS = 7;
+function persistedDiagnostics() {
+  const events = diag.readRecentEvents(REPORT_LOG_DAYS);
+  const of = (...types) => events.filter((e) => types.includes(e.type));
+  return {
+    days: REPORT_LOG_DAYS,
+    note: "snapshots: one per minute (requests, sqlMs, catch-up fights, event-loop p99/max, GC, disk probe ms, memory). stalls: gcMs/sqlMs/catchupMs say where each frozen stretch went; the rest is the machine.",
+    serverStartsAndStops: of("server-start", "server-stop"),
+    snapshots: of("snapshot"),
+    stalls: of("stall"),
+    slowRequests: of("slow"),
+    catchupPasses: of("catchup-pass"),
+    disk: of("disk-slow", "disk-probe-failed"),
+    gcLong: of("gc-long"),
+    clientErrors: of("client-error"),
+    adminActions: of("admin"),
+  };
+}
+
+// Gameplay over the last GAMEPLAY_DAYS days, from the daily totals (daily_stats) plus a few live
+// queries: pass rates, how far and how fast players get, which moves get used, whether new players
+// come back, and the economy. Aggregates only.
+const GAMEPLAY_DAYS = 30;
+function gameplaySummary() {
+  diag.flushStats();
+  const since = new Date(Date.now() - (GAMEPLAY_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
+  const rows = all("SELECT day, key, value FROM daily_stats WHERE day >= ? ORDER BY day", [since]);
+  const byDay = {}, total = {};
+  for (const r of rows) {
+    (byDay[r.day] = byDay[r.day] || {})[r.key] = r.value;
+    total[r.key] = (total[r.key] || 0) + r.value;
+  }
+  const rates = (prefix) => Object.keys(total).filter((k) => k.startsWith(prefix) && k.endsWith(".fights"))
+    .map((k) => { const name = k.slice(prefix.length, -".fights".length); const fights = total[k], wins = total[`${prefix}${name}.wins`] || 0; return { name, fights, wins, winRate: +(wins / fights).toFixed(3) }; });
+  const byNum = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+  const reach = Object.keys(total).filter((k) => /^reach\.tier\d+$/.test(k)).map((k) => ({ tier: +k.slice(10), players: total[k], avgHoursFromSignup: +((total[`${k}.hours`] || 0) / total[k]).toFixed(1) })).sort((a, b) => a.tier - b.tier);
+  const moves = (side) => Object.keys(total).filter((k) => k.startsWith(`move.${side}.`)).map((k) => ({ move: k.slice(`move.${side}.`.length), uses: total[k] })).sort((a, b) => b.uses - a.uses);
+  // Did new accounts come back? Per signup day: how many were still playing a day / a week later.
+  const cohorts = all(`SELECT substr(created_at, 1, 10) AS day, is_guest AS guest, COUNT(*) AS signups,
+      SUM(julianday(last_active_at) - julianday(created_at) >= 1) AS activeAfter1Day,
+      SUM(julianday(last_active_at) - julianday(created_at) >= 7) AS activeAfter7Days
+    FROM users WHERE created_at >= ? GROUP BY day, is_guest ORDER BY day`, [since]);
+  const tierSpread = all("SELECT tier, COUNT(*) AS players FROM users WHERE is_guest = 0 GROUP BY tier ORDER BY tier");
+  return {
+    days: GAMEPLAY_DAYS,
+    note: "Totals over the window. campaign names are t<tier>.l<level>; ascension brackets are steps; ladder/coinladder are <kind>.t<tier>. reach.* counts players first reaching a tier (tier 11 = the Ascension). Moves are counted per use; opponent moves include duels' other player.",
+    campaign: rates("campaign.").sort(byNum),
+    ascension: rates("ascension.").sort(byNum),
+    ladders: rates("ladder.").sort(byNum),
+    coinLadders: rates("coinladder.").sort(byNum),
+    tiersReached: reach,
+    tierSpreadNow: tierSpread,
+    playerMoves: moves("player"),
+    opponentMoves: moves("opponent"),
+    signupCohorts: cohorts,
+    totals: Object.fromEntries(Object.entries(total).filter(([k]) => !/^(campaign|ascension|ladder|coinladder|move|reach)\./.test(k))),
+    byDay,
+  };
+}
 
 // ---- GM/player-inspector routes (also /admin, gated by the same ADMIN_TOKEN). Every SELECT here lists
 // its columns explicitly rather than using * specifically to keep password_hash/password_salt
@@ -484,6 +587,7 @@ app.post("/admin/players/:id/reset-password", requireAdmin, async (req, res) => 
   const tempPassword = require("crypto").randomBytes(9).toString("base64url"); // 12 characters
   const { hash, salt } = await hashPassword(tempPassword);
   run("UPDATE users SET password_hash = ?, password_salt = ?, token_version = token_version + 1 WHERE id = ?", [hash, salt, user.id]);
+  diag.event("admin", { action: "reset-password", playerId: user.id });
   res.json({ username: user.username, tempPassword });
 });
 // Force a player to rename (e.g. a name impersonating someone): the account is renamed at once to a
@@ -501,6 +605,7 @@ app.post("/admin/players/:id/force-rename", requireAdmin, (req, res) => {
     run("UPDATE chat_messages SET username = ? WHERE user_id = ?", [placeholder, user.id]);
   });
   noteChatRename(user.id, placeholder);
+  diag.event("admin", { action: "force-rename", playerId: user.id });
   res.json({ oldName: user.username, placeholder });
 });
 
@@ -511,6 +616,7 @@ app.post("/admin/players/:id/cancel-orders", requireAdmin, (req, res) => {
   if (!user) return res.status(404).json({ error: "Player not found" });
   const open = all("SELECT * FROM market_orders WHERE user_id = ? AND status = 'open'", [user.id]);
   transaction(() => { for (const order of open) cancelOrderAndRefund(order); });
+  diag.event("admin", { action: "cancel-orders", playerId: user.id, cancelled: open.length });
   res.json({ username: user.username, cancelled: open.length });
 });
 
@@ -524,6 +630,7 @@ app.post("/admin/chat/:id/delete", requireAdmin, (req, res) => {
   const result = run("DELETE FROM chat_messages WHERE id = ?", [id]);
   if (!result.changes) return res.status(404).json({ error: "Message not found" });
   noteChatRemovals([id]); // open chats drop it on their next poll
+  diag.event("admin", { action: "delete-chat-message", messageId: id });
   res.json({ ok: true });
 });
 app.get("/admin/players/:playerId/battles/:battleId", requireAdmin, (req, res) => {
@@ -580,6 +687,7 @@ function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, resu
     // expandLeanRecord trusts the stored winner instead of the replay's "draw".
     forfeit: result.forfeit || undefined,
   };
+  diag.noteBattle(opponentKind, opponentRef, result.winner, leanRecord);
   // The history list's two lineups, stored alongside so GET /battles never reads turn_log_json.
   const { leftTeam, rightTeam } = summarizeLeanTeams(leanRecord);
   const saved = run(
@@ -744,6 +852,7 @@ app.post("/signup", authLimiter, async (req, res) => {
   const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at) VALUES (?, ?, ?, ?)", [username, hash, salt, new Date().toISOString()]);
   const userId = Number(result.lastInsertRowid);
   const token = signToken({ userId, tv: 0 });
+  diag.count("account.signup");
   res.status(201).json({ token, user: { id: userId, username, coin: 100, magic_tokens: 0, melee_tokens: 0, ranged_tokens: 0, tier: 1, level: 1 } });
 });
 
@@ -768,6 +877,7 @@ app.post("/guest", guestLimiter, async (req, res) => {
   const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at, is_guest) VALUES (?, ?, ?, ?, 1)", [username, hash, salt, new Date().toISOString()]);
   const userId = Number(result.lastInsertRowid);
   const token = signToken({ userId, tv: 0 }, GUEST_TOKEN_TTL_MS);
+  diag.count("account.guest");
   res.status(201).json({ token, user: { id: userId, username, is_guest: 1, coin: 100, magic_tokens: 0, melee_tokens: 0, ranged_tokens: 0, tier: 1, level: 1 } });
 });
 
@@ -784,6 +894,7 @@ app.post("/account/claim", authLimiter, requireAuth, async (req, res) => {
   const { hash, salt } = await hashPassword(password);
   run("UPDATE users SET username = ?, password_hash = ?, password_salt = ?, is_guest = 0 WHERE id = ?", [username, hash, salt, req.userId]);
   // A normal-length login from here on, like any other account's.
+  diag.count("account.guest_saved");
   res.json({ token: signToken({ userId: req.userId, tv: user.token_version }), username });
 });
 
@@ -819,8 +930,10 @@ app.post("/login", authLimiter, async (req, res) => {
   const user = get("SELECT * FROM users WHERE username = ?", [username || ""])
     || get("SELECT * FROM users WHERE must_rename = 1 AND previous_username = ? COLLATE NOCASE", [username || ""]);
   if (!user || !(await verifyPassword(password || "", user.password_hash, user.password_salt))) {
+    diag.count("login.failed");
     return res.status(401).json({ error: "Invalid username or password" });
   }
+  diag.count("login.ok");
   const token = signToken({ userId: user.id, tv: user.token_version });
   res.json({ token, user: { id: user.id, username: user.username, coin: user.coin, magic_tokens: user.magic_tokens, melee_tokens: user.melee_tokens, ranged_tokens: user.ranged_tokens, tier: user.tier, level: user.level } });
 });
@@ -884,6 +997,7 @@ app.post("/characters", requireAuth, (req, res) => {
     [req.userId, cls, aff, boots || "Power", req.body.slot3 || null, req.body.slot4 || null, req.body.special || null, slotPosition]
   );
   const character = get("SELECT * FROM characters WHERE id = ?", [Number(result.lastInsertRowid)]);
+  diag.count(hasAnyCharacter ? `recruit.${aff}` : `starter.${aff}`);
   res.status(201).json({ character });
 });
 
@@ -977,6 +1091,7 @@ app.post("/characters/:id/levelup", requireAuth, (req, res) => {
   }
   run("UPDATE characters SET level = level + 1 WHERE id = ?", [req.params.id]);
   const updatedUser = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
+  diag.count("levelup");
   res.json({ character: get("SELECT * FROM characters WHERE id = ?", [req.params.id]), tokens: updatedUser });
 });
 
@@ -1217,6 +1332,14 @@ function campaignAttemptIllegality(userId, user) {
 // Called after any campaign WIN (auto-resolved or manual) with the pre-fight `user` row: if that
 // fight was a tier boss (level 10), stamps the account's first clear of that tier for /admin.
 // INSERT OR IGNORE -- only the first clear counts; re-beating the Tier 10 boss changes nothing.
+// A campaign win that moved the player up a tier (or into the Ascension, tier 11): counted per tier,
+// with the hours since signup summed alongside so the report can show the average time to get there.
+function noteTierReached(user, newTier) {
+  if (newTier <= user.tier) return;
+  diag.count(`reach.tier${newTier}`);
+  const hours = (Date.now() - Date.parse(String(user.created_at).replace(" ", "T") + "Z")) / 3600_000;
+  if (Number.isFinite(hours)) diag.count(`reach.tier${newTier}.hours`, hours);
+}
 function recordBossClear(userId, user) {
   if (!isCampaignBoss(user.tier, user.level)) return;
   run("INSERT OR IGNORE INTO boss_clears (user_id, tier) VALUES (?, ?)", [userId, user.tier]);
@@ -1258,6 +1381,7 @@ function runCampaignBattle(userId, user, atMs) {
     // raised to, see /characters/:id/levelup below.
     run(CAMPAIGN_WIN_SQL, [coinAwarded, newTier, newLevel, newTier, newLevel, new Date(atMs).toISOString(), userId]);
     recordBossClear(userId, user);
+    noteTierReached(user, newTier);
   }
   startCooldown(userId, atMs);
   return { battleId, winner: result.winner, turns: result.turns, log: result.log, record, coinAwarded, tier: newTier, level: newLevel, opponentAff, teammatesGranted };
@@ -1530,7 +1654,9 @@ function settleAccount(userId, maxSteps = REQUEST_CATCHUP_STEPS) {
       const deadlineMs = Date.parse(streakRow.decision_deadline);
       if (deadlineMs > nowMs) return; // ring still running
       const action = streakRow.pending_intent === "push" ? "push" : decidePolicyAction(user, streakRow.depth);
+      const t = performance.now();
       applyStreakDecision(userId, user, streakRow, action, deadlineMs);
+      diag.clocks.catchupMs += performance.now() - t;
       catchupRingsSimulated++;
       continue;
     }
@@ -1545,7 +1671,9 @@ function settleAccount(userId, maxSteps = REQUEST_CATCHUP_STEPS) {
         run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL, repeat_notice = ? WHERE id = ?", [JSON.stringify({ reason: "offline_limit" }), userId]);
         return;
       }
+      const t = performance.now();
       fireQueuedFreshAction(userId, user, JSON.parse(user.queued_action_json), cooldownEndsMs);
+      diag.clocks.catchupMs += performance.now() - t;
       catchupRingsSimulated++;
     } else {
       run("UPDATE users SET cooldown_ends_at = NULL WHERE id = ?", [userId]); // ring just clears
@@ -1570,6 +1698,8 @@ async function runOfflineCatchupWorker() {
   if (offlineWorkerRunning) return;
   offlineWorkerRunning = true;
   const yieldToRequests = () => new Promise((r) => setImmediate(r));
+  const passStart = Date.now(), ringsAtStart = catchupRingsSimulated, catchupMsAtStart = diag.clocks.catchupMs;
+  const players = new Set();
   try {
     // Round-robin: one small slice per overdue player per round, oldest backlog first, so one
     // player with a huge backlog can't starve everyone else's. Bounded per pass; the next pass
@@ -1580,12 +1710,16 @@ async function runOfflineCatchupWorker() {
       if (!due.length) break;
       for (const { id } of due) {
         while (inFlightRequests > 0) await new Promise((r) => setTimeout(r, 25)); // requests first
+        players.add(id);
         try { settleAccount(id, OFFLINE_SLICE_STEPS); } catch (e) { console.error("[offline catch-up]", e); recordError(e, { method: "TIMER", path: "offline catch-up" }); }
         await yieldToRequests();
       }
     }
   } finally {
     offlineWorkerRunning = false;
+    const fights = catchupRingsSimulated - ringsAtStart;
+    // fightMs: time actually fighting; wallMs also includes waiting for requests to finish first.
+    if (fights) diag.event("catchup-pass", { fights, players: players.size, fightMs: Math.round(diag.clocks.catchupMs - catchupMsAtStart), wallMs: Date.now() - passStart });
   }
 }
 setInterval(() => { runOfflineCatchupWorker(); }, 15_000).unref();
@@ -1933,6 +2067,7 @@ app.post("/battle/manual/action", requireAuth, (req, res) => {
     // raised to, see /characters/:id/levelup below.
     run(CAMPAIGN_WIN_SQL, [coinAwarded, newTier, newLevel, newTier, newLevel, new Date().toISOString(), req.userId]);
         recordBossClear(req.userId, user);
+        noteTierReached(user, newTier);
       }
     } else if (session.meta.mode === "coin") {
       if (winner === "L") { // coin only on a win (the tokens were already spent when the battle started)
@@ -2045,6 +2180,7 @@ app.post("/duel/challenges", requireAuth, requireFullAccount, (req, res) => {
       challengerId: me.id, challengerName: me.username, challengerCharacterIds: characterIds,
       targetId: target.id, targetName: target.username, tier, teamSize,
     });
+    diag.count("duel.challenge");
     res.status(201).json({ challenge });
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -2218,6 +2354,7 @@ app.post("/chat/messages", requireAuth, requireFullAccount, (req, res) => {
 
   const user = get("SELECT username FROM users WHERE id = ?", [req.userId]);
   const saved = run("INSERT INTO chat_messages (user_id, username, body) VALUES (?, ?, ?)", [req.userId, user.username, body]);
+  diag.count("chat.message");
   const message = get("SELECT id, user_id, username, body, created_at FROM chat_messages WHERE id = ?", [Number(saved.lastInsertRowid)]);
   res.status(201).json({ message });
 });
@@ -2269,6 +2406,7 @@ function matchOrder(order) {
       "INSERT INTO market_trades (token_type, price, quantity, buy_order_id, sell_order_id, buyer_id, seller_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
       [order.token_type, execPrice, fillQty, buyOrderId, sellOrderId, buyerId, sellerId]
     );
+    diag.count("market.trade"); diag.count("market.tokens_traded", fillQty);
     order.remaining -= fillQty;
   }
 
@@ -2327,6 +2465,7 @@ app.post("/market/orders", requireAuth, requireFullAccount, (req, res) => {
         run(`UPDATE users SET ${tokenColumn} = ${tokenColumn} - ? WHERE id = ?`, [quantity, req.userId]);
       }
 
+      diag.count(`market.order.${side}`);
       const inserted = run(
         "INSERT INTO market_orders (user_id, side, token_type, price, quantity, remaining) VALUES (?, ?, ?, ?, ?, ?)",
         [req.userId, side, tokenType, price, quantity, quantity]
@@ -2379,6 +2518,7 @@ app.post("/market/orders/:id/take", requireAuth, requireFullAccount, (req, res) 
         "INSERT INTO market_trades (token_type, price, quantity, buy_order_id, sell_order_id, buyer_id, seller_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
         [order.token_type, order.price, qty, order.side === "buy" ? order.id : null, order.side === "sell" ? order.id : null, buyerId, sellerId]
       );
+      diag.count("market.trade"); diag.count("market.tokens_traded", qty);
       return { tokenType: order.token_type, price: order.price, quantity: qty, side: order.side === "sell" ? "buy" : "sell" };
     });
     const user = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
@@ -2496,6 +2636,7 @@ app.post("/account/delete", requireAuth, async (req, res) => {
     return res.status(401).json({ error: "Password is incorrect" });
   }
   deleteAccountData(req.userId);
+  diag.count("account.deleted");
   res.json({ ok: true });
 });
 
@@ -2507,7 +2648,7 @@ function cleanupIdleGuests() {
   for (const { id } of stale) {
     try { deleteAccountData(id); } catch (e) { console.error(`Guest cleanup failed for user ${id}:`, e); }
   }
-  if (stale.length) console.log(`Guest cleanup: deleted ${stale.length} idle guest account(s)`);
+  if (stale.length) { console.log(`Guest cleanup: deleted ${stale.length} idle guest account(s)`); diag.count("account.guest_expired", stale.length); }
   return stale.length;
 }
 cleanupIdleGuests();
@@ -2592,6 +2733,33 @@ function backfillBattleSummaries() {
 
 if (require.main === module) {
   backfillBattleSummaries();
+  // Rolling health logs, probes and gameplay totals (diagnostics.js). The minute snapshot's fields:
+  let prev = { req: 0, sql: 0, catchupMs: 0, rings: 0, s4: 0, s5: 0 };
+  diag.start({
+    get, run, transaction, dbPath: require("path").join(__dirname, "game.db"),
+    snapshot: () => {
+      const cur = { req: metrics.requestCount, sql: sqlClock.totalMs, catchupMs: diag.clocks.catchupMs, rings: catchupRingsSimulated, s4: metrics.statusCounts["4xx"], s5: metrics.statusCounts["5xx"] };
+      const active5min = get("SELECT COUNT(*) n FROM users WHERE last_active_at >= ?", [new Date(Date.now() - 5 * 60_000).toISOString()]).n;
+      diag.gaugeMax("players.most_active_at_once_5min", active5min);
+      const snap = {
+        requests: cur.req - prev.req, s4xx: cur.s4 - prev.s4, s5xx: cur.s5 - prev.s5, sqlMs: Math.round(cur.sql - prev.sql),
+        catchupFights: cur.rings - prev.rings, catchupMs: Math.round(cur.catchupMs - prev.catchupMs),
+        inFlight: inFlightRequests, active5min, walMb: collectDbStats().walSizeMb,
+      };
+      prev = cur;
+      return snap;
+    },
+  });
+  // Economy and population gauges for the day, every 10 minutes (the latest value per day is kept).
+  const economyGauges = () => {
+    const e = get("SELECT COUNT(*) AS players, SUM(coin) AS coin, SUM(magic_tokens) AS magic, SUM(melee_tokens) AS melee, SUM(ranged_tokens) AS ranged FROM users WHERE is_guest = 0");
+    diag.gauge("players.accounts", e.players); diag.gauge("econ.coin", e.coin || 0);
+    diag.gauge("econ.magic_tokens", e.magic || 0); diag.gauge("econ.melee_tokens", e.melee || 0); diag.gauge("econ.ranged_tokens", e.ranged || 0);
+    diag.gauge("players.active_24h", get("SELECT COUNT(*) n FROM users WHERE last_active_at >= ?", [new Date(Date.now() - 86_400_000).toISOString()]).n);
+    diag.gauge("market.open_orders", get("SELECT COUNT(*) n FROM market_orders WHERE status = 'open'").n);
+  };
+  economyGauges();
+  setInterval(economyGauges, 10 * 60_000).unref();
   // WAL checkpoints on their own thread, off the request path (see db.js).
   const checkpointWorker = startBackgroundCheckpoints();
   const servers = HOSTS.map((host) => {
@@ -2615,6 +2783,7 @@ if (require.main === module) {
   function shutdown(signal) {
     console.log(`${signal} received -- closing server`);
     server.close(async () => {
+      diag.stop(); // writes the buffered log lines and gameplay totals before the database closes
       await checkpointWorker.terminate(); // so the final checkpoint below never waits on its connection
       // Folds the WAL file back into game.db (see db.js's own PRAGMA journal_mode comment) so a
       // clean stop always leaves one self-contained file on disk, not state split across two.
@@ -2626,5 +2795,9 @@ if (require.main === module) {
   }
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("SIGINT", () => shutdown("SIGINT"));
+  // On Windows a process can't receive SIGINT/SIGTERM -- sending one just kills it, so none of the
+  // above would ever run under pm2. With shutdown_with_message (ecosystem.config.js), pm2 sends this
+  // message instead, and the stop is graceful there too.
+  process.on("message", (msg) => { if (msg === "shutdown") shutdown("pm2 shutdown message"); });
 }
 module.exports = { app };

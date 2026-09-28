@@ -148,6 +148,8 @@
           <div class="errors" id="errors-list"><div class="empty">No errors recorded this run.</div></div>
           <h3 style="margin-top:18px">Slow requests</h3>
           <div class="errors" id="slow-list"><div class="empty">No slow requests this run.</div></div>
+          <h3 style="margin-top:18px">Browser errors</h3>
+          <div class="errors" id="client-errors-list"><div class="empty">No browser errors reported this run.</div></div>
         </div>
       </div>
     </div>
@@ -177,6 +179,7 @@
   </main>
 </div>
 
+<script src="errorReporter.js"></script>
 <script>
 const TOKEN_KEY = "pbbg_admin_token";
 let token = localStorage.getItem(TOKEN_KEY);
@@ -357,6 +360,19 @@ function render(data) {
           ${s.sqlMs != null ? `<div class="msg">database ${s.sqlMs}ms · ${s.rings} missed ring${s.rings === 1 ? "" : "s"} simulated</div>` : ""}
         </div>`).join("")
     : `<div class="empty">No requests over ${data.slowThresholdMs || 500}ms this run.</div>`;
+
+  // Uncaught errors players' browsers reported (public/errorReporter.js), newest first.
+  const clientList = document.getElementById("client-errors-list");
+  const clientErrors = data.clientErrors || [];
+  clientList.innerHTML = clientErrors.length
+    ? clientErrors.map((c) => `
+        <div class="error-row">
+          <span class="time">${fmtTime(c.t)}</span>
+          <span class="path">${esc(c.page)}${c.userId ? ` · user ${c.userId}` : ""} · ${esc(c.source)}</span>
+          <div class="msg">${esc(c.message)}</div>
+          <div class="msg" style="opacity:.6">${esc(c.browser)}</div>
+        </div>`).join("")
+    : `<div class="empty">No browser errors reported this run.</div>`;
 }
 
 let pollTimer = null;
