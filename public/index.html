@@ -3967,6 +3967,7 @@ function renderDashboard(user) {
         swatch.disabled = true;
         try {
           await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: null }) });
+          createError.classList.remove("show"); // e.g. the "team is full" note, now resolved
           await refreshAll();
         } catch (err) {
           createError.textContent = err.message;
@@ -4006,12 +4007,15 @@ function renderDashboard(user) {
           } else if (nextFreeSlot !== null) {
             await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: nextFreeSlot }) });
           } else {
-            // No free slot -- swap in for whoever's occupying slot 0 (the only slot at Tier 1,
-            // and the predictable choice at any tier); the server benches them in the same step.
-            // This is the only way to bring in a benched character (e.g. an early-game-track
-            // teammate, see game/earlyGameTrack.js) once the roster is already full for the tier.
-            await api(`/characters/${c.id}/activate`, { method: "POST", body: JSON.stringify({ slotPosition: 0 }) });
+            // Team already full: nothing changes. Silently benching someone to make room (it used to
+            // swap out slot 0) put players' main fighters on the bench without asking; removing one
+            // is a click on them in the team strip above.
+            createError.textContent = STRINGS.roster.teamFull;
+            createError.classList.add("show");
+            toggleBtn.disabled = false;
+            return;
           }
+          createError.classList.remove("show"); // a roster change went through -- any earlier message is stale
           await refreshAll();
         } catch (err) {
           createError.textContent = err.message;

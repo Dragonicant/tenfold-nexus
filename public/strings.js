@@ -364,6 +364,7 @@ const STRINGS = {
     removeFromTeamTitle: (name) => `Remove ${name} from the team`,
     removeFromTeamLabel: "✕ Remove",
     activateButton: "Activate",
+    teamFull: "Your team is full. Remove a fighter from the team first (click them in the team strip).",
     benched: "Benched",
     activeSlot: (slot) => `Active (slot ${slot})`,
     createCharacter: "Create Character",
