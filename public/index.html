@@ -467,6 +467,39 @@
   .sidebar.collapsed .sidebar-panel { width: 0; padding: 16px 0; opacity: 0; pointer-events: none; }
   .sidebar.left { border-right: 1px solid var(--border); }
   .sidebar.right { border-left: 1px solid var(--border); }
+  /* Phones (isPhoneLayout, same 700px line): a sidebar opens OVER the page instead of squeezing the
+     middle to nothing, both start closed, and each rail is a wider strip with a visible tab in the
+     lower third of the screen, where a thumb reaches. */
+  @media (max-width: 700px) {
+    .app-body { position: relative; }
+    .sidebar-resize-handle { display: none; }
+    .sidebar-rail { width: 34px; align-items: flex-end; padding-bottom: 28vh; }
+    .sidebar-rail .icon {
+      font-size: 1rem; padding: 18px 8px; border-radius: 8px; color: var(--amber);
+      background: var(--panel2); border: 1px solid var(--border);
+    }
+    .sidebar .sidebar-panel {
+      position: absolute; top: 0; bottom: 0; z-index: 40;
+      width: min(300px, calc(100vw - 80px)) !important; box-shadow: 0 0 24px rgba(0, 0, 0, 0.6);
+    }
+    .sidebar.left .sidebar-panel { left: 34px; }
+    .sidebar.right .sidebar-panel { right: 34px; }
+    .sidebar.collapsed .sidebar-panel { width: 0 !important; box-shadow: none; }
+    /* Header: logo, cooldown ring and Log out on one row, the four balances sharing a row under it. */
+    .app-header { flex-wrap: wrap; gap: 8px; padding: 8px 10px; }
+    .app-header .identity { order: 1; }
+    .cooldown-widget { order: 2; }
+    .header-actions { order: 3; margin-left: auto; }
+    .header-stats { order: 4; flex-basis: 100%; flex-shrink: 1; gap: 6px; }
+    .header-stat { flex: 1; min-width: 0; padding: 4px 6px; }
+    .header-stat .label { font-size: 0.55rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Campaign tracks: smaller stops so ten of them (or the Ascension's window) fit across a phone. */
+    .campaign-stop { width: 22px; height: 22px; font-size: 0.62rem; }
+    .campaign-stop.boss { width: 30px; height: 30px; }
+    .campaign-stop.endless { width: 38px; height: 30px; font-size: 1.1rem; }
+    .campaign-link { min-width: 3px; }
+    .app-center .app-main { padding: 12px 6px; }
+  }
 
   .app-center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   /* Ambient background: a triangular tessellation built from the same nested-triangle geometry
@@ -1405,13 +1438,18 @@ function sectionLabel(iconName, text) {
 // override any custom width the user dragged to, then restore it on expand. Inline style always
 // beats a CSS class rule, so the collapse toggle can't just rely on the .collapsed CSS rule once
 // a drag has set an inline width -- it has to explicitly clear/restore that inline style itself.
+// Phone-sized screen: the sidebars become overlays that start closed (see the max-width: 700px CSS
+// block next to .sidebar). Checked live, so rotating a phone or resizing a window follows along.
+const isPhoneLayout = () => window.matchMedia("(max-width: 700px)").matches;
 function sidebarToggle(side, sidebarEl) {
   const panelEl = sidebarEl.querySelector(".sidebar-panel");
   const widthKey = `pbbg_sidebar_${side}_width`;
   const collapsedKey = `pbbg_sidebar_${side}_collapsed`;
   const MIN_WIDTH = 200, MAX_WIDTH = 480;
   let width = parseInt(localStorage.getItem(widthKey), 10) || 280;
-  let collapsed = localStorage.getItem(collapsedKey) === "true";
+  // On a phone both panels always start closed, and opening/closing them there isn't saved -- so a
+  // phone visit never changes how the same browser lays things out on a big screen.
+  let collapsed = isPhoneLayout() || localStorage.getItem(collapsedKey) === "true";
 
   function applyWidth() { panelEl.style.width = collapsed ? "" : `${width}px`; }
   if (collapsed) sidebarEl.classList.add("collapsed");
@@ -1421,13 +1459,15 @@ function sidebarToggle(side, sidebarEl) {
   const glyph = el("span", { class: "icon", html: glyphFor(collapsed) });
   const rail = el("div", { class: "sidebar-rail" }, [glyph]);
   rail.title = collapsed ? STRINGS.sidebar.expandPanelTitle(side) : STRINGS.sidebar.collapsePanelTitle(side);
-  rail.addEventListener("click", () => {
-    collapsed = sidebarEl.classList.toggle("collapsed");
-    localStorage.setItem(collapsedKey, String(collapsed));
+  function setCollapsed(c) {
+    collapsed = c;
+    sidebarEl.classList.toggle("collapsed", c);
+    if (!isPhoneLayout()) localStorage.setItem(collapsedKey, String(c));
     applyWidth();
-    glyph.innerHTML = glyphFor(collapsed);
-    rail.title = collapsed ? STRINGS.sidebar.expandPanelTitle(side) : STRINGS.sidebar.collapsePanelTitle(side);
-  });
+    glyph.innerHTML = glyphFor(c);
+    rail.title = c ? STRINGS.sidebar.expandPanelTitle(side) : STRINGS.sidebar.collapsePanelTitle(side);
+  }
+  rail.addEventListener("click", () => setCollapsed(!collapsed));
 
   const resizeHandle = el("div", { class: "sidebar-resize-handle" });
   let dragging = false, startX = 0, startWidth = 0;
@@ -1461,7 +1501,7 @@ function sidebarToggle(side, sidebarEl) {
     window.removeEventListener("mouseup", onUp);
   });
 
-  return { rail, resizeHandle };
+  return { rail, resizeHandle, collapse: () => { if (!collapsed) setCollapsed(true); } };
 }
 
 // ---------------- Standardized tutorial popup: a real modal (dims and blocks the rest of the
@@ -3816,6 +3856,11 @@ function renderDashboard(user) {
   rightSidebar.insertBefore(rightControls.resizeHandle, rightSidebar.firstChild);
   rightSidebar.appendChild(rightControls.rail);
 
+  // Phones only: picking anything in the left menu closes it (the screen it opened is behind it), and
+  // tapping the page itself closes whichever panel is open over it.
+  leftSidebar.addEventListener("click", (e) => { if (isPhoneLayout() && e.target.closest(".nav-btn")) leftControls.collapse(); });
+  const closeSidebarsOnPhone = () => { if (isPhoneLayout()) { leftControls.collapse(); rightControls.collapse(); } };
+
   const shell = el("div", { class: "app-shell" }, [
     el("div", { class: "app-header" }, [
       el("div", { class: "identity" }, [
@@ -3842,7 +3887,7 @@ function renderDashboard(user) {
     ]) : null,
     el("div", { class: "app-body" }, [
       leftSidebar,
-      el("div", { class: "app-center" }, [
+      el("div", { class: "app-center", onclick: closeSidebarsOnPhone }, [
         el("div", { class: "app-main" }, [
           activityView,
           campaignPanel,
