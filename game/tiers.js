@@ -3,11 +3,11 @@
 // Tier n is the n-th block of ten campaign levels; level 10 of every tier is a boss. Team size
 // follows the tier only up to five: every tier from 5 on fields 5v5 (see teamSizeForTier).
 //
-// The campaign never ends. Tiers 1-10 climb ten enemy levels a tier, up to the Tier 10 boss at level
-// 100 -- the highest a character can be raised. Past that, each further tier's enemies are just ONE
-// level higher than the last's (Tier 11 = 101, Tier 12 = 102, ...), while fighters stay at 100.
+// The campaign never ends. Enemy level climbs one per campaign level the whole way: the Tier 10 boss
+// is level 100 -- the highest a character can be raised -- and the next fight is 101, 102, ... while
+// fighters stay at 100. The page names the tiers past 10 differently (strings.js's tiers.name).
 
-const LAST_CURVE_TIER = 10; // the last tier on the ten-levels-a-tier curve
+const LAST_CURVE_TIER = 10; // the last tier a fighter's level can keep up with
 const MAX_TEAM_SIZE = 5;
 const MAX_CHARACTER_LEVEL = 100;
 
@@ -32,17 +32,15 @@ function advanceCampaign(tier, level) {
   return { tier: tier + 1, level: 1 };
 }
 
-// Enemy level for a campaign fight. Tiers 1-10 run continuously, 10 levels a tier: Tier 1 Level 1 = 1,
-// the Tier 1 boss = 10, Tier 2 Level 1 = 11 ... the Tier 10 boss = 100. From Tier 11 every fight in a
-// tier (boss included) is one level above the previous tier's: Tier 11 = 101, Tier 12 = 102, ...
+// Enemy level for a campaign fight, continuous across tiers, one per level: Tier 1 Level 1 = 1, the
+// Tier 1 boss = 10, Tier 2 Level 1 = 11 ... the Tier 10 boss = 100, then 101, 102, ... with no end.
 function campaignEnemyLevel(tier, level) {
-  return tier <= LAST_CURVE_TIER ? (tier - 1) * 10 + level : MAX_CHARACTER_LEVEL + (tier - LAST_CURVE_TIER);
+  return (tier - 1) * 10 + level;
 }
-// Ladder opponents level with the tier too (depth doesn't change it): Tier 1 = 1, then (tier - 1) * 10
-// up to Tier 10 = 90, and one level a tier after that (Tier 11 = 91, ...), like the campaign.
+// Ladder opponents level with the tier too (depth doesn't change it): Tier 1 = level 1, then
+// (tier - 1) * 10. index.html keeps its own copy for the ladder cards.
 function ladderEnemyLevel(tier) {
-  if (tier === 1) return 1;
-  return tier <= LAST_CURVE_TIER ? (tier - 1) * 10 : (LAST_CURVE_TIER - 1) * 10 + (tier - LAST_CURVE_TIER);
+  return tier === 1 ? 1 : (tier - 1) * 10;
 }
 
 // Recruiting a NEW fighter (a second character onward) costs coin, and only opens once the Tier 1

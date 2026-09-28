@@ -17,6 +17,14 @@
 //     ${...} parts are the only bits that have to stay put.
 // ---------------------------------------------------------------------------------------------
 const STRINGS = {
+  // How a tier is named anywhere on the page. Tiers 1-10 are "Tier N"; past the Tier 10 boss (the
+  // level-100 wall a fighter's own level stops at) they take the endless name instead: Tier 11 is
+  // "<endless> 1", Tier 12 "<endless> 2", ... Change `endless` to rename them (and the Guide's "Tiers and the campaign" entry, which names it too).
+  tiers: {
+    endless: "Ascension",
+    name: (tier) => (Number(tier) <= 10 ? `Tier ${tier}` : `${STRINGS.tiers.endless} ${Number(tier) - 10}`),
+  },
+
   // Pre-login landing hero (landingHero() in index.html).
   landing: {
     kicker: "PBBG PvP Monster Battler",
@@ -107,7 +115,7 @@ const STRINGS = {
 
   battle: {
     sectionLabel: "Battle",
-    tierLevel: (tier, level) => `Tier ${tier}, Level ${level}`,
+    tierLevel: (tier, level) => `${STRINGS.tiers.name(tier)}, Level ${level}`,
     fightCampaign: "Fight Campaign",
     // A manual battle picked while the ring runs is held by the page and starts when the ring ends.
     manualQueuedKind: (label) => `Manual ${label}`,
@@ -146,7 +154,7 @@ const STRINGS = {
       const campaignMatch = kind === "campaign" && ref.match(/^tier(\d+)_level(\d+)$/);
       if (campaignMatch) {
         const [, tier, level] = campaignMatch;
-        return (tier === "1" ? `Campaign Level ${level}` : `Campaign Tier ${tier}, Level ${level}`) + " — ";
+        return (tier === "1" ? `Campaign Level ${level}` : `Campaign ${STRINGS.tiers.name(tier)}, Level ${level}`) + " — ";
       }
       // Streak kinds look like "ladder_ranged_streak" (see ladder-streak-system-spec.md) --
       // stripped back down to the same "Ranged Ladder" label the old single-fight ladder used,
@@ -155,7 +163,7 @@ const STRINGS = {
       // the player's own choice, so "which tier was this?" is real information on every row. The
       // ref starts with it ("tier2", or "tier2_depth1" for an auto-fired ladder fight).
       const ladderTier = (ref.match(/^tier(\d+)/) || [])[1];
-      const withTier = (label) => (ladderTier ? `${label}, Tier ${ladderTier}` : label);
+      const withTier = (label) => (ladderTier ? `${label}, ${STRINGS.tiers.name(ladderTier)}` : label);
       if (kind.startsWith("coin_")) {
         const role = kind.slice("coin_".length);
         const id = `${role.charAt(0).toUpperCase()}${role.slice(1)}`; // "coin_stall" -> the Stall id
@@ -203,20 +211,20 @@ const STRINGS = {
     fights: (cls, affinities) => `You fight ${cls} teams built from ${affinities}.`,
     dropsLabel: "Drops",
     dropsToken: (token) => `${token} tokens`,
-    yourTier: (tier, enemyLevel, reward, token) => `At Tier ${tier}: ${tier}v${tier} teams, enemy level ${enemyLevel}. Each win pays ${reward} ${token} ${reward === 1 ? "token" : "tokens"}.`,
+    yourTier: (tier, enemyLevel, reward, token) => `At ${STRINGS.tiers.name(tier)}: ${Math.min(tier, 5)}v${Math.min(tier, 5)} teams, enemy level ${enemyLevel}. Each win pays ${reward} ${token} ${reward === 1 ? "token" : "tokens"}.`,
     manualHint: "Tick the Manual battle box in the Battle panel first to play a ladder fight turn by turn.",
     // Tier picker for the token ladders (index.html renderLadderTierPicker).
     tierPickerLabel: "Ladder tier",
-    tierOption: (t) => `Tier ${t}`,
+    tierOption: (t) => STRINGS.tiers.name(t),
   },
 
   // The Campaign screen (index.html campaignPanel; GET /campaign/preview).
   campaign: {
     navLabel: "Campaign",
     sectionLabel: "Campaign",
-    tierTitle: (tier) => `Tier ${tier}`,
+    tierTitle: (tier) => STRINGS.tiers.name(tier),
     levelSub: (level, teamSize) => `Level ${level} of 10 · ${teamSize}v${teamSize}`,
-    bossSub: (tier) => `Boss fight · beat it to reach Tier ${tier + 1}`,
+    bossSub: (tier) => `Boss fight · beat it to reach ${STRINGS.tiers.name(tier + 1)}`,
     levelStop: (l) => `Level ${l}`,
     bossStop: "Level 10: the boss",
     nextOpponent: "Next opponent",
@@ -243,7 +251,7 @@ const STRINGS = {
     cost: (n, token) => `Costs ${n} ${token} ${n === 1 ? "token" : "tokens"} per run -- spent even if you lose.`,
     have: (n, token) => `You have ${n} ${token} tokens.`,
     // Same shape as ladders.yourTier on the token ladder cards.
-    yourTier: (tier, enemyLevel, coin) => `At Tier ${tier}: ${tier}v${tier} teams, enemy level ${enemyLevel}. Each win pays ${coin} coin.`,
+    yourTier: (tier, enemyLevel, coin) => `At ${STRINGS.tiers.name(tier)}: ${Math.min(tier, 5)}v${Math.min(tier, 5)} teams, enemy level ${enemyLevel}. Each win pays ${coin} coin.`,
     locked: (tier) => `Unlocks at Tier ${tier}.`,
     runButton: (role) => `Run ${STRINGS.coinLadders.names[role] || role} Coin Ladder`,
     tokensSpent: (n, type) => `-${n} ${type} ${n === 1 ? "token" : "tokens"}`,
@@ -582,7 +590,7 @@ const STRINGS = {
     loadFailed: "Couldn't load the leaderboard.",
     empty: "No players yet.",
     rankLine: (rank, username) => `#${rank} ${username}`,
-    progressLine: (tier, level) => `Tier ${tier}, Lv ${level}`,
+    progressLine: (tier, level) => `${STRINGS.tiers.name(tier)}, Lv ${level}`,
   },
 
   // Move Compendium (a Guide topic) and the manual-battle move buttons -- both render the same
@@ -710,7 +718,7 @@ const STRINGS = {
         "Volatile, cleared when the fighter switches out or faints: Chilled, Slowed, Hamstrung, Grappled, and the buffs Haste, Berserk, Fierce, Insanity, Toughen and Invincible. A Grapple ends for both fighters.",
         "Non-volatile, kept through switching until Cleansed: Frozen, Stunned, Toxin.",
       ] },
-      { title: "Tiers and the campaign", body: "Your tier sets your team size: 1v1 at Tier 1, up to 5v5 from Tier 5. Each tier has 10 levels, with a boss at level 10. Every level's opponent is fixed and the same for every player. Tier 1's first nine levels are built around your starting fighter. From Tier 2, levels are generated, with each of the nine affinities leading one of the tier's nine levels. The campaign has no last tier: enemies gain 10 levels a tier up to the Tier 10 boss at level 100, then 1 level a tier after that, while fighters stay capped at level 100." },
+      { title: "Tiers and the campaign", body: "Your tier sets your team size: 1v1 at Tier 1, up to 5v5 from Tier 5. Each tier has 10 levels, with a boss at level 10. Every level's opponent is fixed and the same for every player. Tier 1's first nine levels are built around your starting fighter. From Tier 2, levels are generated, with each of the nine affinities leading one of the tier's nine levels. The campaign has no last tier: after the Tier 10 boss come Ascension 1, 2, 3 and on, with enemies still one level higher every level, while fighters stay capped at level 100." },
       { title: "Farming the ladders", body: "Each farming ladder fights one class. The Magic ladder drops Melee tokens, the Melee ladder drops Ranged, and the Ranged ladder drops Magic. Past Tier 1, you can pick any tier you've cleared." },
       { title: "Coin ladders", body: "From Tier 2, three coin ladders turn tokens into coin. Each fights a role team whose members change every run. Fortress takes Melee tokens, Juggernaut takes Ranged, and Tempest takes Magic. A run costs as many tokens as one token-ladder win pays, spent when the run starts. Coin is paid only on a win. Each run takes a tick. Coin ladders use the same tier as your token ladders, with Tier 2 as their lowest." },
       { title: "The token market", body: "Trade tokens with other players. Place a buy order at the most you'll pay, or a sell order at the least you'll accept. Orders match automatically against the best offer. Anything unfilled stays in the book until it fills or you cancel it, which returns what's left." },
@@ -784,10 +792,10 @@ const STRINGS = {
     event: {
       duelResult: (e) =>
         e.winner === null
-          ? `⚔ ${e.players[0]} and ${e.players[1]} fought to a draw in a Tier ${e.tier} ${e.teamSize}v${e.teamSize} duel.`
+          ? `⚔ ${e.players[0]} and ${e.players[1]} fought to a draw in a ${STRINGS.tiers.name(e.tier)} ${e.teamSize}v${e.teamSize} duel.`
           : e.forfeit
-            ? `⚔ ${e.loser} forfeited their Tier ${e.tier} ${e.teamSize}v${e.teamSize} duel to ${e.winner}.`
-            : `⚔ ${e.winner} defeated ${e.loser} in a Tier ${e.tier} ${e.teamSize}v${e.teamSize} duel!`,
+            ? `⚔ ${e.loser} forfeited their ${STRINGS.tiers.name(e.tier)} ${e.teamSize}v${e.teamSize} duel to ${e.winner}.`
+            : `⚔ ${e.winner} defeated ${e.loser} in a ${STRINGS.tiers.name(e.tier)} ${e.teamSize}v${e.teamSize} duel!`,
     },
   },
 
@@ -802,7 +810,7 @@ const STRINGS = {
     challengeIcon: "⚔",
     loadingMatchup: "Working out the format…",
     noTargetHint: "Click ⚔ next to a name in chat to challenge them.",
-    formatBanner: (tier, teamSize) => `Tier ${tier} ${teamSize}v${teamSize}`,
+    formatBanner: (tier, teamSize) => `${STRINGS.tiers.name(tier)} ${teamSize}v${teamSize}`,
     challengingHint: (name) => `Pick your team to challenge ${name}.`,
     respondingHint: (name) => `Pick your team to fight ${name}.`,
     sendButton: "Send Challenge",
@@ -816,7 +824,7 @@ const STRINGS = {
     noOutgoing: "You haven't sent a challenge.",
     incomingFrom: (name) => `${name} challenged you:`,
     // The alert card a new incoming challenge pops (index.html showDuelToast), and the background tab's title.
-    toastText: (name, tier, teamSize) => `⚔ ${name} challenged you to a Tier ${tier} ${teamSize}v${teamSize} duel`,
+    toastText: (name, tier, teamSize) => `⚔ ${name} challenged you to a ${STRINGS.tiers.name(tier)} ${teamSize}v${teamSize} duel`,
     toastExpires: (countdown) => `Expires in ${countdown}`,
     toastView: "View",
     tabTitleAlert: (title) => `⚔ Duel challenge! | ${title}`,
@@ -824,7 +832,7 @@ const STRINGS = {
     outgoingTo: (name) => `Waiting on ${name}:`,
     returnToDuelButton: "Return to your duel",
     battleSectionLabel: "Duel",
-    battleHeading: (name, tier, teamSize, turnNum) => `vs ${name} · Tier ${tier} ${teamSize}v${teamSize} · Turn ${turnNum}`,
+    battleHeading: (name, tier, teamSize, turnNum) => `vs ${name} · ${STRINGS.tiers.name(tier)} ${teamSize}v${teamSize} · Turn ${turnNum}`,
     chooseWithin: (secs) => `Your move — ${secs}s left, or the AI picks for you.`,
     waitingFor: (name, secs) => `Waiting for ${name}… (${secs}s)`,
     forfeitButton: "Forfeit Duel",

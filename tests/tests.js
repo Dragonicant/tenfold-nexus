@@ -1229,19 +1229,19 @@ for (const t of SUITE) {
 }
 
 {
-  // The endless campaign: +10 enemy levels a tier up to the Tier 10 boss (100), then +1 a tier.
+  // The endless campaign: enemy level climbs one per campaign level, past 100 with no end.
   const { advanceCampaign, campaignEnemyLevel, ladderEnemyLevel } = require("../game/tiers.js");
   const { bossTeamFor } = require("../game/bosses.js");
   check("beating the Tier 10 boss opens Tier 11", JSON.stringify(advanceCampaign(10, 10)) === JSON.stringify({ tier: 11, level: 1 }));
   check("the Tier 20 boss opens Tier 21", advanceCampaign(20, 10).tier === 21);
-  check("campaign enemies climb 10 levels a tier through Tier 10",
+  check("campaign enemies climb one level per campaign level",
     [[1, 1], [1, 10], [2, 1], [5, 7], [10, 10]].map(([t, l]) => campaignEnemyLevel(t, l)).join() === "1,10,11,47,100");
-  check("past Tier 10, every fight in a tier is one level above the last tier's",
-    [[11, 1], [11, 10], [12, 5], [30, 10]].map(([t, l]) => campaignEnemyLevel(t, l)).join() === "101,101,102,120");
-  check("a tier boss past Tier 10 is at that tier's level", bossTeamFor(11).every((f) => f.level === 101) && bossTeamFor(15).every((f) => f.level === 105));
+  check("past the Tier 10 boss they keep climbing one per level",
+    [[11, 1], [11, 10], [12, 5], [30, 10]].map(([t, l]) => campaignEnemyLevel(t, l)).join() === "101,110,115,300");
+  check("a tier boss past Tier 10 is at its level", bossTeamFor(11).every((f) => f.level === 110) && bossTeamFor(15).every((f) => f.level === 150));
   check("the Tier 10 boss is still level 100", bossTeamFor(10).every((f) => f.level === 100));
-  check("ladder enemies climb 10 a tier through Tier 10, then 1 a tier",
-    [1, 2, 10, 11, 20].map(ladderEnemyLevel).join() === "1,10,90,91,100");
+  check("ladder enemies are (tier - 1) * 10 from Tier 2 on",
+    [1, 2, 10, 11, 20].map(ladderEnemyLevel).join() === "1,10,90,100,190");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
