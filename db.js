@@ -24,6 +24,11 @@ db.exec("PRAGMA synchronous = NORMAL");
 // whatever it once grew to (it only ever reuses space otherwise).
 db.exec("PRAGMA journal_size_limit = 8388608");
 db.exec("PRAGMA busy_timeout = 5000");
+// SQLite's own page cache, per connection. The default is ~2 MB, which on a database this size means
+// almost every read of anything not touched in the last few seconds goes back to the file -- and on
+// this host, after a quiet spell Windows has often dropped the file from ITS cache too, so those
+// reads hit the disk cold. 32 MB keeps the busy tables and indexes in memory.
+db.exec("PRAGMA cache_size = -32000");
 db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
 
 // One-time migration for databases created before market_trades' FK columns were made nullable
@@ -226,6 +231,15 @@ db.exec("UPDATE characters SET slot_position = NULL WHERE slot_position IS NOT N
 // every boot; a no-op once clean.
 db.exec("UPDATE users SET level = (tier - 11) * 10 + level, tier = 11 WHERE tier > 11");
 
+// One-time migration adding battles.left_team / right_team (see schema.sql): the two lineups the
+// history list shows, stored at save time so GET /battles never has to read every battle's full
+// turn log. Rows saved before this get them filled in the first time they're listed (index.js).
+(() => {
+  const cols = db.prepare("PRAGMA table_info(battles)").all();
+  if (!cols.some((c) => c.name === "left_team")) db.exec("ALTER TABLE battles ADD COLUMN left_team TEXT");
+  if (!cols.some((c) => c.name === "right_team")) db.exec("ALTER TABLE battles ADD COLUMN right_team TEXT");
+})();
+
 // One-time migration adding battles.opponent_user_id (see schema.sql) -- a new nullable column,
 // plain ADD COLUMN is safe here, same as every other migration above.
 (function migrateBattlesOpponentUserIdColumn() {
@@ -268,18 +282,33 @@ function stmt(sql) {
 // Running total of time spent inside SQLite, for index.js's slow-request log: the difference across
 // one request says how much of it was database time (approximate if another request ran in between).
 const sqlClock = { totalMs: 0 };
-function timed(fn) {
+// Per-statement timings for the admin health report (/admin/health-report): calls, total and worst
+// time for each distinct query, plus the latest individual calls that took SLOW_SQL_MS or more. Keyed
+// by the SQL text, which never contains player data (values are always bound as ?, see stmt above).
+const SLOW_SQL_MS = 100, MAX_SLOW_SQL = 100;
+const sqlStats = { byStatement: new Map(), slow: [] };
+function timed(sql, fn) {
   const t = performance.now();
-  try { return fn(); } finally { sqlClock.totalMs += performance.now() - t; }
+  try { return fn(); } finally {
+    const ms = performance.now() - t;
+    sqlClock.totalMs += ms;
+    let s = sqlStats.byStatement.get(sql);
+    if (!s) { s = { calls: 0, totalMs: 0, maxMs: 0 }; sqlStats.byStatement.set(sql, s); }
+    s.calls++; s.totalMs += ms; if (ms > s.maxMs) s.maxMs = ms;
+    if (ms >= SLOW_SQL_MS) {
+      sqlStats.slow.unshift({ t: Date.now(), ms: Math.round(ms), sql: sql.replace(/\s+/g, " ").slice(0, 300) });
+      if (sqlStats.slow.length > MAX_SLOW_SQL) sqlStats.slow.pop();
+    }
+  }
 }
 function run(sql, params = []) {
-  return timed(() => stmt(sql).run(...params));
+  return timed(sql, () => stmt(sql).run(...params));
 }
 function get(sql, params = []) {
-  return timed(() => stmt(sql).get(...params));
+  return timed(sql, () => stmt(sql).get(...params));
 }
 function all(sql, params = []) {
-  return timed(() => stmt(sql).all(...params));
+  return timed(sql, () => stmt(sql).all(...params));
 }
 
 // Wraps fn in a real SQL transaction -- needed for anything that touches more than one row as
@@ -288,13 +317,13 @@ function all(sql, params = []) {
 // node:sqlite's calls are synchronous, so there's no concurrent-request interleaving risk within
 // one call to this -- this is purely about all-or-nothing on error, not locking.
 function transaction(fn) {
-  timed(() => db.exec("BEGIN"));
+  timed("BEGIN", () => db.exec("BEGIN"));
   try {
     const result = fn();
-    timed(() => db.exec("COMMIT"));
+    timed("COMMIT", () => db.exec("COMMIT"));
     return result;
   } catch (e) {
-    timed(() => db.exec("ROLLBACK"));
+    timed("ROLLBACK", () => db.exec("ROLLBACK"));
     throw e;
   }
 }
@@ -345,4 +374,4 @@ function startBackgroundCheckpoints({ intervalMs = Number(process.env.CHECKPOINT
   return worker;
 }
 
-module.exports = { db, run, get, all, transaction, sqlClock, startBackgroundCheckpoints, checkpointStats };
+module.exports = { db, run, get, all, transaction, sqlClock, sqlStats, SLOW_SQL_MS, startBackgroundCheckpoints, checkpointStats };

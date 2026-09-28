@@ -107,6 +107,7 @@
   <main>
 
     <div id="tab-health" class="tab-panel active">
+      <p><button class="gm-btn" id="health-report-btn">Download health report</button> <span class="meta" id="health-report-msg"></span></p>
       <div class="cards">
         <div class="card"><div class="label">Uptime</div><div class="value" id="c-uptime">&mdash;</div></div>
         <div class="card"><div class="label">Requests (total)</div><div class="value" id="c-requests">&mdash;</div></div>
@@ -187,6 +188,28 @@ function showGate(msg) { gate.style.display = "flex"; app.style.display = "none"
 function esc(s) { return String(s == null ? "" : s).replace(/</g, "&lt;"); }
 function authedFetch(path) { return fetch(path, { headers: { "X-Admin-Token": token } }); }
 function authedPost(path) { return fetch(path, { method: "POST", headers: { "X-Admin-Token": token } }); }
+
+// Saves /admin/health-report as a .json file: metrics, slow requests, per-route timings, event-loop
+// stalls and slow SQL -- for sharing when the server's been slow. No usernames or chat in it.
+document.getElementById("health-report-btn").onclick = async (e) => {
+  const msg = document.getElementById("health-report-msg");
+  e.target.disabled = true;
+  msg.textContent = "";
+  try {
+    const res = await authedFetch("/admin/health-report");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const name = (/filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "") || [])[1] || "tenfold-health.json";
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    msg.textContent = `Saved ${name}`;
+  } catch (err) {
+    msg.textContent = `Couldn't download: ${err.message}`;
+  } finally {
+    e.target.disabled = false;
+  }
+};
 
 document.getElementById("token-submit").onclick = submitToken;
 document.getElementById("token-input").addEventListener("keydown", (e) => { if (e.key === "Enter") submitToken(); });

@@ -165,7 +165,11 @@ CREATE TABLE IF NOT EXISTS battles (
   opponent_user_id INTEGER REFERENCES users(id),
   winner TEXT NOT NULL,          -- 'L' | 'R' | 'draw' (L is always the requesting user's side)
   turn_log_json TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  -- The two lineups the history list shows (JSON arrays of affinities; right_team has null for any
+  -- fighter the player never saw), stored at save time so GET /battles never reads turn_log_json.
+  left_team TEXT,
+  right_team TEXT
 );
 -- The battle history list (GET /battles) and every single-battle fetch filter by user_id --
 -- this table grows without bound (a row per fight, forever), so this is the index that matters

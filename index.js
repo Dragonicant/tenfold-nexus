@@ -1,6 +1,6 @@
 const express = require("express");
 const compression = require("compression");
-const { run, get, all, transaction, db, sqlClock, startBackgroundCheckpoints, checkpointStats } = require("./db.js");
+const { run, get, all, transaction, db, sqlClock, sqlStats, SLOW_SQL_MS, startBackgroundCheckpoints, checkpointStats } = require("./db.js");
 const { hashPassword, verifyPassword, signToken, requireAuth, GUEST_TOKEN_TTL_MS } = require("./auth.js");
 const { runBattle, runBattleFromTeams, replayBattleFromLog, instantiateSide, mirrorBattleResult } = require("./game/battleEngine.js");
 const { generateCampaignLevelTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
@@ -221,7 +221,30 @@ const MAX_ERROR_LOG = 25;
 // A request this slow is logged (pm2's out log, "[slow]") and listed on /admin's health tab, with
 // its route PATTERN (/characters/:id/levelup, not the id) so repeats of one slow route group up.
 const SLOW_REQUEST_MS = Number(process.env.SLOW_REQUEST_MS) || 500;
-const MAX_SLOW_LOG = 50;
+const MAX_SLOW_LOG = 200;
+// Every route's count / total / worst time since boot (keyed by route pattern), for the health report.
+const routeStats = new Map();
+// Event-loop stalls: moments the WHOLE server froze (nothing could be answered), found by a timer
+// that should fire every STALL_TICK_MS and noticing when it fired late. A stall with little SQL time
+// in the slow log around it points at the machine (CPU, memory, disk) rather than at a query.
+const STALL_TICK_MS = 250, STALL_MIN_MS = 300, MAX_STALLS = 200;
+const stalls = [];
+const loopDelay = require("perf_hooks").monitorEventLoopDelay({ resolution: 20 });
+loopDelay.enable();
+{
+  let expected = Date.now() + STALL_TICK_MS, sqlAtLastTick = sqlClock.totalMs;
+  setInterval(() => {
+    const now = Date.now(), late = now - expected;
+    if (late >= STALL_MIN_MS) {
+      // sqlMs: how much of the frozen stretch was spent inside SQLite. Most of it -> the database (a
+      // slow disk, a big query); little of it -> something else held the server (CPU, GC, the machine).
+      stalls.unshift({ t: now - late, ms: late, sqlMs: Math.round(sqlClock.totalMs - sqlAtLastTick) });
+      if (stalls.length > MAX_STALLS) stalls.pop();
+    }
+    expected = now + STALL_TICK_MS;
+    sqlAtLastTick = sqlClock.totalMs;
+  }, STALL_TICK_MS).unref();
+}
 let catchupRingsSimulated = 0; // total rings settleAccount has worked off -- for the slow log's breakdown
 const SNAPSHOT_INTERVAL_MS = 20_000;
 let intervalReqCount = 0, intervalLatencyMs = 0, interval4xx = 0, interval5xx = 0;
@@ -242,6 +265,11 @@ app.use((req, res, next) => {
     if (res.statusCode === 429) metrics.rateLimited++;
     if (res.statusCode >= 400 && res.statusCode < 500) interval4xx++;
     if (res.statusCode >= 500) interval5xx++;
+    const routeKey = `${req.method} ${req.route ? req.baseUrl + req.route.path : "(static/other)"}`;
+    let rs = routeStats.get(routeKey);
+    if (!rs) { rs = { count: 0, totalMs: 0, maxMs: 0, sqlMs: 0, slow: 0 }; routeStats.set(routeKey, rs); }
+    rs.count++; rs.totalMs += ms; rs.maxMs = Math.max(rs.maxMs, ms); rs.sqlMs += sqlClock.totalMs - sqlAtStart;
+    if (ms >= SLOW_REQUEST_MS) rs.slow++;
     if (ms >= SLOW_REQUEST_MS) {
       const route = req.route ? req.baseUrl + req.route.path : req.path;
       // sqlMs: time inside SQLite; rings: missed rings this request simulated (settleAccount). Both are
@@ -332,6 +360,51 @@ app.get("/admin/metrics", requireAdmin, (req, res) => {
     checkpoints: checkpointStats,
     history: metrics.history,
     db: collectDbStats(),
+  });
+});
+
+// One JSON file with everything useful for diagnosing server health, downloaded from /admin ("Download
+// health report") to hand to whoever's looking into it. No usernames, chat, passwords or tokens: players
+// appear only as numeric ids, and SQL is the statement text (values are always bound separately).
+app.get("/admin/health-report", requireAdmin, (req, res) => {
+  const os = require("os");
+  const round = (n) => Math.round(n * 10) / 10;
+  const pct = (p) => round(loopDelay.percentile(p) / 1e6);
+  const nowIso = new Date().toISOString();
+  const activeSince = (ms) => get("SELECT COUNT(*) n FROM users WHERE last_active_at >= ?", [new Date(Date.now() - ms).toISOString()]).n;
+  res.setHeader("Content-Disposition", `attachment; filename="tenfold-health-${nowIso.slice(0, 19).replace(/[:T]/g, "-")}.json"`);
+  res.json({
+    generatedAt: nowIso,
+    server: {
+      uptimeSec: Math.floor((Date.now() - serverStartedAt) / 1000), startedAt: new Date(serverStartedAt).toISOString(),
+      pid: process.pid, node: process.version, env: process.env.NODE_ENV || "development",
+      memory: process.memoryUsage(), resourceUsage: process.resourceUsage(),
+    },
+    machine: {
+      platform: `${os.platform()} ${os.release()}`, cpus: os.cpus().length, cpuModel: (os.cpus()[0] || {}).model,
+      totalMemMb: Math.round(os.totalmem() / 1048576), freeMemMb: Math.round(os.freemem() / 1048576),
+      loadAvg: os.loadavg(), machineUptimeSec: Math.round(os.uptime()),
+    },
+    config: { slowRequestMs: SLOW_REQUEST_MS, slowSqlMs: SLOW_SQL_MS, stallMinMs: STALL_MIN_MS, tickIntervalMs: TICK_INTERVAL_MS, maxStoredBattles: MAX_STORED_BATTLES },
+    players: { total: get("SELECT COUNT(*) n FROM users").n, active5min: activeSince(5 * 60_000), active1h: activeSince(3600_000), active24h: activeSince(86_400_000) },
+    requests: { total: metrics.requestCount, statusCounts: metrics.statusCounts, rateLimited: metrics.rateLimited, catchupRingsSimulated },
+    routes: [...routeStats].map(([route, s]) => ({ route, count: s.count, avgMs: round(s.totalMs / s.count), maxMs: Math.round(s.maxMs), avgSqlMs: round(s.sqlMs / s.count), slow: s.slow }))
+      .sort((a, b) => b.avgMs * b.count - a.avgMs * a.count),
+    slowRequests: metrics.slow,
+    eventLoop: {
+      note: "delayMs: how late timers ran. Windows timers alone add ~15-20 ms, so only p99/p999/max mean much. stalls: moments the whole server froze for 300 ms+, with how much of each was SQL.",
+      delayMs: { min: round(loopDelay.min / 1e6), mean: round(loopDelay.mean / 1e6), p50: pct(50), p99: pct(99), p999: pct(99.9), max: round(loopDelay.max / 1e6) },
+      stalls,
+    },
+    sql: {
+      slowStatements: sqlStats.slow,
+      topStatementsByTotalTime: [...sqlStats.byStatement].map(([sql, s]) => ({ sql: sql.replace(/\s+/g, " ").slice(0, 300), calls: s.calls, totalMs: Math.round(s.totalMs), avgMs: round(s.totalMs / s.calls), maxMs: Math.round(s.maxMs) }))
+        .sort((a, b) => b.totalMs - a.totalMs).slice(0, 40),
+    },
+    db: collectDbStats(),
+    checkpoints: checkpointStats,
+    history: metrics.history,
+    errors: metrics.errors,
   });
 });
 
@@ -507,9 +580,11 @@ function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, resu
     // expandLeanRecord trusts the stored winner instead of the replay's "draw".
     forfeit: result.forfeit || undefined,
   };
+  // The history list's two lineups, stored alongside so GET /battles never reads turn_log_json.
+  const { leftTeam, rightTeam } = summarizeLeanTeams(leanRecord);
   const saved = run(
-    "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, ?, ?, ?, ?)",
-    [userId, opponentKind, opponentRef, result.winner, JSON.stringify(leanRecord)]
+    "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json, left_team, right_team) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [userId, opponentKind, opponentRef, result.winner, JSON.stringify(leanRecord), JSON.stringify(leftTeam), JSON.stringify(rightTeam)]
   );
   pruneBattles(userId);
   const record = { title: leanRecord.title, leftName, rightName, winner: result.winner, initial: result.initial, turns: result.turnRecords };
@@ -1889,14 +1964,22 @@ app.post("/battle/manual/forfeit", requireAuth, (req, res) => {
 // exposes it -- list is lightweight (no turn data) so it's cheap to render, detail returns the
 // full replayable record for battle-replay-viewer.html. ----
 app.get("/battles", requireAuth, (req, res) => {
+  // Only the small columns: the page calls this on every refresh, and reading 50 full turn logs each
+  // time (the old way) was the slowest thing on the server whenever the disk was cold. The lineups
+  // come from left_team/right_team, stored at save time; a row saved before those columns existed
+  // gets them worked out from its turn log once, here, and written back.
   const rows = all(
-    "SELECT id, opponent_kind, opponent_ref, opponent_user_id, winner, created_at, turn_log_json FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 50",
+    "SELECT id, opponent_kind, opponent_ref, opponent_user_id, winner, created_at, left_team, right_team FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 50",
     [req.userId]
   );
-  // turn_log_json itself is deliberately NOT sent to the client here (that's what /battles/:id
-  // is for) -- summarizeTeams reduces it to just the two team compositions, keeping this list
-  // endpoint cheap the way its own comment above promises.
-  const battles = rows.map(({ turn_log_json, ...b }) => ({ ...b, ...summarizeLeanTeams(JSON.parse(turn_log_json)) }));
+  const battles = rows.map(({ left_team, right_team, ...b }) => {
+    if (left_team == null || right_team == null) {
+      const { leftTeam, rightTeam } = summarizeLeanTeams(JSON.parse(get("SELECT turn_log_json FROM battles WHERE id = ?", [b.id]).turn_log_json));
+      run("UPDATE battles SET left_team = ?, right_team = ? WHERE id = ?", [JSON.stringify(leftTeam), JSON.stringify(rightTeam), b.id]);
+      return { ...b, leftTeam, rightTeam };
+    }
+    return { ...b, leftTeam: JSON.parse(left_team), rightTeam: JSON.parse(right_team) };
+  });
   res.json({ battles });
 });
 
@@ -2483,7 +2566,32 @@ const PORT = process.env.PORT || 3001;
 // the login-guessing limit). Both IPv4 and IPv6 loopback, since "localhost" can resolve to either.
 // Set HOST (e.g. HOST=0.0.0.0) only if you deliberately need LAN/direct access.
 const HOSTS = process.env.HOST ? [process.env.HOST] : ["127.0.0.1", "::1"];
+// Fills in battles.left_team/right_team (the history list's lineups, see GET /battles) for every row
+// saved before those columns existed, in chunks of CHUNK per transaction. Runs once at boot, before
+// the server listens -- during a deploy that's while the gateway is showing "Updating" -- so no
+// player's first history list afterwards has to read old turn logs. A no-op once everything has them.
+function backfillBattleSummaries() {
+  const CHUNK = 500;
+  const startedAt = Date.now();
+  let filled = 0;
+  for (;;) {
+    const rows = all("SELECT id, turn_log_json FROM battles WHERE left_team IS NULL OR right_team IS NULL LIMIT ?", [CHUNK]);
+    if (!rows.length) break;
+    transaction(() => {
+      for (const r of rows) {
+        // A row that can't be read must never stop the server from starting: it gets empty lineups.
+        let summary = { leftTeam: [], rightTeam: [] };
+        try { summary = summarizeLeanTeams(JSON.parse(r.turn_log_json)); } catch (err) { console.warn(`[boot] battle ${r.id}: unreadable turn log (${err.message})`); }
+        run("UPDATE battles SET left_team = ?, right_team = ? WHERE id = ?", [JSON.stringify(summary.leftTeam), JSON.stringify(summary.rightTeam), r.id]);
+      }
+    });
+    filled += rows.length;
+  }
+  if (filled) console.log(`[boot] Stored history summaries for ${filled} older battles in ${Date.now() - startedAt}ms`);
+}
+
 if (require.main === module) {
+  backfillBattleSummaries();
   // WAL checkpoints on their own thread, off the request path (see db.js).
   const checkpointWorker = startBackgroundCheckpoints();
   const servers = HOSTS.map((host) => {

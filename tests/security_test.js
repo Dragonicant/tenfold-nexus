@@ -155,6 +155,20 @@ async function main() {
     await req("POST", "/account/delete", { token: guest.data.token, body: {} });
   }
 
+  // ---- The admin health report: admin-only, and nothing in it names a player ----
+  {
+    check("the health report needs the admin token", (await fetch(BASE + "/admin/health-report")).status === 403);
+    if (process.env.ADMIN_TOKEN) {
+      const r = await fetch(BASE + "/admin/health-report", { headers: { "X-Admin-Token": process.env.ADMIN_TOKEN } });
+      const text = await r.text();
+      let report = {};
+      try { report = JSON.parse(text); } catch { /* checked below */ }
+      check("the health report downloads as a .json file", r.status === 200 && /attachment; filename="tenfold-health-[\d-]+\.json"/.test(r.headers.get("content-disposition") || ""));
+      check("the health report has its sections", ["server", "machine", "routes", "slowRequests", "eventLoop", "sql", "db"].every((k) => k in report), Object.keys(report).join());
+      check("the health report never includes a username or login token", !text.includes(acct.username) && !text.includes(acct.token));
+    }
+  }
+
   // ---- Pages and static files are rate limited too, not just the API ----
   {
     const ip = `203.0.113.${Math.floor(Math.random() * 250) + 1}`; // documentation range

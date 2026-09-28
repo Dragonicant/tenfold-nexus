@@ -190,6 +190,13 @@ async function main() {
   const hist = (await a.call("GET", "/battles")).data;
   const histRows = hist.battles || hist;
   check("battle history lists Ascension fights", Array.isArray(histRows) && histRows.some((h) => h.opponent_ref === "tier11_level22" || (h.opponentRef || "") === "tier11_level22"), JSON.stringify(histRows && histRows[0]).slice(0, 200));
+  const lineupsMatch = histRows.every((h) => {
+    const lean = JSON.parse(dbGet("SELECT turn_log_json FROM battles WHERE id = ?", [h.id]).turn_log_json);
+    return JSON.stringify(h.leftTeam) === JSON.stringify(lean.startTeamL.map((f) => f.aff))
+      && h.rightTeam.length === lean.startTeamR.length && h.rightTeam.every((aff, i) => aff === null || aff === lean.startTeamR[i].aff)
+      && h.rightTeam[lean.startActiveR] === lean.startTeamR[lean.startActiveR].aff;
+  });
+  check("the history list shows each battle's real lineups (stored summaries, not the turn log)", histRows.length > 0 && lineupsMatch);
   const replay = await a.call("GET", `/battles/${seen[seen.length - 1].r.battleId}`);
   check("an Ascension battle replays (GET /battles/:id)", replay.status === 200 && JSON.stringify(replay.data).includes('"level":122'), String(replay.status));
 
