@@ -366,7 +366,7 @@ const STRINGS = {
     activateButton: "Activate",
     teamFull: "Your team is full. Remove a fighter from the team first (click them in the team strip).",
     benched: "Benched",
-    activeSlot: (slot) => `Active (slot ${slot})`,
+    activeSlot: (slot) => `Active (slot ${slot})`, // slot counts from 1 (the stored slot_position is 0-based)
     createCharacter: "Create Character",
     // Recruiting a new fighter: free for the starter, then coin-priced and locked until Tier 2.
     recruitFighter: (coin) => `Recruit Fighter (${coin} coin)`,

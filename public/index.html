@@ -4042,7 +4042,7 @@ function renderDashboard(user) {
           el("span", { class: "level-badge" }, STRINGS.roster.levelBadge(c.level)),
         ]),
         el("div", { class: "actions" }, [
-          el("span", { class: `badge ${isActive ? "active" : ""}` }, isActive ? STRINGS.roster.activeSlot(c.slot_position) : STRINGS.roster.benched),
+          el("span", { class: `badge ${isActive ? "active" : ""}` }, isActive ? STRINGS.roster.activeSlot(c.slot_position + 1) : STRINGS.roster.benched),
           toggleBtn,
           el("span", { class: `chevron ${isOpen ? "open" : ""}`, html: "&#9656;" }),
         ]),

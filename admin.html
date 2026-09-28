@@ -478,7 +478,7 @@ function renderPlayerDetail(data) {
     <tr>
       <td>${esc(c.name || (c.aff + " " + c.cls))}<span class="badge">${esc(c.cls)}/${esc(c.aff)}</span></td>
       <td class="num">${c.level}</td>
-      <td>${c.slot_position != null ? "Active #" + esc(String(c.slot_position)) : "Bench"}</td>
+      <td>${c.slot_position != null ? "Active #" + esc(String(c.slot_position + 1)) : "Bench"}</td>
       <td>${c.level >= 11 ? esc(c.boots || "—") : '<span class="empty">— (unlocks at 11)</span>'}</td>
     </tr>`).join("") : `<tr><td colspan="4" class="empty">No characters yet.</td></tr>`;
 
