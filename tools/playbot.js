@@ -502,7 +502,7 @@ class PlayBot {
     }
     if (power > this.lastPower) { this.lastPower = power; this.lastProgressTick = this.ticks; }
     if (this.stopTier && m.user.tier >= this.stopTier) return (this.done = `reached Tier ${m.user.tier}`);
-    if (m.user.tier >= this.T.MAX_TIER && m.user.level === 10 && this.wins > 0 && this.completed) return (this.done = "campaign complete");
+    if (this.completed) return (this.done = "campaign complete (Tier 10 boss beaten)");
     if (this.ticks - this.lastProgressTick > 6000) return (this.done = `no progress for 6000 ticks at ${pos}`);
 
     if (m.user.tier === 1) {
@@ -535,7 +535,7 @@ class PlayBot {
     if (r.err) return (this.done = `campaign refused at ${pos}: ${r.err}`);
     if (r.winner === "L") {
       this.lastGood = cfg;
-      if (m.user.tier >= this.T.MAX_TIER && m.user.level === 10) { this.completed = true; this.log(`*** the Tier ${m.user.tier} boss is beaten at tick ${this.ticks}`); }
+      if (m.user.tier >= this.T.LAST_CURVE_TIER && m.user.level === 10) { this.completed = true; this.log(`*** the Tier ${m.user.tier} boss is beaten at tick ${this.ticks}`); }
       return;
     }
     st.losses++;

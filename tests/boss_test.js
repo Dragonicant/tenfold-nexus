@@ -60,9 +60,10 @@ async function main() {
 
   const t10 = await account("t10", 10, 10, 5);
   const r10 = await fightToWin(t10);
-  check("beating the Tier 10 boss leaves you on Tier 10, level 10", r10 && r10.data.tier === 10 && r10.data.level === 10, JSON.stringify(r10 && { t: r10.data.tier, l: r10.data.level }));
+  check("beating the Tier 10 boss opens Tier 11 (the campaign has no last tier)", r10 && r10.data.tier === 11 && r10.data.level === 1, JSON.stringify(r10 && { t: r10.data.tier, l: r10.data.level }));
   const firstClear10 = dbGet("SELECT cleared_at FROM boss_clears WHERE user_id = ? AND tier = 10", [t10.id]);
   dbRun("UPDATE boss_clears SET cleared_at = '2000-01-01 00:00:00' WHERE user_id = ? AND tier = 10", [t10.id]); // a sentinel a re-clear would overwrite
+  dbRun("UPDATE users SET tier = 10, level = 10 WHERE id = ?", [t10.id]); // back in front of the Tier 10 boss
   await fightToWin(t10);
   const clears10 = dbGet("SELECT COUNT(*) AS n, MIN(cleared_at) AS at FROM boss_clears WHERE user_id = ?", [t10.id]);
   check("re-beating the Tier 10 boss keeps the FIRST clear time (one row, timestamp untouched)", firstClear10 && clears10.n === 1 && clears10.at === "2000-01-01 00:00:00", JSON.stringify(clears10));

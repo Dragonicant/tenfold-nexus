@@ -14,7 +14,7 @@ const { containsLink } = require("./game/linkGuard.js");
 const { MAX_TEAMS, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
 const { isValidSlotPosition, creationLoadoutError, tutorialKeyError } = require("./game/inputRules.js");
 const { moveCatalog } = require("./game/moveCatalog.js");
-const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
+const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
 const duelChallenges = require("./duelChallenges.js");
 const duelBattles = require("./duelBattles.js");
 const { bossTeamFor } = require("./game/bosses.js");
@@ -459,12 +459,7 @@ app.get("/admin/players/:playerId/battles/:battleId", requireAdmin, (req, res) =
   res.json({ battle: { ...battle, record: expandLeanRecord(JSON.parse(battle.turn_log_json)) } });
 });
 
-// Enemy level runs continuously across tiers, 10 levels per tier: Tier 1 Level 1 = 1, Tier 1 boss
-// (Level 10) = 10, Tier 2 Level 1 = 11 ... Tier 10 Level 10 = 100. Never resets to 1 on a tier-up.
-function campaignEnemyLevel(tier, level) { return (tier - 1) * 10 + level; }
-// Ladder opponents level up with the tier too (depth doesn't change it): Tier 1 = level 1, Tier 2 =
-// level 10, Tier 3 = level 20, ... i.e. (tier - 1) * 10 from Tier 2 on.
-function ladderEnemyLevel(tier) { return tier === 1 ? 1 : (tier - 1) * 10; }
+// Enemy levels (campaignEnemyLevel, ladderEnemyLevel) live in game/tiers.js.
 function withLadderLevel(team, tier) { return team.map((t) => ({ ...t, level: ladderEnemyLevel(tier) })); }
 
 const VALID_CLASSES = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
@@ -884,7 +879,9 @@ app.post("/characters/:id/levelup", requireAuth, (req, res) => {
   const user = get("SELECT campaign_levels_beaten, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
   const cap = Math.min(MAX_CHARACTER_LEVEL, user.campaign_levels_beaten + 1);
   if (character.level >= cap) {
-    return res.status(400).json({ error: `This character is already at your account's level cap (${cap}). Beat more campaign levels to raise it.` });
+    return res.status(400).json({ error: cap >= MAX_CHARACTER_LEVEL
+      ? `This character is already at the highest level (${MAX_CHARACTER_LEVEL}).`
+      : `This character is already at your account's level cap (${cap}). Beat more campaign levels to raise it.` });
   }
   const cost = levelUpCost(character.cls, character.level);
   if (character.cls === "Wark") {
@@ -1151,8 +1148,8 @@ function recordBossClear(userId, user) {
 // cooldown at `atMs` (see startCooldown), win or lose -- every fight costs the same wait, there's
 // no resource to spend faster or slower than that.
 // A campaign win: pay out, move to the next tier/level, count the win -- and stamp when this new
-// position was reached (the leaderboard tiebreaker), but only if it IS a new position (re-beating the
-// final boss leaves you where you are). SQLite evaluates every SET expression against the OLD row.
+// position was reached (the leaderboard tiebreaker), but only if it IS a new position. SQLite
+// evaluates every SET expression against the OLD row.
 const CAMPAIGN_WIN_SQL = `UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1,
   progress_reached_at = CASE WHEN tier != ? OR level != ? THEN ? ELSE progress_reached_at END WHERE id = ?`;
 function runCampaignBattle(userId, user, atMs) {

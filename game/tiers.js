@@ -1,11 +1,14 @@
 // Progression constants shared by the server and the battle/tactics modules (no DB, no Express).
 //
 // Tier n is the n-th block of ten campaign levels; level 10 of every tier is a boss. Team size
-// follows the tier only up to five: Tiers 6-10 still field 5v5 (see teamSizeForTier).
+// follows the tier only up to five: every tier from 5 on fields 5v5 (see teamSizeForTier).
+//
+// The campaign never ends. Tiers 1-10 climb ten enemy levels a tier, up to the Tier 10 boss at level
+// 100 -- the highest a character can be raised. Past that, each further tier's enemies are just ONE
+// level higher than the last's (Tier 11 = 101, Tier 12 = 102, ...), while fighters stay at 100.
 
-const MAX_TIER = 10;
+const LAST_CURVE_TIER = 10; // the last tier on the ten-levels-a-tier curve
 const MAX_TEAM_SIZE = 5;
-// The campaign's last enemy level (Tier 10, level 10) -- and the highest a character can be raised.
 const MAX_CHARACTER_LEVEL = 100;
 
 // The largest team a tier fields (and the ENEMY team's size at that tier). A player may field fewer -- see
@@ -22,12 +25,24 @@ const duelFormat = (tierA, tierB) => {
 };
 
 // Where a campaign WIN moves you. Levels 1-9 step forward, 9 opens the level-10 boss, beating the boss
-// opens the next tier -- except the last one: winning the Tier 10 boss leaves you on it (complete).
+// opens the next tier. There is no last tier.
 function advanceCampaign(tier, level) {
   if (level < 9) return { tier, level: level + 1 };
   if (level === 9) return { tier, level: 10 };
-  if (tier >= MAX_TIER) return { tier, level: 10, complete: true };
   return { tier: tier + 1, level: 1 };
+}
+
+// Enemy level for a campaign fight. Tiers 1-10 run continuously, 10 levels a tier: Tier 1 Level 1 = 1,
+// the Tier 1 boss = 10, Tier 2 Level 1 = 11 ... the Tier 10 boss = 100. From Tier 11 every fight in a
+// tier (boss included) is one level above the previous tier's: Tier 11 = 101, Tier 12 = 102, ...
+function campaignEnemyLevel(tier, level) {
+  return tier <= LAST_CURVE_TIER ? (tier - 1) * 10 + level : MAX_CHARACTER_LEVEL + (tier - LAST_CURVE_TIER);
+}
+// Ladder opponents level with the tier too (depth doesn't change it): Tier 1 = 1, then (tier - 1) * 10
+// up to Tier 10 = 90, and one level a tier after that (Tier 11 = 91, ...), like the campaign.
+function ladderEnemyLevel(tier) {
+  if (tier === 1) return 1;
+  return tier <= LAST_CURVE_TIER ? (tier - 1) * 10 : (LAST_CURVE_TIER - 1) * 10 + (tier - LAST_CURVE_TIER);
 }
 
 // Recruiting a NEW fighter (a second character onward) costs coin, and only opens once the Tier 1
@@ -74,4 +89,4 @@ function levelUpCost(cls, level) {
   return cls === "Wark" ? Math.ceil(level / 3) : level;
 }
 
-module.exports = { MAX_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, newFighterIllegality, kitLocked, levelUpCost };
+module.exports = { LAST_CURVE_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, kitLocked, levelUpCost };

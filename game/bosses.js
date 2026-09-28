@@ -14,13 +14,13 @@
 //   Tier 3 (level 30):  Ranged / Magic / Melee, 3v3 -- a switching core that reacts to matchups.
 //   Tier 4 (level 40):  Stab sweeper + berserk Smash + Water healer + Wark, 4v4 -- Water covers
 //                       both of Stab's counters (Fire, Slash).
-//   Tier 5+ (50-100):   PLACEHOLDER -- generated full-kit 5v5, until each gets a real design.
+//   Tier 5+ (50 on):    PLACEHOLDER -- generated full-kit 5v5, until each gets a real design.
 const { abilityOptions } = require("./harness.js");
 const { generateCampaignTeam } = require("./rosterGenerator.js");
-const { teamSizeForTier, MAX_TEAM_SIZE } = require("./tiers.js");
+const { teamSizeForTier, MAX_TEAM_SIZE, campaignEnemyLevel } = require("./tiers.js");
 
 const BOSS_LEVEL_IN_TIER = 10;
-const bossLevel = (tier) => (tier - 1) * 10 + BOSS_LEVEL_IN_TIER;
+const bossLevel = (tier) => campaignEnemyLevel(tier, BOSS_LEVEL_IN_TIER);
 
 // Boss fighters get a stable positive `charId` (tier * 100 + n) so Tactics switch rules can name a
 // teammate exactly like a player's do (targetCharacterId).

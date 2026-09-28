@@ -3966,7 +3966,7 @@ function renderDashboard(user) {
     return el("div", { class: "slot-block" }, [
       el("div", { class: "slot-label" }, STRINGS.roster.levelSectionLabel(c.level)),
       el("div", { class: "level-up-row" }, [levelUpBtn]),
-      atCap ? el("div", { class: "level-up-cap-note" }, STRINGS.roster.levelCapNote(cap)) : null,
+      atCap ? el("div", { class: "level-up-cap-note" }, cap >= MAX_CHARACTER_LEVEL ? STRINGS.roster.levelMaxNote(MAX_CHARACTER_LEVEL) : STRINGS.roster.levelCapNote(cap)) : null,
     ]);
   }
 
