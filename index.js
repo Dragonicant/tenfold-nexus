@@ -664,18 +664,32 @@ const VALID_BOOTS = ["Fast", "Power", "Tank"];
 // just resolved this battle live already have that in memory, so returning it costs nothing and
 // means nothing downstream of "a battle just finished" (the inline replay, reward text) needs to
 // change at all. Only /battles/:id (fetching a PAST battle later) needs to reconstruct it.
-// Only a player's newest MAX_STORED_BATTLES battles are kept -- idle-repeat alone writes a battle a minute, ~9 MB/player/day, and the history list
-// only ever shows the newest 50. Each player's copy of a duel is their own row, so pruning one
-// player's history never touches the other's.
+// A player's history is kept per CATEGORY -- the newest MAX_STORED_BATTLES campaign fights, ladder
+// fights, coin runs and duels each -- so an afternoon of auto-repeat ladders (a battle a minute) can't
+// push the campaign fight you lost, replay and all, out of your history. The history list can filter
+// by the same categories (GET /battles?kind=). Each player's copy of a duel is their own row, so
+// pruning one player's history never touches the other's.
 const MAX_STORED_BATTLES = 100;
-function pruneBattles(userId) {
+const BATTLE_CATEGORIES = ["campaign", "ladder", "coin", "duel", "other"];
+// The category as SQL, from opponent_kind (see schema.sql): campaign, ladder_<cls>[_streak],
+// coin_<role>, pvp_user; anything else (the legacy spar) is "other".
+const BATTLE_CATEGORY_SQL = `CASE WHEN opponent_kind = 'campaign' THEN 'campaign' WHEN substr(opponent_kind, 1, 7) = 'ladder_' THEN 'ladder'
+  WHEN substr(opponent_kind, 1, 5) = 'coin_' THEN 'coin' WHEN opponent_kind = 'pvp_user' THEN 'duel' ELSE 'other' END`;
+function battleCategory(kind) {
+  if (kind === "campaign") return "campaign";
+  if (kind.startsWith("ladder_")) return "ladder";
+  if (kind.startsWith("coin_")) return "coin";
+  if (kind === "pvp_user") return "duel";
+  return "other";
+}
+function pruneBattles(userId, category) {
   run(
-    "DELETE FROM battles WHERE user_id = ? AND id < (SELECT MIN(id) FROM (SELECT id FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT ?))",
-    [userId, userId, MAX_STORED_BATTLES]
+    `DELETE FROM battles WHERE user_id = ? AND ${BATTLE_CATEGORY_SQL} = ? AND id < (SELECT MIN(id) FROM (SELECT id FROM battles WHERE user_id = ? AND ${BATTLE_CATEGORY_SQL} = ? ORDER BY id DESC LIMIT ?))`,
+    [userId, category, userId, category, MAX_STORED_BATTLES]
   );
 }
-// On boot, trim any history that grew past the cap before it existed (a no-op once trimmed).
-for (const { user_id } of all("SELECT user_id FROM battles GROUP BY user_id HAVING COUNT(*) > ?", [MAX_STORED_BATTLES])) pruneBattles(user_id);
+// On boot, trim any category that grew past the cap (a no-op once trimmed).
+for (const { user_id, category } of all(`SELECT user_id, ${BATTLE_CATEGORY_SQL} AS category FROM battles GROUP BY user_id, category HAVING COUNT(*) > ?`, [MAX_STORED_BATTLES])) pruneBattles(user_id, category);
 function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, result) {
   const leanRecord = {
     title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner,
@@ -694,7 +708,7 @@ function saveBattle(userId, opponentKind, opponentRef, leftName, rightName, resu
     "INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json, left_team, right_team) VALUES (?, ?, ?, ?, ?, ?, ?)",
     [userId, opponentKind, opponentRef, result.winner, JSON.stringify(leanRecord), JSON.stringify(leftTeam), JSON.stringify(rightTeam)]
   );
-  pruneBattles(userId);
+  pruneBattles(userId, battleCategory(opponentKind));
   const record = { title: leanRecord.title, leftName, rightName, winner: result.winner, initial: result.initial, turns: result.turnRecords };
   return { battleId: Number(saved.lastInsertRowid), record };
 }
@@ -1415,6 +1429,9 @@ app.get("/campaign/preview", requireAuth, (req, res) => {
   }
   res.json({
     tier: user.tier, level: user.level, teamSize, isBoss: isCampaignBoss(user.tier, user.level), teammateGrant,
+    // The player's most recent fight at THIS level (normally a loss -- a win moves them on), so the
+    // Campaign screen can offer its replay however much else they've fought since.
+    lastAttempt: get("SELECT id AS battleId, winner, created_at AS at FROM battles WHERE user_id = ? AND opponent_kind = 'campaign' AND opponent_ref = ? ORDER BY id DESC LIMIT 1", [req.userId, `tier${user.tier}_level${user.level}`]) || null,
     enemies: enemies.map((e) => ({
       aff: e.aff, cls: e.cls, level: e.level || 1,
       weakTo: Object.keys(AAffinityBeats).filter((a) => AAffinityBeats[a].includes(e.aff)),
@@ -2103,10 +2120,12 @@ app.get("/battles", requireAuth, (req, res) => {
   // time (the old way) was the slowest thing on the server whenever the disk was cold. The lineups
   // come from left_team/right_team, stored at save time; a row saved before those columns existed
   // gets them worked out from its turn log once, here, and written back.
-  const rows = all(
-    "SELECT id, opponent_kind, opponent_ref, opponent_user_id, winner, created_at, left_team, right_team FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 50",
-    [req.userId]
-  );
+  // ?kind=campaign|ladder|coin|duel|other narrows it to one category (the page's history filter).
+  const kind = req.query.kind;
+  if (kind !== undefined && !BATTLE_CATEGORIES.includes(kind)) return res.status(400).json({ error: `kind must be one of ${BATTLE_CATEGORIES.join(", ")}` });
+  const rows = kind
+    ? all(`SELECT id, opponent_kind, opponent_ref, opponent_user_id, winner, created_at, left_team, right_team FROM battles WHERE user_id = ? AND ${BATTLE_CATEGORY_SQL} = ? ORDER BY id DESC LIMIT 50`, [req.userId, kind])
+    : all("SELECT id, opponent_kind, opponent_ref, opponent_user_id, winner, created_at, left_team, right_team FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 50", [req.userId]);
   const battles = rows.map(({ left_team, right_team, ...b }) => {
     if (left_team == null || right_team == null) {
       const { leftTeam, rightTeam } = summarizeLeanTeams(JSON.parse(get("SELECT turn_log_json FROM battles WHERE id = ?", [b.id]).turn_log_json));

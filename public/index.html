@@ -268,6 +268,8 @@
     animation: ascension-glow 2.6s ease-in-out infinite;
   }
   @keyframes ascension-glow { 0%, 100% { box-shadow: 0 0 6px 0 var(--amber-dim); } 50% { box-shadow: 0 0 16px 4px var(--amber-dim); } }
+  .history-filters { margin: 0 0 10px; }
+  .campaign-last-attempt { margin: 0 0 12px; font-size: 0.85rem; }
   .campaign-next-label { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; margin-bottom: 8px; }
   .campaign-opponents { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
   .campaign-enemy { border: 1px solid var(--border); border-left: 4px solid var(--enemy-color); border-radius: 6px; padding: 10px 12px; background: color-mix(in srgb, var(--enemy-color) 8%, var(--panel)); }
@@ -1969,6 +1971,22 @@ function renderDashboard(user) {
   });
 
   const historyBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, STRINGS.battle.loadingHistory)]);
+  // Recent battles filter: All, or one category (campaign, ladders, coin ladders, duels). Remembered in
+  // this browser only; the server keeps each category's own newest battles (see pruneBattles).
+  let historyFilter = "all", lastAllBattles = [];
+  try { const saved = localStorage.getItem("pbbg_history_filter"); if (saved && STRINGS.battle.historyFilters[saved]) historyFilter = saved; } catch { /* storage blocked */ }
+  const historyFilterRow = el("div", { class: "slot-options history-filters" }, Object.entries(STRINGS.battle.historyFilters).map(([key, label]) => {
+    const chip = el("button", { type: "button", class: `slot-btn ${key === historyFilter ? "selected" : ""}`, "data-filter": key }, label);
+    chip.addEventListener("click", () => {
+      historyFilter = key;
+      try { localStorage.setItem("pbbg_history_filter", key); } catch { /* storage blocked */ }
+      historyFilterRow.querySelectorAll(".slot-btn").forEach((b) => b.classList.toggle("selected", b.dataset.filter === key));
+      historyBox.innerHTML = "";
+      historyBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.battle.loadingHistory));
+      showHistory(lastAllBattles);
+    });
+    return chip;
+  }));
 
   // ---- Chat: one global room, polled every few seconds. Lives in the center column, between
   // the two sidebars, per the layout brief -- not a modal, not full-width. ----
@@ -2380,7 +2398,7 @@ function renderDashboard(user) {
 
   const activityView = el("div", {}, [
     el("div", { class: "panel" }, [sectionLabel("swords", STRINGS.battle.whatsGoingOn), battleResult]),
-    el("div", { class: "panel" }, [sectionLabel("history", STRINGS.battle.recentBattles), historyBox]),
+    el("div", { class: "panel" }, [sectionLabel("history", STRINGS.battle.recentBattles), historyFilterRow, historyBox]),
   ]);
 
   // ---- Leaderboard: ranked by progression (tier, then level), coin as the tiebreaker --
@@ -3357,6 +3375,7 @@ function renderDashboard(user) {
   const campaignHeading = el("div", { class: "campaign-heading" });
   const campaignOpponents = el("div", { class: "campaign-opponents" });
   const campaignNote = el("p", { class: "hint" });
+  const campaignLastAttempt = el("p", { class: "campaign-last-attempt" });
   const campaignPanel = el("div", { class: "panel" }, [
     sectionLabel("flag", STRINGS.campaign.sectionLabel),
     campaignHeading,
@@ -3364,6 +3383,7 @@ function renderDashboard(user) {
     el("div", { class: "campaign-next-label" }, STRINGS.campaign.nextOpponent),
     campaignOpponents,
     campaignNote,
+    campaignLastAttempt,
     el("div", { class: "campaign-fight-row" }, [campaignBtn]),
   ]);
   campaignPanel.style.display = "none";
@@ -3423,6 +3443,11 @@ function renderDashboard(user) {
     }
     campaignNote.textContent = p.teammateGrant ? STRINGS.campaign.teammateGrant(AFFINITY_LABEL[p.teammateGrant] || p.teammateGrant) : "";
     campaignNote.style.display = p.teammateGrant ? "" : "none";
+    campaignLastAttempt.innerHTML = "";
+    if (p.lastAttempt) {
+      campaignLastAttempt.appendChild(el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${p.lastAttempt.battleId}` }, STRINGS.campaign.lastAttempt(p.lastAttempt.winner === "L")));
+    }
+    campaignLastAttempt.style.display = p.lastAttempt ? "" : "none";
   }
 
   const laddersPanel = el("div", { class: "panel" }, [
@@ -4166,10 +4191,18 @@ function renderDashboard(user) {
     }
   }
 
+  // Shows the list for the chosen filter: "all" straight from refreshAll's own /battles call, any
+  // other category fetched on its own (GET /battles?kind=) so it reaches back past other kinds of fight.
+  async function showHistory(allBattles) {
+    if (historyFilter === "all") return renderHistory(allBattles);
+    const wanted = historyFilter;
+    const data = await api(`/battles?kind=${wanted}`).catch(() => ({ battles: [] }));
+    if (historyFilter === wanted) renderHistory(data.battles);
+  }
   function renderHistory(battles) {
     historyBox.innerHTML = "";
     if (!battles.length) {
-      historyBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.battle.noBattlesYet));
+      historyBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.battle.historyEmpty[historyFilter] || STRINGS.battle.noBattlesYet));
       return;
     }
     for (const b of battles) {
@@ -4222,7 +4255,8 @@ function renderDashboard(user) {
     updateCreateBtn(me.user);
     renderTeamStrip(me.roster, teamSizeForTier(me.user.tier));
     renderRoster(me.roster, teamSizeForTier(me.user.tier));
-    renderHistory(historyData.battles);
+    lastAllBattles = historyData.battles;
+    showHistory(historyData.battles);
 
     // Detects a battle that resolved without a live click -- a queued action (or a streak's own
     // auto-pushed leg) firing on its own once the cooldown ring finished. Only checked from the

@@ -45,14 +45,17 @@ const MIN = 60_000, HOUR = 60 * MIN;
 const battleCount = (id) => get("SELECT COUNT(*) AS n FROM battles WHERE user_id = ?", [id]).n;
 
 async function main() {
-  // ---- Battle history keeps only the newest 100 per player ----
+  // ---- Battle history keeps the newest 100 per player PER CATEGORY (campaign, ladder, coin, duel) ----
   {
     const p = await newPlayer("prune");
     makeFarmer(p.id);
-    for (let i = 0; i < 110; i++) run("INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, 'campaign', 'tier1_level1', 'L', '{}')", [p.id]);
+    for (let i = 0; i < 110; i++) run("INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, 'ladder_magic_streak', 'tier1_depth1', 'L', '{}')", [p.id]);
+    for (let i = 0; i < 3; i++) run("INSERT INTO battles (user_id, opponent_kind, opponent_ref, winner, turn_log_json) VALUES (?, 'campaign', 'tier1_level1', 'R', '{}')", [p.id]);
     const r = await call("/ladder/streak/start", { token: p.token, method: "POST", body: { cls: "Magic" } });
     check("a ladder fight goes through", r.status === 200, JSON.stringify(r.data).slice(0, 150));
-    check("history is pruned to the newest 100", battleCount(p.id) === 100, `count=${battleCount(p.id)}`);
+    const ladderCount = get("SELECT COUNT(*) AS n FROM battles WHERE user_id = ? AND opponent_kind LIKE 'ladder%'", [p.id]).n;
+    check("ladder history is pruned to its newest 100", ladderCount === 100, `ladder=${ladderCount}`);
+    check("...without touching the player's campaign history", battleCount(p.id) === 103, `count=${battleCount(p.id)}`);
     check("the battle just fought survives the prune", !!get("SELECT id FROM battles WHERE id = ?", [r.data.battleId]));
   }
 

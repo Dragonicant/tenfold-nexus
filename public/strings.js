@@ -139,6 +139,9 @@ const STRINGS = {
     recentBattles: "Recent battles",
     loadingHistory: "Loading battle history…",
     noBattlesYet: "No battles yet.",
+    // Recent battles filter (index.html historyFilterRow): one chip per GET /battles?kind= category.
+    historyFilters: { all: "All", campaign: "Campaign", ladder: "Ladders", coin: "Coin ladders", duel: "Duels" },
+    historyEmpty: { campaign: "No campaign battles yet.", ladder: "No ladder battles yet.", coin: "No coin ladder runs yet.", duel: "No duels yet." },
     resultVictory: "Victory",
     resultDefeat: "Defeat",
     resultDraw: "Draw",
@@ -238,6 +241,8 @@ const STRINGS = {
     levelStop: (l) => `Level ${l}`,
     bossStop: "Level 10: the boss",
     nextOpponent: "Next opponent",
+    // Replay of the player's most recent fight at the current level (GET /campaign/preview's lastAttempt).
+    lastAttempt: (won) => `Watch your last attempt at this level (${won ? "won" : "lost"}) →`,
     enemyLevel: (level) => `Lv ${level}`,
     weakTo: "Weak to",
     noWeakness: "No weaknesses",
