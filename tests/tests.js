@@ -1229,19 +1229,23 @@ for (const t of SUITE) {
 }
 
 {
-  // The endless campaign: enemy level climbs one per campaign level, past 100 with no end.
-  const { advanceCampaign, campaignEnemyLevel, ladderEnemyLevel } = require("../game/tiers.js");
+  // The Ascension: after the Tier 10 boss, no tiers -- one endless run of steps, one enemy level each.
+  const { advanceCampaign, isCampaignBoss, campaignEnemyLevel, ladderEnemyLevel } = require("../game/tiers.js");
   const { bossTeamFor } = require("../game/bosses.js");
-  check("beating the Tier 10 boss opens Tier 11", JSON.stringify(advanceCampaign(10, 10)) === JSON.stringify({ tier: 11, level: 1 }));
-  check("the Tier 20 boss opens Tier 21", advanceCampaign(20, 10).tier === 21);
+  const { generateCampaignLevelTeam } = require("../game/rosterGenerator.js");
+  check("beating the Tier 10 boss starts the Ascension at step 1", JSON.stringify(advanceCampaign(10, 10)) === JSON.stringify({ tier: 11, level: 1 }));
+  check("every Ascension win is one more step, past 10 and on", [[11, 1], [11, 9], [11, 10], [11, 57]].map(([t, l]) => advanceCampaign(t, l)).every((r, k) => r.tier === 11 && r.level === [2, 10, 11, 58][k]));
+  check("the Ascension has no bosses", !isCampaignBoss(11, 10) && !isCampaignBoss(11, 20) && isCampaignBoss(10, 10) && isCampaignBoss(3, 10));
   check("campaign enemies climb one level per campaign level",
     [[1, 1], [1, 10], [2, 1], [5, 7], [10, 10]].map(([t, l]) => campaignEnemyLevel(t, l)).join() === "1,10,11,47,100");
-  check("past the Tier 10 boss they keep climbing one per level",
-    [[11, 1], [11, 10], [12, 5], [30, 10]].map(([t, l]) => campaignEnemyLevel(t, l)).join() === "101,110,115,300");
-  check("a tier boss past Tier 10 is at its level", bossTeamFor(11).every((f) => f.level === 110) && bossTeamFor(15).every((f) => f.level === 150));
+  check("Ascension step N is enemy level 100 + N", [1, 10, 57].map((l) => campaignEnemyLevel(11, l)).join() === "101,110,157");
   check("the Tier 10 boss is still level 100", bossTeamFor(10).every((f) => f.level === 100));
+  const t = generateCampaignLevelTeam(11, 25, 5);
+  check("Ascension steps past 9 generate a full 5v5, the same one every time", t.length === 5 && JSON.stringify(t) === JSON.stringify(generateCampaignLevelTeam(11, 25, 5)));
+  const nine = Array.from({ length: 9 }, (_, k) => generateCampaignLevelTeam(11, 10 + k, 5)[0].aff);
+  check("each run of nine Ascension steps features all nine affinities once", new Set(nine).size === 9, nine.join());
   check("ladder enemies are (tier - 1) * 10 from Tier 2 on",
-    [1, 2, 10, 11, 20].map(ladderEnemyLevel).join() === "1,10,90,100,190");
+    [1, 2, 10, 11].map(ladderEnemyLevel).join() === "1,10,90,100");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

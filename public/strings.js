@@ -17,12 +17,17 @@
 //     ${...} parts are the only bits that have to stay put.
 // ---------------------------------------------------------------------------------------------
 const STRINGS = {
-  // How a tier is named anywhere on the page. Tiers 1-10 are "Tier N"; past the Tier 10 boss (the
-  // level-100 wall a fighter's own level stops at) they take the endless name instead: Tier 11 is
-  // "<endless> 1", Tier 12 "<endless> 2", ... Change `endless` to rename them (and the Guide's "Tiers and the campaign" entry, which names it too).
+  // How campaign progress is named anywhere on the page. Tiers 1-10 are "Tier N, Level L". After the
+  // Tier 10 boss there are no tiers: it's the endless run, stored as tier 11 with the level counting its
+  // steps, and shown as just "<endless> L". Change `endless` to rename it (the Guide's "Tiers and the
+  // campaign" entry names it too).
   tiers: {
     endless: "Ascension",
-    name: (tier) => (Number(tier) <= 10 ? `Tier ${tier}` : `${STRINGS.tiers.endless} ${Number(tier) - 10}`),
+    isEndless: (tier) => Number(tier) > 10,
+    // A tier on its own (ladders, duels): "Tier 7", or just "Ascension".
+    name: (tier) => (STRINGS.tiers.isEndless(tier) ? STRINGS.tiers.endless : `Tier ${tier}`),
+    // A campaign position: "Tier 7, Level 3", or "Ascension 12".
+    position: (tier, level) => (STRINGS.tiers.isEndless(tier) ? `${STRINGS.tiers.endless} ${level}` : `Tier ${tier}, Level ${level}`),
   },
 
   // Pre-login landing hero (landingHero() in index.html).
@@ -115,7 +120,7 @@ const STRINGS = {
 
   battle: {
     sectionLabel: "Battle",
-    tierLevel: (tier, level) => `${STRINGS.tiers.name(tier)}, Level ${level}`,
+    tierLevel: (tier, level) => STRINGS.tiers.position(tier, level),
     fightCampaign: "Fight Campaign",
     // A manual battle picked while the ring runs is held by the page and starts when the ring ends.
     manualQueuedKind: (label) => `Manual ${label}`,
@@ -154,7 +159,7 @@ const STRINGS = {
       const campaignMatch = kind === "campaign" && ref.match(/^tier(\d+)_level(\d+)$/);
       if (campaignMatch) {
         const [, tier, level] = campaignMatch;
-        return (tier === "1" ? `Campaign Level ${level}` : `Campaign ${STRINGS.tiers.name(tier)}, Level ${level}`) + " — ";
+        return (tier === "1" ? `Campaign Level ${level}` : `Campaign ${STRINGS.tiers.position(tier, level)}`) + " — ";
       }
       // Streak kinds look like "ladder_ranged_streak" (see ladder-streak-system-spec.md) --
       // stripped back down to the same "Ranged Ladder" label the old single-fight ladder used,
@@ -222,9 +227,10 @@ const STRINGS = {
   campaign: {
     navLabel: "Campaign",
     sectionLabel: "Campaign",
-    tierTitle: (tier) => STRINGS.tiers.name(tier),
+    tierTitle: (tier, level) => (STRINGS.tiers.isEndless(tier) ? STRINGS.tiers.position(tier, level) : STRINGS.tiers.name(tier)),
     levelSub: (level, teamSize) => `Level ${level} of 10 · ${teamSize}v${teamSize}`,
-    bossSub: (tier) => `Boss fight · beat it to reach ${STRINGS.tiers.name(tier + 1)}`,
+    endlessSub: (teamSize) => `${teamSize}v${teamSize} · no end`,
+    bossSub: (tier) => `Boss fight · beat it to reach ${STRINGS.tiers.isEndless(tier + 1) ? `${STRINGS.tiers.endless} 1` : STRINGS.tiers.name(tier + 1)}`,
     levelStop: (l) => `Level ${l}`,
     bossStop: "Level 10: the boss",
     nextOpponent: "Next opponent",
@@ -590,7 +596,7 @@ const STRINGS = {
     loadFailed: "Couldn't load the leaderboard.",
     empty: "No players yet.",
     rankLine: (rank, username) => `#${rank} ${username}`,
-    progressLine: (tier, level) => `${STRINGS.tiers.name(tier)}, Lv ${level}`,
+    progressLine: (tier, level) => (STRINGS.tiers.isEndless(tier) ? STRINGS.tiers.position(tier, level) : `Tier ${tier}, Lv ${level}`),
   },
 
   // Move Compendium (a Guide topic) and the manual-battle move buttons -- both render the same
@@ -718,7 +724,7 @@ const STRINGS = {
         "Volatile, cleared when the fighter switches out or faints: Chilled, Slowed, Hamstrung, Grappled, and the buffs Haste, Berserk, Fierce, Insanity, Toughen and Invincible. A Grapple ends for both fighters.",
         "Non-volatile, kept through switching until Cleansed: Frozen, Stunned, Toxin.",
       ] },
-      { title: "Tiers and the campaign", body: "Your tier sets your team size: 1v1 at Tier 1, up to 5v5 from Tier 5. Each tier has 10 levels, with a boss at level 10. Every level's opponent is fixed and the same for every player. Tier 1's first nine levels are built around your starting fighter. From Tier 2, levels are generated, with each of the nine affinities leading one of the tier's nine levels. The campaign has no last tier: after the Tier 10 boss come Ascension 1, 2, 3 and on, with enemies still one level higher every level, while fighters stay capped at level 100." },
+      { title: "Tiers and the campaign", body: "Your tier sets your team size: 1v1 at Tier 1, up to 5v5 from Tier 5. Each tier has 10 levels, with a boss at level 10. Every level's opponent is fixed and the same for every player. Tier 1's first nine levels are built around your starting fighter. From Tier 2, levels are generated, with each of the nine affinities leading one of the tier's nine levels. After the Tier 10 boss the tiers end and the Ascension begins: one endless run of 5v5 fights (Ascension 1, 2, 3 and on) with no bosses, each enemy one level higher than the last, while fighters stay capped at level 100." },
       { title: "Farming the ladders", body: "Each farming ladder fights one class. The Magic ladder drops Melee tokens, the Melee ladder drops Ranged, and the Ranged ladder drops Magic. Past Tier 1, you can pick any tier you've cleared." },
       { title: "Coin ladders", body: "From Tier 2, three coin ladders turn tokens into coin. Each fights a role team whose members change every run. Fortress takes Melee tokens, Juggernaut takes Ranged, and Tempest takes Magic. A run costs as many tokens as one token-ladder win pays, spent when the run starts. Coin is paid only on a win. Each run takes a tick. Coin ladders use the same tier as your token ladders, with Tier 2 as their lowest." },
       { title: "The token market", body: "Trade tokens with other players. Place a buy order at the most you'll pay, or a sell order at the least you'll accept. Orders match automatically against the best offer. Anything unfilled stays in the book until it fills or you cancel it, which returns what's left." },

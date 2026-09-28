@@ -3324,9 +3324,11 @@ function renderDashboard(user) {
     let p;
     try { p = await api("/campaign/preview"); } catch { return; }
     campaignHeading.innerHTML = "";
-    campaignHeading.appendChild(el("div", { class: "campaign-tier" }, STRINGS.campaign.tierTitle(p.tier)));
-    campaignHeading.appendChild(el("div", { class: "campaign-sub" }, p.isBoss ? STRINGS.campaign.bossSub(p.tier) : STRINGS.campaign.levelSub(p.level, p.teamSize)));
-    renderCampaignTrack(p.tier, p.level);
+    const endless = STRINGS.tiers.isEndless(p.tier); // the Ascension: no tier, no 10-stop track
+    campaignHeading.appendChild(el("div", { class: "campaign-tier" }, STRINGS.campaign.tierTitle(p.tier, p.level)));
+    campaignHeading.appendChild(el("div", { class: "campaign-sub" }, p.isBoss ? STRINGS.campaign.bossSub(p.tier) : endless ? STRINGS.campaign.endlessSub(p.teamSize) : STRINGS.campaign.levelSub(p.level, p.teamSize)));
+    campaignTrack.style.display = endless ? "none" : "";
+    if (!endless) renderCampaignTrack(p.tier, p.level);
     campaignOpponents.innerHTML = "";
     for (const e of p.enemies) {
       const color = AFFINITY_COLOR[e.aff] || "#8B8F98";

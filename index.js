@@ -14,7 +14,7 @@ const { containsLink } = require("./game/linkGuard.js");
 const { MAX_TEAMS, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
 const { isValidSlotPosition, creationLoadoutError, tutorialKeyError } = require("./game/inputRules.js");
 const { moveCatalog } = require("./game/moveCatalog.js");
-const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
+const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
 const duelChallenges = require("./duelChallenges.js");
 const duelBattles = require("./duelBattles.js");
 const { bossTeamFor } = require("./game/bosses.js");
@@ -1139,7 +1139,7 @@ function campaignAttemptIllegality(userId, user) {
 // fight was a tier boss (level 10), stamps the account's first clear of that tier for /admin.
 // INSERT OR IGNORE -- only the first clear counts; re-beating the Tier 10 boss changes nothing.
 function recordBossClear(userId, user) {
-  if (user.level !== 10) return;
+  if (!isCampaignBoss(user.tier, user.level)) return;
   run("INSERT OR IGNORE INTO boss_clears (user_id, tier) VALUES (?, ?)", [userId, user.tier]);
 }
 
@@ -1163,9 +1163,9 @@ function runCampaignBattle(userId, user, atMs) {
     teamL = roster.slice(0, teamSizeForTier(user.tier)).map((c) => toPlayerFighterSetup(c));
     // Level 10 is the boss (overwritten unconditionally below) -- generateCampaignLevelTeam only
     // covers 1-9, so skip it here rather than calling it with a level it explicitly rejects.
-    teamR = user.level === 10 ? [] : generateCampaignLevelTeam(user.tier, user.level, teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+    teamR = isCampaignBoss(user.tier, user.level) ? [] : generateCampaignLevelTeam(user.tier, user.level, teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
   }
-  if (user.tier >= 2 && user.level === 10) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js) replaces the procedural team
+  if (user.tier >= 2 && isCampaignBoss(user.tier, user.level)) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js) replaces the procedural team
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(userId, "campaign", `tier${user.tier}_level${user.level}`, user.username, `Campaign T${user.tier} L${user.level}`, result);
 
@@ -1205,13 +1205,13 @@ app.get("/campaign/preview", requireAuth, (req, res) => {
         if (entry.teammateGrant && due.length > (user.early_track_teammates_granted || 0)) teammateGrant = entry.teammateGrant;
       }
     }
-  } else if (user.level === 10) {
+  } else if (isCampaignBoss(user.tier, user.level)) {
     enemies = bossTeamFor(user.tier);
   } else {
     enemies = generateCampaignLevelTeam(user.tier, user.level, teamSize).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
   }
   res.json({
-    tier: user.tier, level: user.level, teamSize, isBoss: user.level === 10, teammateGrant,
+    tier: user.tier, level: user.level, teamSize, isBoss: isCampaignBoss(user.tier, user.level), teammateGrant,
     enemies: enemies.map((e) => ({
       aff: e.aff, cls: e.cls, level: e.level || 1,
       weakTo: Object.keys(AAffinityBeats).filter((a) => AAffinityBeats[a].includes(e.aff)),
@@ -1808,8 +1808,8 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
     teamL = roster.slice(0, teamSizeForTier(fightTier)).map((c) => toPlayerFighterSetup(c, { basicsOnly }));
     // Level 10 is the boss (overwritten unconditionally below) -- generateCampaignLevelTeam only
     // covers 1-9, so skip it here rather than calling it with a level it explicitly rejects.
-    teamR = mode === "coin" ? withLadderLevel(generateCoinLadderTeam(cls, teamSizeForTier(ladderTier)), ladderTier) : mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, teamSizeForTier(ladderTier)), ladderTier) : user.level === 10 ? [] : generateCampaignLevelTeam(user.tier, user.level, teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
-    if (mode === "campaign" && user.level === 10) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js)
+    teamR = mode === "coin" ? withLadderLevel(generateCoinLadderTeam(cls, teamSizeForTier(ladderTier)), ladderTier) : mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, teamSizeForTier(ladderTier)), ladderTier) : isCampaignBoss(user.tier, user.level) ? [] : generateCampaignLevelTeam(user.tier, user.level, teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
+    if (mode === "campaign" && isCampaignBoss(user.tier, user.level)) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js)
   }
   const meta = {
     mode, ladderClass: cls || null, ladderTier,

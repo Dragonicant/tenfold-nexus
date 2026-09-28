@@ -17,6 +17,7 @@
 // deliberately never touches Date.now(): those are fixed forever, the same opponent for every
 // player, keyed purely off (tier, level) -- see its own comment for why.
 const { CLASSES, abilityOptions } = require("./harness.js");
+const { ASCENSION_TIER } = require("./tiers.js");
 
 const REAL_CLASSES = ["Magic", "Melee", "Ranged"]; // Wark excluded as a CORE class (it has only
 // one affinity, so it can't provide "3 core"), but it's still a valid OUTSIDE-the-class pick.
@@ -123,10 +124,14 @@ function generateCampaignTeam(teamSize, difficultySeed = Date.now()) {
 // rosters computed just to answer it.
 const NINE_REAL_AFFINITIES = ALL_AFFINITIES.filter((a) => a.cls !== "Wark");
 function generateCampaignLevelTeam(tier, level, teamSize) {
-  if (level < 1 || level > 9) throw new Error(`Campaign level must be 1-9 (10 is the boss), got: ${level}`);
+  const ascension = tier >= ASCENSION_TIER; // endless steps, no boss (see game/tiers.js)
+  if (level < 1 || (!ascension && level > 9)) throw new Error(`Campaign level must be 1-9 (10 is the boss), got: ${level}`);
   if (teamSize < 1 || teamSize > 5) throw new Error(`teamSize must be 1-5, got: ${teamSize}`);
-  const cycle = shuffle(mulberry32(tier * 1000003), NINE_REAL_AFFINITIES);
-  const feature = cycle[level - 1];
+  // Each run of nine levels features all nine affinities once, in an order fixed by the tier (and, in
+  // the Ascension, by which run of nine this is). Block 0 is exactly the order Tiers 1-10 always had.
+  const block = Math.floor((level - 1) / 9);
+  const cycle = shuffle(mulberry32(tier * 1000003 + block * 7919), NINE_REAL_AFFINITIES);
+  const feature = cycle[(level - 1) % 9];
   const rng = mulberry32(tier * 1000003 + level);
   const used = new Set([feature.aff]);
   const picks = [slotFor(feature.cls, feature.aff, rng, false, teamSize)];

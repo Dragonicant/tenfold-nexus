@@ -3,11 +3,14 @@
 // Tier n is the n-th block of ten campaign levels; level 10 of every tier is a boss. Team size
 // follows the tier only up to five: every tier from 5 on fields 5v5 (see teamSizeForTier).
 //
-// The campaign never ends. Enemy level climbs one per campaign level the whole way: the Tier 10 boss
-// is level 100 -- the highest a character can be raised -- and the next fight is 101, 102, ... while
-// fighters stay at 100. The page names the tiers past 10 differently (strings.js's tiers.name).
+// The campaign never ends. Tiers 1-10 are ten levels each, ending on the Tier 10 boss at level 100 --
+// the highest a character can be raised. After it there are no more tiers: the rest is the Ascension,
+// one endless run of fights (Ascension 1, 2, 3, ...), each enemy one level higher than the last
+// (101, 102, ...), no bosses, while fighters stay at 100. It's stored as tier ASCENSION_TIER with
+// `level` counting the Ascension step, so everything that orders by (tier, level) still works.
 
-const LAST_CURVE_TIER = 10; // the last tier a fighter's level can keep up with
+const LAST_CURVE_TIER = 10; // the last real tier
+const ASCENSION_TIER = LAST_CURVE_TIER + 1;
 const MAX_TEAM_SIZE = 5;
 const MAX_CHARACTER_LEVEL = 100;
 
@@ -25,15 +28,21 @@ const duelFormat = (tierA, tierB) => {
 };
 
 // Where a campaign WIN moves you. Levels 1-9 step forward, 9 opens the level-10 boss, beating the boss
-// opens the next tier. There is no last tier.
+// opens the next tier -- and beating the Tier 10 boss opens the Ascension, where every win is one step.
 function advanceCampaign(tier, level) {
+  if (tier >= ASCENSION_TIER) return { tier: ASCENSION_TIER, level: level + 1 };
   if (level < 9) return { tier, level: level + 1 };
   if (level === 9) return { tier, level: 10 };
   return { tier: tier + 1, level: 1 };
 }
 
-// Enemy level for a campaign fight, continuous across tiers, one per level: Tier 1 Level 1 = 1, the
-// Tier 1 boss = 10, Tier 2 Level 1 = 11 ... the Tier 10 boss = 100, then 101, 102, ... with no end.
+// Level 10 of Tiers 1-10 is a boss; the Ascension has none.
+function isCampaignBoss(tier, level) {
+  return tier < ASCENSION_TIER && level === 10;
+}
+
+// Enemy level for a campaign fight, continuous, one per level: Tier 1 Level 1 = 1, the Tier 1 boss =
+// 10, Tier 2 Level 1 = 11 ... the Tier 10 boss = 100, then Ascension 1 = 101, Ascension 2 = 102, ...
 function campaignEnemyLevel(tier, level) {
   return (tier - 1) * 10 + level;
 }
@@ -87,4 +96,4 @@ function levelUpCost(cls, level) {
   return cls === "Wark" ? Math.ceil(level / 3) : level;
 }
 
-module.exports = { LAST_CURVE_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, kitLocked, levelUpCost };
+module.exports = { LAST_CURVE_TIER, ASCENSION_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, kitLocked, levelUpCost };
