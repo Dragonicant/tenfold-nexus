@@ -253,6 +253,21 @@
   @keyframes campaign-pulse { 0%, 100% { box-shadow: 0 0 0 3px var(--amber-dim); } 50% { box-shadow: 0 0 0 7px transparent; } }
   .campaign-link { flex: 1; height: 3px; min-width: 6px; background: var(--border); }
   .campaign-link.done { background: var(--amber); }
+  /* The Ascension's track (renderAscensionTrack): the same stops and links, arriving out of the
+     past on the left and fading away to the right into an endless stop. */
+  .campaign-link.from-past { background: linear-gradient(90deg, transparent, var(--amber)); }
+  .campaign-link.ahead { background: repeating-linear-gradient(90deg, var(--border) 0 6px, transparent 6px 10px); }
+  .campaign-stop.wide { font-size: 0.6rem; letter-spacing: -0.02em; }
+  .campaign-stop.far1, .campaign-link.far1 { opacity: 0.7; }
+  .campaign-stop.far2, .campaign-link.far2 { opacity: 0.45; }
+  .campaign-stop.far3, .campaign-link.far3, .campaign-link.to-endless { opacity: 0.25; }
+  @media (max-width: 480px) { .campaign-stop.far2, .campaign-link.far2, .campaign-stop.far3, .campaign-link.far3 { display: none; } }
+  .campaign-stop.endless {
+    width: 46px; height: 38px; border-radius: 19px; font-size: 1.35rem; font-weight: 600; line-height: 1;
+    border-color: var(--amber); color: var(--amber); background: radial-gradient(circle, var(--amber-dim), var(--panel) 70%);
+    animation: ascension-glow 2.6s ease-in-out infinite;
+  }
+  @keyframes ascension-glow { 0%, 100% { box-shadow: 0 0 6px 0 var(--amber-dim); } 50% { box-shadow: 0 0 16px 4px var(--amber-dim); } }
   .campaign-next-label { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; margin-bottom: 8px; }
   .campaign-opponents { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
   .campaign-enemy { border: 1px solid var(--border); border-left: 4px solid var(--enemy-color); border-radius: 6px; padding: 10px 12px; background: color-mix(in srgb, var(--enemy-color) 8%, var(--panel)); }
@@ -3320,15 +3335,36 @@ function renderDashboard(user) {
         l === 10 ? el("span", { html: icon("swords", 14) }) : String(l)));
     }
   }
+  // The Ascension has no ten stops to show, so its track is a window onto an endless one: up to two
+  // cleared steps arriving from the left, the current step, then the next five fading out along
+  // dashed links into an endless (∞) stop -- the same parts as the tier track, so it reads as one.
+  function renderAscensionTrack(step) {
+    campaignTrack.innerHTML = "";
+    const first = Math.max(1, step - 2);
+    const stopFor = (n) => {
+      const state = n < step ? "done" : n === step ? "current" : "todo";
+      const far = n - step >= 5 ? "far3" : n - step >= 4 ? "far2" : n - step >= 3 ? "far1" : "";
+      return el("div", { class: `campaign-stop ${state} ${far} ${String(n).length > 3 ? "wide" : ""}`, title: STRINGS.campaign.ascensionStop(n) }, String(n));
+    };
+    if (first > 1) campaignTrack.appendChild(el("div", { class: "campaign-link from-past" }));
+    for (let n = first; n <= step + 5; n++) {
+      if (n > first) {
+        const far = n - step >= 5 ? "far3" : n - step >= 4 ? "far2" : n - step >= 3 ? "far1" : "";
+        campaignTrack.appendChild(el("div", { class: `campaign-link ${n <= step ? "done" : "ahead"} ${far}` }));
+      }
+      campaignTrack.appendChild(stopFor(n));
+    }
+    campaignTrack.appendChild(el("div", { class: "campaign-link ahead to-endless" }));
+    campaignTrack.appendChild(el("div", { class: "campaign-stop endless", title: STRINGS.campaign.ascensionEndlessTitle }, STRINGS.campaign.ascensionEndlessMark));
+  }
   async function refreshCampaignPreview() {
     let p;
     try { p = await api("/campaign/preview"); } catch { return; }
     campaignHeading.innerHTML = "";
-    const endless = STRINGS.tiers.isEndless(p.tier); // the Ascension: no tier, no 10-stop track
+    const endless = STRINGS.tiers.isEndless(p.tier); // the Ascension: no tier -- its own endless track
     campaignHeading.appendChild(el("div", { class: "campaign-tier" }, STRINGS.campaign.tierTitle(p.tier, p.level)));
     campaignHeading.appendChild(el("div", { class: "campaign-sub" }, p.isBoss ? STRINGS.campaign.bossSub(p.tier) : endless ? STRINGS.campaign.endlessSub(p.teamSize) : STRINGS.campaign.levelSub(p.level, p.teamSize)));
-    campaignTrack.style.display = endless ? "none" : "";
-    if (!endless) renderCampaignTrack(p.tier, p.level);
+    if (endless) renderAscensionTrack(p.level); else renderCampaignTrack(p.tier, p.level);
     campaignOpponents.innerHTML = "";
     for (const e of p.enemies) {
       const color = AFFINITY_COLOR[e.aff] || "#8B8F98";

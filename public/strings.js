@@ -230,6 +230,10 @@ const STRINGS = {
     tierTitle: (tier, level) => (STRINGS.tiers.isEndless(tier) ? STRINGS.tiers.position(tier, level) : STRINGS.tiers.name(tier)),
     levelSub: (level, teamSize) => `Level ${level} of 10 · ${teamSize}v${teamSize}`,
     endlessSub: (teamSize) => `${teamSize}v${teamSize} · no end`,
+    // The Ascension's track (index.html renderAscensionTrack).
+    ascensionStop: (n) => `${STRINGS.tiers.endless} ${n}`,
+    ascensionEndlessMark: "∞",
+    ascensionEndlessTitle: "The Ascension has no end",
     bossSub: (tier) => `Boss fight · beat it to reach ${STRINGS.tiers.isEndless(tier + 1) ? `${STRINGS.tiers.endless} 1` : STRINGS.tiers.name(tier + 1)}`,
     levelStop: (l) => `Level ${l}`,
     bossStop: "Level 10: the boss",
