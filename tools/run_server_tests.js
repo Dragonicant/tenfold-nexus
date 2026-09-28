@@ -27,6 +27,7 @@ const SUITES = [
   "tests/character_level_test.js",
   "tests/tactics_test.js",
   "tests/boss_test.js",
+  "tests/ascension_test.js",
   "tests/coin_ladder_test.js",
   "tests/early_game_track_test.js",
   "tests/manual_battle_test.js",

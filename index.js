@@ -14,7 +14,7 @@ const { containsLink } = require("./game/linkGuard.js");
 const { MAX_TEAMS, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
 const { isValidSlotPosition, creationLoadoutError, tutorialKeyError } = require("./game/inputRules.js");
 const { moveCatalog } = require("./game/moveCatalog.js");
-const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
+const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ASCENSION_TIER, ladderEnemyLevel, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
 const duelChallenges = require("./duelChallenges.js");
 const duelBattles = require("./duelBattles.js");
 const { bossTeamFor } = require("./game/bosses.js");
@@ -460,6 +460,10 @@ app.get("/admin/players/:playerId/battles/:battleId", requireAdmin, (req, res) =
 });
 
 // Enemy levels (campaignEnemyLevel, ladderEnemyLevel) live in game/tiers.js.
+// The opponent names a stored battle's replay shows ("Campaign T3 L7", "Magic Ladder T4"). Past the
+// Tier 10 boss there are no tiers, only Ascension steps -- same naming as strings.js's tiers.*.
+const tierTag = (tier) => (tier >= ASCENSION_TIER ? "Ascension" : `T${tier}`);
+const campaignOpponentName = (tier, level) => (tier >= ASCENSION_TIER ? `Campaign Ascension ${level}` : `Campaign T${tier} L${level}`);
 function withLadderLevel(team, tier) { return team.map((t) => ({ ...t, level: ladderEnemyLevel(tier) })); }
 
 const VALID_CLASSES = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
@@ -1167,7 +1171,7 @@ function runCampaignBattle(userId, user, atMs) {
   }
   if (user.tier >= 2 && isCampaignBoss(user.tier, user.level)) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js) replaces the procedural team
   const result = runBattle(teamL, teamR);
-  const { battleId, record } = saveBattle(userId, "campaign", `tier${user.tier}_level${user.level}`, user.username, `Campaign T${user.tier} L${user.level}`, result);
+  const { battleId, record } = saveBattle(userId, "campaign", `tier${user.tier}_level${user.level}`, user.username, campaignOpponentName(user.tier, user.level), result);
 
   let newTier = user.tier, newLevel = user.level, coinAwarded = 0;
   if (result.winner === "L") {
@@ -1373,7 +1377,7 @@ function applyStreakDecision(userId, user, streakRow, action, atMs) {
   const depth = streakRow.depth + 1;
   const teamR = instantiateSide(withLadderLevel(generateStreakOpponent(streakRow.ladder_class, teamSizeForTier(streakRow.tier), depth), streakRow.tier));
   const result = runBattleFromTeams(carriedTeamL, streakRow.active_l, teamR, 0);
-  saveBattle(userId, `ladder_${streakRow.ladder_class.toLowerCase()}_streak`, `tier${streakRow.tier}_depth${depth}`, user.username, `${streakRow.ladder_class} Ladder Streak T${streakRow.tier} D${depth}`, result);
+  saveBattle(userId, `ladder_${streakRow.ladder_class.toLowerCase()}_streak`, `tier${streakRow.tier}_depth${depth}`, user.username, `${streakRow.ladder_class} Ladder Streak ${tierTag(streakRow.tier)} D${depth}`, result);
   run("DELETE FROM ladder_streaks WHERE user_id = ?", [userId]);
   startCooldown(userId, atMs);
 
@@ -1536,7 +1540,7 @@ function runCoinLadder(userId, user, role, teamL, atMs) {
   spendCoinRunTokens(userId, user, role); // consumed on entry -- a loss still costs them
   const teamR = withLadderLevel(generateCoinLadderTeam(role, teamSizeForTier(tier)), tier);
   const result = runBattle(teamL, teamR);
-  const { battleId, record } = saveBattle(userId, `coin_${role.toLowerCase()}`, `tier${tier}`, user.username, `${role} Coin Ladder T${tier}`, result);
+  const { battleId, record } = saveBattle(userId, `coin_${role.toLowerCase()}`, `tier${tier}`, user.username, `${role} Coin Ladder ${tierTag(tier)}`, result);
   let coinAwarded = 0;
   if (result.winner === "L") {
     coinAwarded = coinPayout(role, tier); // coin is paid only on a win
@@ -1560,7 +1564,7 @@ function runFreshLadderStreak(userId, user, cls, teamL, atMs) {
   const tier = ladderTierFor(user); // teamL must have been built for this same tier (ladderRosterTeam)
   const teamR = withLadderLevel(generateStreakOpponent(cls, teamSizeForTier(tier), 1), tier);
   const result = runBattle(teamL, teamR);
-  const { battleId, record } = saveBattle(userId, `ladder_${cls.toLowerCase()}_streak`, `tier${tier}_depth1`, user.username, `${cls} Ladder T${tier}`, result);
+  const { battleId, record } = saveBattle(userId, `ladder_${cls.toLowerCase()}_streak`, `tier${tier}_depth1`, user.username, `${cls} Ladder ${tierTag(tier)}`, result);
 
   let tokensAwarded = 0, streak = null;
   if (result.winner === "L") {
@@ -1814,7 +1818,7 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
   const meta = {
     mode, ladderClass: cls || null, ladderTier,
     leftName: user.username,
-    rightName: mode === "coin" ? `${cls} Coin Ladder T${ladderTier}` : mode === "ladder" ? `${cls} Ladder T${ladderTier}` : `Campaign T${user.tier} L${user.level}`,
+    rightName: mode === "coin" ? `${cls} Coin Ladder ${tierTag(ladderTier)}` : mode === "ladder" ? `${cls} Ladder ${tierTag(ladderTier)}` : campaignOpponentName(user.tier, user.level),
     opponentKind: mode === "coin" ? `coin_${cls.toLowerCase()}` : mode === "ladder" ? `ladder_${cls.toLowerCase()}` : "campaign",
     opponentRef: mode === "coin" || mode === "ladder" ? `tier${ladderTier}` : `tier${user.tier}_level${user.level}`,
     opponentAff, teammatesGranted,

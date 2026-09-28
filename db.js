@@ -220,6 +220,12 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
 // that, and this clears out anything saved before it did. Runs every boot; a no-op once clean.
 db.exec("UPDATE characters SET slot_position = NULL WHERE slot_position IS NOT NULL AND typeof(slot_position) <> 'integer'");
 
+// Past the Tier 10 boss the campaign is the Ascension: tier 11 forever, `level` counting steps (see
+// game/tiers.js). Two short-lived builds counted on as tiers 12, 13, ... instead -- any row left there
+// becomes the Ascension step with the same enemy level ((tier - 1) * 10 + level = 100 + step). Runs
+// every boot; a no-op once clean.
+db.exec("UPDATE users SET level = (tier - 11) * 10 + level, tier = 11 WHERE tier > 11");
+
 // One-time migration adding battles.opponent_user_id (see schema.sql) -- a new nullable column,
 // plain ADD COLUMN is safe here, same as every other migration above.
 (function migrateBattlesOpponentUserIdColumn() {
