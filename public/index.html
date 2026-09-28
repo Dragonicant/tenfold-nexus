@@ -639,7 +639,9 @@
   .market-last-trade strong { color: var(--text); }
 
   .market-book { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-  .market-book-col { flex: 1; min-width: 160px; }
+  /* Capped so an order's Buy/Sell button stays next to its price and seller on a wide screen,
+     instead of pinned to the far edge of a stretched row. */
+  .market-book-col { flex: 1; min-width: 160px; max-width: 520px; }
   .market-book-col h4 { margin: 0 0 6px; font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
   /* One row per open order (renderBookColumn): price | quantity | who placed it | Buy/Sell (others' orders). */
   .market-level {
@@ -652,8 +654,9 @@
   .market-level.buy { background: rgba(52,211,153,0.08); color: #6ee7b7; }
   .market-level.sell { background: rgba(239,68,68,0.08); color: #fca5a5; }
   .market-level button.market-take-btn { width: auto; margin: 0; padding: 2px 8px; font-size: 0.72rem; }
-  /* The confirm row a Buy/Sell click opens under its order (openTakeForm). */
-  .market-take { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 9px 8px; margin: -1px 0 5px; border-radius: 0 0 5px 5px; background: var(--panel2); font-size: 0.78rem; }
+  /* The confirm row a Buy/Sell click opens under its order (openTakeForm) -- right-aligned, so its
+     confirm button lands right under the Buy/Sell button that was just clicked. */
+  .market-take { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; padding: 6px 9px 8px; margin: -1px 0 5px; border-radius: 0 0 5px 5px; background: var(--panel2); font-size: 0.78rem; }
   .market-take input { width: 64px; margin: 0; padding: 4px 6px; }
   .market-take button { width: auto; margin: 0; padding: 4px 10px; font-size: 0.75rem; }
   .market-empty-book { color: var(--muted2); font-size: 0.78rem; font-style: italic; padding: 6px 0; }
@@ -2302,7 +2305,7 @@ function renderDashboard(user) {
     label();
     const form = el("div", { class: "market-take" }, [
       el("span", {}, STRINGS.market.takeQuantityLabel),
-      qty, confirmBtn, cancelBtn,
+      qty, cancelBtn, confirmBtn, // confirm last: right-aligned, it sits right under the Buy/Sell just clicked
       max === 0 ? el("span", { class: "hint" }, buying ? STRINGS.market.takeCantAfford : STRINGS.market.takeNoTokens(marketTokenType)) : null,
     ]);
     cancelBtn.addEventListener("click", () => { form.remove(); openTakeForm_current = null; });
