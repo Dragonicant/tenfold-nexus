@@ -889,13 +889,29 @@ const STRINGS = {
     exportReplay: "Download replay (JSON)",
     fullLogHeading: "Full battle log",
     levelLabel: (n) => `Lv ${n}`,
-    // Status chip hover text (replayFormat.js's statusChipHtml) -- the dashed/solid outline is the at-a-glance cue.
-    // Status chip tooltips, by how the status ends (replayFormat.js STATUS_META `lasts`).
-    statusTitle: {
-      switch: (label) => `${label} — clears when this fighter switches out`,
-      cleanse: (label) => `${label} — persists through switching (only Cleanse removes it)`,
-      nextMove: (label) => `${label} — used up by this fighter's next move`,
-      burn: (label) => `${label} — takes damage each turn until it burns out`,
+    // Status chip hover text (replayFormat.js's statusChipHtml) -- the dashed/solid outline is the
+    // at-a-glance persists-through-switching cue (STATUS_META `lasts`); the tooltip text itself says
+    // what the status actually DOES, one entry per label, ending with how it goes away. Numbers here
+    // must match the real ability definitions (game/harness.js) -- this is the one other place they're
+    // stated in player-facing text.
+    statusEffectTitle: {
+      Frozen: "Frozen — -3 Speed. Persists through switching; only Cleanse removes it.",
+      Stunned: "Stunned — -3 Speed. Persists through switching; only Cleanse removes it.",
+      Toxin: "Toxin — 100 true damage (ignores Defense) at the end of every turn. Persists through switching; only Cleanse removes it.",
+      Chilled: "Chilled — no effect by itself; the next Frostbind against this fighter applies Frozen instead of Chill again. Clears if this fighter switches out.",
+      Slowed: "Slowed — -3 Speed. Clears if this fighter switches out.",
+      Hamstrung: "Hamstrung — -25% Power. Clears if this fighter switches out.",
+      Grappled: "Grappled — -50% Power to both fighters in this matchup. Clears for both if either one switches out.",
+      Burning: "Burning — damage at the end of every turn for 3 turns, from Ignite or a Mystic-armed hit. Clears early if this fighter switches out.",
+      Haste: "Haste — +3 Speed. Clears if this fighter switches out.",
+      Berserk: "Berserk — +50% Power, stacks with Fierce and Insanity. Clears if this fighter switches out.",
+      Fierce: "Fierce — +100% Power, stacks with Berserk and Insanity. Clears if this fighter switches out.",
+      Insanity: "Insanity — +50% Power, +3 Speed. Clears if this fighter switches out.",
+      Toughen: "Toughen — +50% Defense. Clears if this fighter switches out.",
+      Invincible: "Invincible — blocked the attack against this fighter the turn it was used, plus +50% Defense afterward. Clears if this fighter switches out.",
+      Braced: "Braced — this fighter's next move deals +100% Power (Brace itself dealt no damage). Used up by that next move, or clears early if this fighter switches out.",
+      Mystic: "Mystic — this fighter's next move is free; if it deals damage, heals 50% of it and delivers 1.5x damage as a burn instead of immediately. Used up by that next move, or clears early if this fighter switches out.",
+      Vampirism: "Vampirism — this fighter's next attack heals it for 100% of the damage dealt. Used up by that next attack, or clears early if this fighter switches out.",
     },
     classLabel: { Magic: "Mage", Melee: "Fighter", Ranged: "Ranger", Wark: "Wark" },
     startMarker: "— Start —",

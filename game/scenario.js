@@ -107,6 +107,7 @@ const CURRENT_RULES = 2;
 const VOLATILE_STATUS_KEYS = [
   "chilled", "slowActive", "hamstrungActive", "grappleActive", // debuffs
   "hasteActive", "berserkActive", "fierceActive", "insanityActive", "toughenActive", "invincibleActive", // buffs
+  "braceArmed", "mysticArmed", "vampirismPending", "burnTurnsLeft", // primed effects / a burn in progress
 ];
 
 function resolveTeamAction(spec, fighter) {
@@ -136,7 +137,11 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
     if (rules < 2) return;
     const f = team[idx];
     if (f.grappleActive && otherTeam[otherIdx]) otherTeam[otherIdx] = { ...otherTeam[otherIdx], grappleActive: false };
-    team[idx] = { ...f, ...Object.fromEntries(VOLATILE_STATUS_KEYS.map((k) => [k, false])) };
+    team[idx] = {
+      ...f,
+      ...Object.fromEntries(VOLATILE_STATUS_KEYS.map((k) => [k, false])),
+      burnTurnsLeft: 0, burnPerTurn: 0, // numeric, not boolean -- overrides burnTurnsLeft's `false` above
+    };
   };
   const leftSwitching = actionL.kind === "switch";
   const rightSwitching = actionR.kind === "switch";

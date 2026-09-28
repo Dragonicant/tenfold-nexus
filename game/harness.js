@@ -739,8 +739,8 @@ function scoreOneMove(aiFighter, oppFighter, oppGuessedBoots, move, preservation
 // scenario.js VOLATILE_STATUS_KEYS, which these two lists must add up to; tests/tests.js checks):
 // its buffs are thrown away (each worth what Purge values stripping one) and its volatile debuffs
 // shed (each worth what Cleanse values removing one).
-const SWITCH_LOST_BUFF_KEYS = ["hasteActive", "berserkActive", "fierceActive", "insanityActive", "toughenActive", "invincibleActive"];
-const SWITCH_SHED_DEBUFF_KEYS = ["chilled", "slowActive", "hamstrungActive", "grappleActive"];
+const SWITCH_LOST_BUFF_KEYS = ["hasteActive", "berserkActive", "fierceActive", "insanityActive", "toughenActive", "invincibleActive", "braceArmed", "mysticArmed", "vampirismPending"];
+const SWITCH_SHED_DEBUFF_KEYS = ["chilled", "slowActive", "hamstrungActive", "grappleActive", "burnTurnsLeft"];
 const SWITCH_LOST_BUFF_VALUE = 90, SWITCH_SHED_DEBUFF_VALUE = 100;
 function scoreSwitch(currentAiFighter, targetFighter, oppFighter, sourcePreservationDiscount = 1.0) {
   const currentMult = classAffinityMult(oppFighter.cls, currentAiFighter.cls) * affinityMult(oppFighter.aff, currentAiFighter.aff);

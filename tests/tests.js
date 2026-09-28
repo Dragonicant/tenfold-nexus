@@ -555,9 +555,15 @@ function test_toxin_is_non_volatile_through_a_real_switch() {
 function test_switching_out_clears_volatile_statuses() {
   const NO_OP = { id: "no_op", name: "no_op", manaCost: 0, effect: "no_op", isBasic: false };
   const { VOLATILE_STATUS_KEYS } = require("../game/scenario.js");
+  // burnTurnsLeft is numeric (a count, not a flag) -- "loaded" gives it a real in-progress value
+  // (paired with burnPerTurn) instead of `true`, and every check below treats it as 0/nonzero
+  // rather than false/true, same as the real reset in scenario.js's leaveField does.
+  const onVal = (k) => (k === "burnTurnsLeft" ? 3 : true);
+  const offVal = (k) => (k === "burnTurnsLeft" ? 0 : false);
   const loaded = () => {
     const f = makeFighter("Magic", "Water", "Power", null, null, null);
-    for (const k of VOLATILE_STATUS_KEYS) f[k] = true;
+    for (const k of VOLATILE_STATUS_KEYS) f[k] = onVal(k);
+    f.burnPerTurn = 50;
     f.frozen = true; f.stunnedActive = true; f.toxinActive = true;
     return f;
   };
@@ -567,17 +573,18 @@ function test_switching_out_clears_volatile_statuses() {
   });
   let r = resolveTeamTurn(setup(), { kind: "switch", targetIndex: 1 }, NO_OP, 1);
   const benched = r.teamL[0];
-  check("switching out clears every volatile status (buffs and debuffs)", VOLATILE_STATUS_KEYS.every((k) => benched[k] === false),
-    VOLATILE_STATUS_KEYS.filter((k) => benched[k]).join(","));
+  check("switching out clears every volatile status (buffs, debuffs, and a burn in progress)",
+    VOLATILE_STATUS_KEYS.every((k) => benched[k] === offVal(k)) && benched.burnPerTurn === 0,
+    VOLATILE_STATUS_KEYS.filter((k) => benched[k] !== offVal(k)).join(","));
   check("switching out keeps Frozen, Stunned and Toxin (non-volatile)", benched.frozen && benched.stunnedActive && benched.toxinActive);
   check("a grapple ends for the opponent too when one side switches out", r.teamR[0].grappleActive === false);
 
   r = resolveTeamTurn(setup(), { kind: "switch", targetIndex: 1 }, NO_OP, 1, undefined, undefined, 1);
-  check("rules 1 (old battles' replays) clears nothing on a switch", VOLATILE_STATUS_KEYS.every((k) => r.teamL[0][k] === true) && r.teamR[0].grappleActive === true);
+  check("rules 1 (old battles' replays) clears nothing on a switch", VOLATILE_STATUS_KEYS.every((k) => r.teamL[0][k] === onVal(k)) && r.teamR[0].grappleActive === true);
 
   const both = setup(); both.teamR.push(makeFighter("Melee", "Stab", "Power", null, null, null));
   r = resolveTeamTurn(both, { kind: "switch", targetIndex: 1 }, { kind: "switch", targetIndex: 1 }, 1);
-  check("both sides switching: each outgoing fighter is cleared", VOLATILE_STATUS_KEYS.every((k) => r.teamL[0][k] === false) && r.teamR[0].grappleActive === false);
+  check("both sides switching: each outgoing fighter is cleared", VOLATILE_STATUS_KEYS.every((k) => r.teamL[0][k] === offVal(k)) && r.teamR[0].grappleActive === false);
 
   const staying = setup();
   r = resolveTeamTurn(staying, NO_OP, NO_OP, 1);

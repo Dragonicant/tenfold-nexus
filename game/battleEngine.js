@@ -16,10 +16,11 @@ const { kitLocked } = require("./tiers.js");
 // capture_battle.js already produces") but wasn't actually true until this was added.
 //
 // `lasts`: how the status ends --
-//   "switch"   volatile: cleared when the fighter switches out (scenario.js VOLATILE_STATUS_KEYS)
+//   "switch"   volatile: cleared when the fighter switches out (scenario.js VOLATILE_STATUS_KEYS) --
+//              also covers a primed effect (used up by the next move) or a burn (ticks out over a
+//              few turns) that switching cuts short early; the player-facing text (strings.js
+//              statusEffectTitle) spells out which applies to a given status.
 //   "cleanse"  non-volatile: survives switching, only Cleanse removes it
-//   "nextMove" a primed effect, used up by the fighter's next move
-//   "burn"     damage over the next few turns, then it burns out
 // `buff`: a positive status (Purge's targets) rather than a debuff. `persists` = survives a switch.
 // replayFormat.js's STATUS_META mirrors label -> {lasts, buff} for the pages' chips; tests/tests.js
 // checks the two agree, and that the "switch" set is exactly what switching out clears.
@@ -31,16 +32,16 @@ const STATUS_FLAGS = [
   { key: "slowActive", label: "Slowed", lasts: "switch" },
   { key: "hamstrungActive", label: "Hamstrung", lasts: "switch" },
   { key: "grappleActive", label: "Grappled", lasts: "switch" },
-  { key: "burnTurnsLeft", label: "Burning", lasts: "burn" },
+  { key: "burnTurnsLeft", label: "Burning", lasts: "switch" },
   { key: "hasteActive", label: "Haste", lasts: "switch", buff: true },
   { key: "berserkActive", label: "Berserk", lasts: "switch", buff: true },
   { key: "fierceActive", label: "Fierce", lasts: "switch", buff: true },
   { key: "insanityActive", label: "Insanity", lasts: "switch", buff: true },
   { key: "toughenActive", label: "Toughen", lasts: "switch", buff: true },
   { key: "invincibleActive", label: "Invincible", lasts: "switch", buff: true },
-  { key: "braceArmed", label: "Braced", lasts: "nextMove", buff: true },
-  { key: "mysticArmed", label: "Mystic", lasts: "nextMove", buff: true },
-  { key: "vampirismPending", label: "Vampirism", lasts: "nextMove", buff: true },
+  { key: "braceArmed", label: "Braced", lasts: "switch", buff: true },
+  { key: "mysticArmed", label: "Mystic", lasts: "switch", buff: true },
+  { key: "vampirismPending", label: "Vampirism", lasts: "switch", buff: true },
 ].map((s) => ({ ...s, buff: !!s.buff, persists: s.lasts !== "switch" }));
 function statusTagsFor(fighter) {
   return STATUS_FLAGS.filter(({ key }) => fighter[key]).map(({ label }) => label);

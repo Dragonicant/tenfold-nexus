@@ -124,15 +124,15 @@ function replayLogNames(leftName, rightName, isPvp) {
 const STATUS_META = {
   Frozen: { lasts: "cleanse" }, Stunned: { lasts: "cleanse" }, Toxin: { lasts: "cleanse" },
   Chilled: { lasts: "switch" }, Slowed: { lasts: "switch" }, Hamstrung: { lasts: "switch" }, Grappled: { lasts: "switch" },
-  Burning: { lasts: "burn" },
+  Burning: { lasts: "switch" },
   Haste: { lasts: "switch", buff: true }, Berserk: { lasts: "switch", buff: true }, Fierce: { lasts: "switch", buff: true },
   Insanity: { lasts: "switch", buff: true }, Toughen: { lasts: "switch", buff: true }, Invincible: { lasts: "switch", buff: true },
-  Braced: { lasts: "nextMove", buff: true }, Mystic: { lasts: "nextMove", buff: true }, Vampirism: { lasts: "nextMove", buff: true },
+  Braced: { lasts: "switch", buff: true }, Mystic: { lasts: "switch", buff: true }, Vampirism: { lasts: "switch", buff: true },
 };
 function statusChipHtml(label) {
   const meta = STATUS_META[label] || { lasts: "switch" };
   const persists = meta.lasts !== "switch";
-  const title = STRINGS.replay.statusTitle[meta.lasts](label);
+  const title = STRINGS.replay.statusEffectTitle[label] || label;
   return `<span class="status-chip ${persists ? "persists" : "volatile"}${meta.buff ? " buff" : ""}" title="${escapeHtml(title)}">`
     + `${meta.lasts === "cleanse" ? '<span class="status-pin" aria-hidden="true">📌</span>' : ""}${escapeHtml(label)}</span>`;
 }
