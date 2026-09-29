@@ -349,6 +349,7 @@
   .queue-fallback-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
   .queue-fallback-row select { width: auto; margin: 0; }
   .queue-fallback-hint { margin: 6px 0 0; }
+  .offline-timer-stat { font-size: 1.15rem; font-weight: 700; color: var(--text); margin: 14px 0 0; }
   /* "+ Queue" buttons on the Campaign/Ladders/Coin ladder screens (queueButtonFor) -- sits right
      next to the action's own Fight/Farm/Run button, small enough not to compete with it. */
   .queue-inline-add { width: auto; flex: 0 0 auto; padding: 6px 10px; font-size: 0.76rem; }
@@ -3067,7 +3068,7 @@ function renderDashboard(user) {
       queueFallbackSelect,
     ]),
     el("p", { class: "hint queue-fallback-hint" }, STRINGS.repeatQueue.fallbackHint),
-    el("p", { class: "hint" }, STRINGS.settings.offlineLimitHint),
+    el("p", { class: "offline-timer-stat" }, STRINGS.settings.offlineTimerStat),
     el("label", { class: "section-label", style: "margin-top:26px" }, [el("span", { html: icon("guide", 13) }), STRINGS.settings.privacyPolicySectionLabel]),
     privacyToggleBtn,
     privacyBody,

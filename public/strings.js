@@ -848,7 +848,7 @@ const STRINGS = {
     idleRepeatSectionLabel: "Idle repeat",
     // Keep the hours in sync with game/ladderStreaks.js's MAX_CATCHUP_MS (see
     // STRINGS.ladderStreak.repeatStoppedOfflineLimit, the notice shown when this actually triggers).
-    offlineLimitHint: "If you're away for more than 26 hours, your idle repeat pauses itself there instead of quietly running the whole time you were gone -- start any fight when you're back to pick it up again.",
+    offlineTimerStat: "Offline Timer: 26 hours",
   },
 
   // The "Updating..." overlay shown while the server restarts for a deploy (index.html's
