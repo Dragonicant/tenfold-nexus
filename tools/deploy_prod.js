@@ -29,11 +29,32 @@ const out = (cmd, args, cwd = PROD_DIR) => execFileSync(cmd, args, { cwd, encodi
 async function healthCheck() {
   // An unauthenticated /me must answer 401 THROUGH THE GATEWAY -- proves the gateway, the game server
   // behind it, and its DB are all up (while the game restarts, the gateway answers 503 instead).
+  // NOT sufficient on its own -- see pm2ProcessRestarted below for why.
   for (let i = 0; i < 40; i++) {
     try {
       const res = await fetch(`http://127.0.0.1:${PROD_PORT}/me`);
       if (res.status === 401) return true;
     } catch { /* not listening yet */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+
+// Confirms the named pm2 app is actually the ONLINE, freshly-started process answering requests --
+// not just that *something* answers on its port. The exact incident this guards against: pm2 lost
+// track of a running child once (its own supervisor went away without it), so pm2's own tracked
+// "tenfold-prod" entry crash-looped forever trying to rebind a port an ORPHANED process still held
+// -- while that orphan kept quietly answering every request with whatever code it had loaded days
+// earlier. healthCheck() above reported success on every single deploy through that whole window,
+// because the gateway proxies to whatever's on the port, and the orphan always answered. Only pm2's
+// own view of the process (status + how long ago it started) can catch that: an orphan holding the
+// port is invisible to a plain HTTP probe, but pm2 knows its OWN "tenfold-prod" never came up.
+async function pm2ProcessRestarted(appName, restartedAtMs) {
+  for (let i = 0; i < 40; i++) {
+    let apps = [];
+    try { apps = JSON.parse(out("pm2", ["jlist"]) || "[]"); } catch { /* pm2 daemon still starting up */ }
+    const app = apps.find((a) => a.name === appName);
+    if (app && app.pm2_env.status === "online" && app.pm2_env.pm_uptime >= restartedAtMs) return true;
     await new Promise((r) => setTimeout(r, 500));
   }
   return false;
@@ -91,14 +112,31 @@ async function main() {
   }
 
   // The game server first (on its own port behind the gateway) -- the only thing a normal deploy restarts.
+  const prodRestartedAtMs = Date.now();
   sh("pm2", ["startOrReload", "ecosystem.config.js", "--env", "production", "--update-env", "--only", APP_NAME]);
+  if (!(await pm2ProcessRestarted(APP_NAME, prodRestartedAtMs))) {
+    console.error(
+      `${APP_NAME} never came up as a fresh, online pm2 process (see: pm2 list, pm2 logs ${APP_NAME}).\n` +
+      `If it's crash-looping with 0b memory, something else may already be holding its port -- an ` +
+      `orphaned process pm2 lost track of in an earlier session. Find it (netstat -ano | findstr :3101 ` +
+      `on Windows), kill it, then retry. A deploy that only checks \"does the port answer\" would have ` +
+      `reported this as healthy, since the orphan keeps answering requests too -- that's exactly what ` +
+      `let this go unnoticed for days.`
+    );
+    process.exit(1);
+  }
   // The gateway: started if it isn't running; restarted only if this deploy changed its own files
   // (rare -- that's the one case with a brief gap players can see).
   const running = JSON.parse(out("pm2", ["jlist"]) || "[]").some((p) => p.name === GATEWAY_NAME && p.pm2_env.status === "online");
   const gatewayChanged = previous && out("git", ["diff", "--name-only", previous, "HEAD", "--", ...GATEWAY_FILES]) !== "";
   if (!running || gatewayChanged) {
     console.log(running ? "Gateway files changed -- restarting the gateway too" : "Starting the gateway");
+    const gatewayRestartedAtMs = Date.now();
     sh("pm2", ["startOrReload", "ecosystem.config.js", "--env", "production", "--update-env", "--only", GATEWAY_NAME]);
+    if (!(await pm2ProcessRestarted(GATEWAY_NAME, gatewayRestartedAtMs))) {
+      console.error(`${GATEWAY_NAME} never came up as a fresh, online pm2 process (see: pm2 list, pm2 logs ${GATEWAY_NAME}).`);
+      process.exit(1);
+    }
   }
   sh("pm2", ["save"]);
 
