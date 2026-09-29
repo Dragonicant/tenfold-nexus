@@ -354,8 +354,6 @@ const STRINGS = {
     addButton: "Add",
     lossLimitLabel: "Stop after this many losses in a row (blank = never)",
     lossLimitPlaceholder: "never",
-    saveButton: "Save queue",
-    savedNote: "Queue saved.",
     emptyHint: "Nothing queued yet -- add a step below, or just click Campaign/a ladder/a coin run as usual for a plain one-step repeat.",
     tooManySteps: (max) => `A queue can hold at most ${max} steps.`,
   },

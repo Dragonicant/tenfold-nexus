@@ -126,6 +126,30 @@ async function main() {
     check("the repeat is cleared entirely, with a notice", u.queued_action_json === null && !!u.repeat_notice, JSON.stringify(u));
   }
 
+  // ---------- editing a running queue (autosave) keeps its place instead of restarting at step 1 ----------
+  // The page always sends current/lossStreak on every save so a reorder/add/remove doesn't undo
+  // progress -- this is what lets the panel autosave every edit without a Save button.
+  {
+    const a = await account("editKeepsPlace", 150);
+    clearRing(a);
+    await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign" }, { kind: "ladder", cls: "Ranged" }] });
+    // Simulate the queue having already advanced to step 2 with some loss streak recorded.
+    dbRun("UPDATE users SET queued_action_json = ? WHERE id = ?", [JSON.stringify({ steps: [{ kind: "campaign", cls: null, stopAfterLosses: 0 }, { kind: "ladder", cls: "Ranged", stopAfterLosses: 0 }], current: 1, lossStreak: 2, repeat: true }), a.id]);
+    // Add a third step, telling the server the SAME position (index 1, the ladder step) is still current.
+    const r = await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign" }, { kind: "ladder", cls: "Ranged" }, { kind: "coin", cls: "Stall" }], current: 1, lossStreak: 2 });
+    check("current/lossStreak passed to POST /repeat/queue are kept, not reset to 0", r.status === 200);
+    check("...reflected in the stored queue", queueRow(a).current === 1 && queueRow(a).lossStreak === 2 && queueRow(a).steps.length === 3, JSON.stringify(queueRow(a)));
+
+    // Reordering so the SAME step (now identified by its new index) is still current, as a real
+    // reorder-then-save would send: the running ladder step moves from index 1 to index 0.
+    const r2 = await a.call("POST", "/repeat/queue", { steps: [{ kind: "ladder", cls: "Ranged" }, { kind: "campaign" }, { kind: "coin", cls: "Stall" }], current: 0, lossStreak: 2 });
+    check("a reorder that moves the running step to index 0 keeps it current there", r2.status === 200 && queueRow(a).current === 0 && queueRow(a).lossStreak === 2, JSON.stringify(queueRow(a)));
+
+    // An out-of-range current is clamped rather than trusted outright.
+    const r3 = await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign" }], current: 99, lossStreak: -5 });
+    check("an out-of-range current/lossStreak is clamped, not stored as-is", r3.status === 200 && queueRow(a).current === 0 && queueRow(a).lossStreak === 0, JSON.stringify(queueRow(a)));
+  }
+
   // ---------- /repeat/stop clears a multi-step queue just like a single one ----------
   {
     const a = await account("stop", 150);

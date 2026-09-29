@@ -1927,6 +1927,10 @@ app.post("/repeat/stop", requireAuth, (req, res) => {
 // A campaign step may add stopAfterLosses (a positive integer): after that many losses IN A ROW
 // on that step, the queue moves on to the next one instead of keep re-trying it. Off (0/absent) by
 // default -- a campaign step with no threshold behaves exactly like today's plain repeat.
+//
+// Optional current/lossStreak carry an already-running queue's position across an edit (the page
+// autosaves every change here, so this is what keeps re-saving a reordered/extended queue from
+// restarting it at step 1); left out, a fresh queue just starts at step 1.
 app.post("/repeat/queue", requireAuth, (req, res) => {
   settleAccount(req.userId);
   const steps = (req.body || {}).steps;
@@ -1944,7 +1948,10 @@ app.post("/repeat/queue", requireAuth, (req, res) => {
   if (pendingStreak) applyStreakDecision(req.userId, get("SELECT * FROM users WHERE id = ?", [req.userId]), pendingStreak, "bank", Date.now());
 
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
-  const queued = normalizeQueue({ steps });
+  // current/lossStreak, if given, let the CALLER keep an already-running queue's position across
+  // an edit (e.g. the page autosaving a reorder shouldn't restart the queue from step 1) --
+  // normalizeQueue clamps both to something valid for the new steps regardless.
+  const queued = normalizeQueue({ steps, current: req.body.current, lossStreak: req.body.lossStreak });
   run("UPDATE users SET queued_action_json = ?, repeat_notice = NULL WHERE id = ?", [JSON.stringify(queued), req.userId]);
   if (!isReady(user)) return res.json({ queued: true, cooldownEndsAt: user.cooldown_ends_at, serverNow: new Date().toISOString() });
 

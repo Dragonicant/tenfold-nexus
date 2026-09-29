@@ -328,11 +328,9 @@
   .queue-step-actions button { width: auto; margin: 0; padding: 3px 9px; font-size: 0.75rem; }
   .queue-loss-limit { display: flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--muted); }
   .queue-loss-limit input { width: 70px; margin: 0; padding: 3px 6px; }
-  .queue-add-row, .queue-save-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .queue-add-row { margin-bottom: 10px; }
+  .queue-add-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .queue-add-row select { width: auto; margin: 0; }
-  .queue-add-row button, .queue-save-row button.primary { width: auto; margin: 0; }
-  .queue-saved-note { color: #4ade80; font-size: 0.78rem; }
+  .queue-add-row button { width: auto; margin: 0; }
 
   /* Battle history rows specifically (not the shared .history-row base, which the leaderboard,
      market orders, and settings rows also use with a different, 2-child shape) -- a fixed
@@ -1806,22 +1804,24 @@ function renderDashboard(user) {
   });
 
   // ---- Repeat queue builder: an ordered list of steps the idle repeat works through, instead of
-  // just one action repeated forever. Local edit state; synced FROM the server's current queue
-  // (cooldown.repeat.steps) on every refresh EXCEPT while queuePanelDirty -- i.e. whenever nothing
-  // is actively being edited here, e.g. right after a step hands off to the next one. See
-  // index.js's normalizeQueue for the real { steps, current, lossStreak } shape this mirrors. ----
-  let queueSteps = []; // [{ kind, cls, stopAfterLosses }] -- stopAfterLosses 0/undefined = off
-  let queuePanelDirty = false;
+  // just one action repeated forever. Every edit autosaves (debounced) -- there's no separate Save
+  // step. Each local step carries a stable _id (independent of its position) so a reorder/add/
+  // remove doesn't reset an already-running queue back to step 1: the save sends along which
+  // step's _id is currently running, and index.js's POST /repeat/queue keeps that position (or its
+  // new index, if it moved) instead of defaulting back to 0. See index.js's normalizeQueue for the
+  // real { steps, current, lossStreak } server-side shape this mirrors. ----
+  let queueSteps = []; // [{ _id, kind, cls, stopAfterLosses }] -- stopAfterLosses 0/undefined = off
+  let queueNextLocalId = 1;
+  let queueCurrentId = null, queueLossStreak = 0; // mirrors the server's current/lossStreak, by _id
+  let queueSyncGuard = false; // true only for the brief window between an autosave request and its reply
+  let queueSaveTimer = null;
   const queueAddKind = el("select", {}, [
     el("option", { value: "campaign" }, STRINGS.repeatQueue.addCampaign),
     ...LADDER_CLASSES.map((cls) => el("option", { value: `ladder:${cls}` }, STRINGS.repeatQueue.addLadder(cls))),
     ...COIN_ROLES.map((role) => el("option", { value: `coin:${role}` }, STRINGS.repeatQueue.addCoin(role))),
   ]);
   const queueAddBtn = el("button", { class: "secondary" }, STRINGS.repeatQueue.addButton);
-  const queueSaveBtn = el("button", { class: "primary" }, STRINGS.repeatQueue.saveButton);
   const queueList = el("div", { class: "queue-step-list" });
-  const queueSavedNote = el("span", { class: "queue-saved-note" }, "");
-  function markQueueDirty() { queuePanelDirty = true; queueSavedNote.textContent = ""; renderQueueList(); }
   function renderQueueList() {
     queueList.innerHTML = "";
     if (!queueSteps.length) { queueList.appendChild(el("div", { class: "hint" }, STRINGS.repeatQueue.emptyHint)); return; }
@@ -1829,22 +1829,21 @@ function renderDashboard(user) {
       const label = step.kind === "campaign" ? STRINGS.repeatQueue.addCampaign
         : step.kind === "ladder" ? STRINGS.repeatQueue.addLadder(step.cls)
         : STRINGS.repeatQueue.addCoin(step.cls);
-      const isCurrent = currentCooldown && currentCooldown.repeat && currentCooldown.repeat.current === i
-        && JSON.stringify(currentCooldown.repeat.steps) === JSON.stringify(queueSteps) && !queuePanelDirty;
+      const isCurrent = step._id === queueCurrentId;
       const upBtn = el("button", { class: "secondary", title: STRINGS.repeatQueue.moveUp }, "▲");
       const downBtn = el("button", { class: "secondary", title: STRINGS.repeatQueue.moveDown }, "▼");
       upBtn.disabled = i === 0;
       downBtn.disabled = i === queueSteps.length - 1;
       const removeBtn = el("button", { class: "secondary", title: STRINGS.repeatQueue.removeStep }, "✕");
-      upBtn.addEventListener("click", () => { [queueSteps[i - 1], queueSteps[i]] = [queueSteps[i], queueSteps[i - 1]]; markQueueDirty(); });
-      downBtn.addEventListener("click", () => { [queueSteps[i + 1], queueSteps[i]] = [queueSteps[i], queueSteps[i + 1]]; markQueueDirty(); });
-      removeBtn.addEventListener("click", () => { queueSteps.splice(i, 1); markQueueDirty(); });
+      upBtn.addEventListener("click", () => { [queueSteps[i - 1], queueSteps[i]] = [queueSteps[i], queueSteps[i - 1]]; renderQueueList(); saveQueueDebounced(); });
+      downBtn.addEventListener("click", () => { [queueSteps[i + 1], queueSteps[i]] = [queueSteps[i], queueSteps[i + 1]]; renderQueueList(); saveQueueDebounced(); });
+      removeBtn.addEventListener("click", () => { queueSteps.splice(i, 1); renderQueueList(); saveQueueDebounced(); });
       const row = el("div", { class: `queue-step-row ${isCurrent ? "current" : ""}` }, [
         el("span", { class: "queue-step-label" }, [STRINGS.repeatQueue.stepLabel(i + 1, label), isCurrent ? el("span", { class: "badge active" }, STRINGS.repeatQueue.stepCurrentTag) : null]),
       ]);
       if (step.kind === "campaign") {
         const lossInput = el("input", { type: "number", min: "1", step: "1", placeholder: STRINGS.repeatQueue.lossLimitPlaceholder, value: step.stopAfterLosses ? String(step.stopAfterLosses) : "" });
-        lossInput.addEventListener("change", () => { step.stopAfterLosses = Math.max(0, parseInt(lossInput.value, 10) || 0); markQueueDirty(); });
+        lossInput.addEventListener("change", () => { step.stopAfterLosses = Math.max(0, parseInt(lossInput.value, 10) || 0); saveQueueDebounced(); });
         row.appendChild(el("label", { class: "queue-loss-limit" }, [STRINGS.repeatQueue.lossLimitLabel, lossInput]));
       }
       row.appendChild(el("div", { class: "queue-step-actions" }, [upBtn, downBtn, removeBtn]));
@@ -1854,31 +1853,57 @@ function renderDashboard(user) {
   queueAddBtn.addEventListener("click", () => {
     if (queueSteps.length >= MAX_QUEUE_STEPS) { battleError.textContent = STRINGS.repeatQueue.tooManySteps(MAX_QUEUE_STEPS); battleError.classList.add("show"); return; }
     const [kind, cls] = queueAddKind.value.includes(":") ? queueAddKind.value.split(":") : [queueAddKind.value, null];
-    queueSteps.push({ kind, cls, stopAfterLosses: 0 });
-    markQueueDirty();
+    queueSteps.push({ _id: queueNextLocalId++, kind, cls, stopAfterLosses: 0 });
+    renderQueueList();
+    saveQueueDebounced();
   });
-  queueSaveBtn.addEventListener("click", async () => {
-    if (!queueSteps.length) return;
-    queueSaveBtn.disabled = true;
+  // Debounced so a few rapid edits (three quick ▲ clicks, typing a loss limit) collapse into one
+  // request instead of one per click. saveQueueNow still runs immediately from anything that
+  // doesn't go through here (there's nothing else right now, but keeps the two concerns separate).
+  function saveQueueDebounced() {
+    // Guarded from the moment of the edit, not just once the network call starts -- otherwise a
+    // poll landing during the debounce delay itself could overwrite the edit before it's even sent.
+    queueSyncGuard = true;
+    clearTimeout(queueSaveTimer);
+    queueSaveTimer = setTimeout(saveQueueNow, 400);
+  }
+  async function saveQueueNow() {
     try {
-      await api("/repeat/queue", { method: "POST", body: JSON.stringify({ steps: queueSteps.map((s) => ({ kind: s.kind, cls: s.cls || undefined, stopAfterLosses: s.stopAfterLosses || undefined })) }) });
-      queuePanelDirty = false;
-      queueSavedNote.textContent = STRINGS.repeatQueue.savedNote;
+      if (!queueSteps.length) {
+        try { await api("/repeat/stop", { method: "POST" }); } catch { /* nothing was running */ }
+        queueCurrentId = null; queueLossStreak = 0;
+      } else {
+        const current = queueSteps.findIndex((s) => s._id === queueCurrentId);
+        const body = {
+          steps: queueSteps.map((s) => ({ kind: s.kind, cls: s.cls || undefined, stopAfterLosses: s.stopAfterLosses || undefined })),
+          current: current === -1 ? 0 : current,
+          lossStreak: current === -1 ? 0 : queueLossStreak,
+        };
+        await api("/repeat/queue", { method: "POST", body: JSON.stringify(body) });
+      }
       await refreshAll();
     } catch (e) {
       battleError.textContent = e.message;
       battleError.classList.add("show");
     } finally {
-      queueSaveBtn.disabled = false;
+      queueSyncGuard = false;
     }
-  });
-  // Reflects the server's current queue into the panel whenever nothing here is being edited --
-  // called from renderCooldown on every refresh, so a step that hands itself off shows up live.
+  }
+  // Reflects the server's current queue into the panel -- skipped only for the brief window while
+  // an edit's own autosave is in flight, so its response (via refreshAll above) is what settles
+  // things instead of a concurrent poll's stale read racing it.
   function syncQueuePanelFromServer(repeat) {
-    if (queuePanelDirty) return;
+    if (queueSyncGuard) return;
     const serverSteps = repeat && repeat.steps ? repeat.steps : [];
-    if (JSON.stringify(serverSteps) === JSON.stringify(queueSteps)) { renderQueueList(); return; } // just refresh the "current" highlight
-    queueSteps = serverSteps.map((s) => ({ ...s }));
+    // Reuses each local step's _id when it's still recognizably the same step in the same spot, so
+    // mid-typing in a loss-limit box (which hasn't autosaved yet) doesn't get wiped by a poll.
+    queueSteps = serverSteps.map((s, i) => {
+      const prior = queueSteps[i];
+      const sameShape = prior && prior.kind === s.kind && prior.cls === s.cls;
+      return { _id: sameShape ? prior._id : queueNextLocalId++, kind: s.kind, cls: s.cls, stopAfterLosses: s.stopAfterLosses || 0 };
+    });
+    queueCurrentId = repeat && queueSteps[repeat.current] ? queueSteps[repeat.current]._id : null;
+    queueLossStreak = repeat ? repeat.lossStreak : 0;
     renderQueueList();
   }
   const repeatQueuePanel = el("div", { class: "panel" }, [
@@ -1889,7 +1914,6 @@ function renderDashboard(user) {
       el("label", {}, STRINGS.repeatQueue.addLabel),
       queueAddKind, queueAddBtn,
     ]),
-    el("div", { class: "queue-save-row" }, [queueSaveBtn, queueSavedNote]),
   ]);
   renderQueueList();
 
