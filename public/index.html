@@ -644,6 +644,8 @@
   .duel-roster-row { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }
   .duel-roster-row input[type="checkbox"] { width: auto; margin: 0; }
   .duel-roster-row.disabled { opacity: 0.4; cursor: not-allowed; }
+  .duel-fairfight-row { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; margin: 10px 0 2px; }
+  .duel-fairfight-row input[type="checkbox"] { width: auto; margin: 0; }
 
   .guide-section { margin-bottom: 18px; }
   .guide-section:last-child { margin-bottom: 0; }
@@ -3804,10 +3806,22 @@ function renderDashboard(user) {
       return;
     }
     const { tier, teamSize } = duelCompose;
-    duelComposeBox.appendChild(el("h4", {}, STRINGS.duel.formatBanner(tier, teamSize)));
+    duelComposeBox.appendChild(el("h4", {}, STRINGS.duel.formatBanner(tier, teamSize, duelCompose.fairFight)));
     duelComposeBox.appendChild(el("p", { class: "hint" }, duelCompose.mode === "challenge"
       ? STRINGS.duel.challengingHint(duelCompose.targetUsername)
       : STRINGS.duel.respondingHint(duelCompose.opponentName)));
+
+    // Only the CHALLENGER picks Fair fight -- the target just sees it as part of the format
+    // (the note below), same as tier/team size, which are also the challenger's side's doing.
+    if (duelCompose.mode === "challenge") {
+      const fairFightCb = el("input", { type: "checkbox" });
+      fairFightCb.checked = !!duelCompose.fairFight;
+      fairFightCb.addEventListener("change", () => { duelCompose.fairFight = fairFightCb.checked; renderDuelCompose(); });
+      duelComposeBox.appendChild(el("label", { class: "duel-fairfight-row" }, [fairFightCb, STRINGS.duel.fairFightLabel]));
+      duelComposeBox.appendChild(el("p", { class: "hint" }, STRINGS.duel.fairFightHint));
+    } else if (duelCompose.fairFight) {
+      duelComposeBox.appendChild(el("p", { class: "hint" }, STRINGS.duel.fairFightAcceptNote));
+    }
 
     const picker = el("div", { class: "duel-roster-picker" });
     for (const c of state.roster) {
@@ -3848,7 +3862,7 @@ function renderDashboard(user) {
     duelComposeBox.appendChild(el("p", { class: "hint" }, STRINGS.duel.loadingMatchup));
     try {
       const data = await api(`/duel/matchup/${targetUserId}`);
-      duelCompose = { mode: "challenge", targetUserId, targetUsername: data.targetUsername, tier: data.tier, teamSize: data.teamSize };
+      duelCompose = { mode: "challenge", targetUserId, targetUsername: data.targetUsername, tier: data.tier, teamSize: data.teamSize, fairFight: false };
       duelSelectedIds = [];
       renderDuelCompose();
     } catch (e) {
@@ -3862,7 +3876,7 @@ function renderDashboard(user) {
     if (!duelCompose) return;
     try {
       if (duelCompose.mode === "challenge") {
-        await api("/duel/challenges", { method: "POST", body: JSON.stringify({ targetUserId: duelCompose.targetUserId, characterIds: duelSelectedIds }) });
+        await api("/duel/challenges", { method: "POST", body: JSON.stringify({ targetUserId: duelCompose.targetUserId, characterIds: duelSelectedIds, fairFight: duelCompose.fairFight }) });
         duelCompose = null; duelSelectedIds = [];
         renderDuelCompose();
         await refreshDuels();
@@ -3886,14 +3900,14 @@ function renderDashboard(user) {
     for (const c of duelIncoming) {
       const acceptBtn = el("button", { class: "primary" }, STRINGS.duel.acceptButton);
       acceptBtn.addEventListener("click", () => {
-        duelCompose = { mode: "accept", challengeId: c.id, opponentName: c.challengerName, tier: c.tier, teamSize: c.teamSize };
+        duelCompose = { mode: "accept", challengeId: c.id, opponentName: c.challengerName, tier: c.tier, teamSize: c.teamSize, fairFight: c.fairFight };
         duelSelectedIds = [];
         renderDuelCompose();
       });
       const declineBtn = el("button", { class: "secondary" }, STRINGS.duel.declineButton);
       declineBtn.addEventListener("click", async () => { await api(`/duel/challenges/${c.id}/decline`, { method: "POST" }); await refreshDuels(); });
       duelIncomingBox.appendChild(el("div", { class: "duel-card" }, [
-        el("span", {}, [`${STRINGS.duel.incomingFrom(c.challengerName)} `, el("span", { class: "format" }, STRINGS.duel.formatBanner(c.tier, c.teamSize))]),
+        el("span", {}, [`${STRINGS.duel.incomingFrom(c.challengerName)} `, el("span", { class: "format" }, STRINGS.duel.formatBanner(c.tier, c.teamSize, c.fairFight))]),
         el("div", {}, [acceptBtn, declineBtn]),
       ]));
     }
@@ -3903,7 +3917,7 @@ function renderDashboard(user) {
       const cancelBtn = el("button", { class: "secondary" }, STRINGS.duel.cancelButton);
       cancelBtn.addEventListener("click", async () => { await api(`/duel/challenges/${c.id}/cancel`, { method: "POST" }); await refreshDuels(); });
       duelOutgoingBox.appendChild(el("div", { class: "duel-card" }, [
-        el("span", {}, [`${STRINGS.duel.outgoingTo(c.targetName)} `, el("span", { class: "format" }, STRINGS.duel.formatBanner(c.tier, c.teamSize))]),
+        el("span", {}, [`${STRINGS.duel.outgoingTo(c.targetName)} `, el("span", { class: "format" }, STRINGS.duel.formatBanner(c.tier, c.teamSize, c.fairFight))]),
         cancelBtn,
       ]));
     }
@@ -3933,7 +3947,7 @@ function renderDashboard(user) {
     const viewBtn = el("button", { class: "primary" }, STRINGS.duel.toastView);
     const declineBtn = el("button", { class: "secondary" }, STRINGS.duel.declineButton);
     const card = el("div", { class: "duel-toast", role: "alert" }, [
-      el("div", { class: "duel-toast-text" }, STRINGS.duel.toastText(c.challengerName, c.tier, c.teamSize)),
+      el("div", { class: "duel-toast-text" }, STRINGS.duel.toastText(c.challengerName, c.tier, c.teamSize, c.fairFight)),
       timerEl,
       el("div", { class: "duel-toast-actions" }, [viewBtn, declineBtn]),
     ]);
@@ -4041,7 +4055,7 @@ function renderDashboard(user) {
     duelTimerEl = el("p", { class: "duel-timer" });
     duelScreen.render(duelBattleBox, s, {
       myName: user.username, opponentName: s.opponentName, onPick: submitDuelAction,
-      header: [el("p", { class: "hint" }, STRINGS.duel.battleHeading(s.opponentName, s.tier, s.teamSize, s.turnNum)), duelTimerEl],
+      header: [el("p", { class: "hint" }, STRINGS.duel.battleHeading(s.opponentName, s.tier, s.teamSize, s.turnNum, s.fairFight)), duelTimerEl],
       footer: [el("div", { class: "manual-actions-footer" }, [duelForfeitBtn])],
     });
     tickDuelTimer();

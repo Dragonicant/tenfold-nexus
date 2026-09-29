@@ -145,6 +145,50 @@ async function main() {
   const iMe = (await i.call("GET", "/me")).data.user;
   check("the challenger's own cooldown was never touched by the duel", iMe.cooldown_ends_at === cdEnds, `${iMe.cooldown_ends_at} vs ${cdEnds}`);
 
+  // ---- Fair fight: turns off the level-gap damage bonus for that one duel, nothing else ----
+  // Plays a duel to completion the same way the main flow test above does, returning the
+  // CHALLENGER's own finished battle record (so its log can be inspected for a "Level x" note --
+  // harness.js only ever labels the ATTACKER's own share of the level-gap bonus that way).
+  async function playDuelToCompletion(challenger, target) {
+    let challengerResult = null, targetResult = null;
+    for (let turn = 0; turn < 80 && !(targetResult && challengerResult); turn++) {
+      for (const [p, isTarget] of [[challenger, false], [target, true]]) {
+        if (isTarget ? targetResult : challengerResult) continue;
+        const st = (await p.call("GET", "/duel/battle")).data.state;
+        if (!st || st.waitingForOpponent) continue;
+        if (st.finished) { if (isTarget) targetResult = st; else challengerResult = st; continue; }
+        const pick = st.awaitingForcedSwitch ? st.legalActions.switches[0].id : (st.legalActions.moves.find((m) => m.affordable) || st.legalActions.moves[0]).id;
+        const r = (await p.call("POST", "/duel/battle/action", { actionId: pick })).data.state;
+        if (r && r.finished) { if (isTarget) targetResult = r; else challengerResult = r; }
+      }
+    }
+    return (await challenger.call("GET", `/battles/${challengerResult.battleId}`)).data.battle;
+  }
+
+  const l = await makeAccount("l"); // challenger -- level 100, huge edge over m if fairFight didn't apply
+  const m = await makeAccount("m");
+  dbRun("UPDATE characters SET level = 100 WHERE id = ?", [l.char.id]);
+
+  const ffChallenge = (await l.call("POST", "/duel/challenges", { targetUserId: m.userId, characterIds: [l.char.id], fairFight: true })).data.challenge;
+  check("a challenge can be marked Fair fight", ffChallenge.fairFight === true, JSON.stringify(ffChallenge));
+  check("the target's incoming view shows it's a Fair fight", (await m.call("GET", "/duel/challenges")).data.incoming[0].fairFight === true);
+  const ffAccept = await m.call("POST", `/duel/challenges/${ffChallenge.id}/accept`, { characterIds: [m.char.id] });
+  check("the live duel state itself reports fairFight", ffAccept.data.state.fairFight === true, JSON.stringify(ffAccept.data.state).slice(0, 200));
+  const ffBattle = await playDuelToCompletion(l, m);
+  // record has no single top-level log -- each turn's own log lives in record.turns[i].log (see
+  // expandLeanRecord/replayBattleFromLog's turnRecords).
+  const allLines = (battle) => battle.record.turns.flatMap((t) => t.log);
+  check("with Fair fight on, no hit ever shows a Level bonus despite the huge level gap", !allLines(ffBattle).some((line) => line.includes("Level x")), allLines(ffBattle).join(" | ").slice(0, 500));
+
+  const n = await makeAccount("n"); // same level gap, Fair fight OFF -- the control: proves the gap really would trigger it
+  const o = await makeAccount("o");
+  dbRun("UPDATE characters SET level = 100 WHERE id = ?", [n.char.id]);
+  const normalChallenge = (await n.call("POST", "/duel/challenges", { targetUserId: o.userId, characterIds: [n.char.id] })).data.challenge;
+  check("omitting fairFight defaults to off", normalChallenge.fairFight === false, JSON.stringify(normalChallenge));
+  await o.call("POST", `/duel/challenges/${normalChallenge.id}/accept`, { characterIds: [o.char.id] });
+  const normalBattle = await playDuelToCompletion(n, o);
+  check("...and without it, the SAME level gap really does show the Level bonus (control)", allLines(normalBattle).some((line) => line.includes("Level x")), allLines(normalBattle).join(" | ").slice(0, 500));
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
 }

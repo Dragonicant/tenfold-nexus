@@ -23,7 +23,7 @@ function incomingFor(userId) {
   return [...challenges.values()].filter((c) => c.targetId === userId);
 }
 
-function create({ challengerId, challengerName, challengerCharacterIds, targetId, targetName, tier, teamSize }) {
+function create({ challengerId, challengerName, challengerCharacterIds, targetId, targetName, tier, teamSize, fairFight = false }) {
   purgeExpired();
   if (outgoingFor(challengerId).length) throw new Error("You already have a pending challenge out -- wait for it to resolve or cancel it first");
   if (outgoingFor(challengerId).some((c) => c.targetId === targetId) || incomingFor(targetId).some((c) => c.challengerId === challengerId)) {
@@ -34,7 +34,7 @@ function create({ challengerId, challengerName, challengerCharacterIds, targetId
     id: nextId++,
     challengerId, challengerName, challengerCharacterIds,
     targetId, targetName,
-    tier, teamSize,
+    tier, teamSize, fairFight,
     createdAt: now, expiresAt: now + TTL_MS,
   };
   challenges.set(challenge.id, challenge);

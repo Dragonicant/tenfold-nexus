@@ -266,8 +266,11 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
   // labeled multiplier) rather than being silently folded into the displayed Power number the
   // way boots' powerMult is; Defense's share follows Toughen/boots' convention instead (folded
   // into defMult, reflected only in the displayed Def(x) value) since defense-side adjustments
-  // have never gotten their own labeled term here.
-  const levelDiff = (attacker.level || 1) - (defender.level || 1);
+  // have never gotten their own labeled term here. Duels' "Fair fight" option (either side's
+  // fairFight flag -- always set the same on both, but checking both makes the intent explicit)
+  // zeroes this out for that fight only: each fighter's actual level (and everything ELSE it
+  // already unlocked -- Boots, Slot 3/4, Special, Tactics) is untouched, only this one bonus is off.
+  const levelDiff = (attacker.fairFight || defender.fairFight) ? 0 : (attacker.level || 1) - (defender.level || 1);
   const attackerLevelMult = levelDiff > 0 ? 1 + levelDiff / 100 : 1;
   const defenderLevelMult = levelDiff < 0 ? 1 + -levelDiff / 100 : 1;
 
@@ -323,7 +326,11 @@ const ALL_AFFINITIES = Object.keys(AFFINITY_CLASS);
 // EARLY_GAME_TRACK_DESIGN.md), which is deliberately basics-only: computeFighterMoves/
 // computeFighterSpecial in battleEngine.js are what actually enforce it, this just carries the
 // flag onto the fighter object those functions read.
-function makeFighter(cls, aff, boots, slot3Id, slot4Id, specialId, basicsOnly = false, level = 1) {
+// fairFight (default false, Duels only -- see index.js's toPlayerFighterSetup): turns off resolveAttack's
+// level-gap damage bonus for this fighter's fights. Deliberately NOT a level override -- the
+// fighter's OWN level is untouched (still what kit slots/Tactics unlocked at setup time, still
+// what's shown in state), only the per-hit levelDiff calculation ignores it. See resolveAttack.
+function makeFighter(cls, aff, boots, slot3Id, slot4Id, specialId, basicsOnly = false, level = 1, fairFight = false) {
   const c = CLASSES[cls];
   // boots is optional -- falsy (null/undefined) means no boots at all (see
   // EARLY_GAME_TRACK_DESIGN_v2.md's "no boots exist yet" environmental rule for Tier 1). Every
@@ -331,7 +338,7 @@ function makeFighter(cls, aff, boots, slot3Id, slot4Id, specialId, basicsOnly = 
   // one didn't, and would throw the moment a caller actually tried fielding a boot-less fighter.
   const b = BOOTS[boots];
   return {
-    cls, aff, boots, slot3Id, slot4Id, specialId, basicsOnly, level,
+    cls, aff, boots, slot3Id, slot4Id, specialId, basicsOnly, level, fairFight,
     maxHp: 1000, hp: 1000,
     maxMana: c.maxMana, mana: c.maxMana,
     baseDefense: c.defense,

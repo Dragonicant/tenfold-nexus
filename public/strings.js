@@ -878,9 +878,14 @@ const STRINGS = {
     challengeIcon: "⚔",
     loadingMatchup: "Working out the format…",
     noTargetHint: "Click ⚔ next to a name in chat to challenge them.",
-    formatBanner: (tier, teamSize) => `${STRINGS.tiers.name(tier)} ${teamSize}v${teamSize}`,
+    // fairFight is optional on every call site below -- omitted (or false), the banner/heading
+    // reads exactly as it always has.
+    formatBanner: (tier, teamSize, fairFight) => `${STRINGS.tiers.name(tier)} ${teamSize}v${teamSize}${fairFight ? " · Fair fight" : ""}`,
     challengingHint: (name) => `Pick your team to challenge ${name}.`,
     respondingHint: (name) => `Pick your team to fight ${name}.`,
+    fairFightLabel: "Fair fight",
+    fairFightHint: "Both sides ignore their level advantage for this duel -- boots, kit slots, and Tactics still apply exactly as normal, just not the level-gap damage bonus.",
+    fairFightAcceptNote: "The challenger set this as a Fair fight -- levels won't give either side a damage edge.",
     sendButton: "Send Challenge",
     acceptButton: "Accept",
     declineButton: "Decline",
@@ -892,7 +897,7 @@ const STRINGS = {
     noOutgoing: "You haven't sent a challenge.",
     incomingFrom: (name) => `${name} challenged you:`,
     // The alert card a new incoming challenge pops (index.html showDuelToast), and the background tab's title.
-    toastText: (name, tier, teamSize) => `⚔ ${name} challenged you to a ${STRINGS.tiers.name(tier)} ${teamSize}v${teamSize} duel`,
+    toastText: (name, tier, teamSize, fairFight) => `⚔ ${name} challenged you to a ${STRINGS.tiers.name(tier)} ${teamSize}v${teamSize}${fairFight ? " Fair fight" : ""} duel`,
     toastExpires: (countdown) => `Expires in ${countdown}`,
     toastView: "View",
     tabTitleAlert: (title) => `⚔ Duel challenge! | ${title}`,
@@ -900,7 +905,7 @@ const STRINGS = {
     outgoingTo: (name) => `Waiting on ${name}:`,
     returnToDuelButton: "Return to your duel",
     battleSectionLabel: "Duel",
-    battleHeading: (name, tier, teamSize, turnNum) => `vs ${name} · ${STRINGS.tiers.name(tier)} ${teamSize}v${teamSize} · Turn ${turnNum}`,
+    battleHeading: (name, tier, teamSize, turnNum, fairFight) => `vs ${name} · ${STRINGS.tiers.name(tier)} ${teamSize}v${teamSize}${fairFight ? " · Fair fight" : ""} · Turn ${turnNum}`,
     chooseWithin: (secs) => `Your move — ${secs}s left, or the AI picks for you.`,
     waitingFor: (name, secs) => `Waiting for ${name}… (${secs}s)`,
     forfeitButton: "Forfeit Duel",

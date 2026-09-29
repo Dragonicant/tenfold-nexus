@@ -779,7 +779,11 @@ function summarizeLeanTeams(lean) {
 // actually unlocks a specific fighter's own use of the slot. A fighter's level cap is itself capped
 // by campaign_levels_beaten, so e.g. level 21 can only ever be reached once the Tier 2 boss is
 // already beaten (already Tier 3) -- basicsOnly and these level gates can never actually conflict.
-function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
+// fairFight (Duels only): turns off the level-gap damage bonus for this fighter -- see
+// harness.js's resolveAttack/makeFighter. Deliberately NOT a level override: boots/Slot 3/4/
+// Special and Tactics access all stay gated by the character's REAL level, same as any other
+// fight -- a duel with this on is decided by matchup and kit choices, not by who out-leveled whom.
+function toPlayerFighterSetup(c, { basicsOnly = false, fairFight = false } = {}) {
   // A player character ALWAYS acts by its Tactics -- never the NPC heuristic scorer, which is what
   // used to make unconfigured characters switch out and pick moves on their own. Below level 11
   // (Tactics not unlocked) or with nothing authored, that's just the default: no rules, fallback
@@ -794,6 +798,7 @@ function toPlayerFighterSetup(c, { basicsOnly = false } = {}) {
     special: (!basicsOnly && c.level >= KIT_UNLOCK_LEVELS.special) ? c.special : null,
     level: c.level,
     basicsOnly,
+    fairFight,
     isPlayerCharacter: true,
     tacticsRules,
   };
@@ -2354,14 +2359,14 @@ app.get("/battles/:id", requireAuth, (req, res) => {
 // accounts can't farm coin by dueling each other on repeat -- and, for the same reason, no cooldown:
 // a duel never touches the ring or the queued idle action, so it can't interfere with either.
 // Accepting starts a LIVE turn-by-turn duel (duelBattles.js) that both players play by hand. ----
-function ownedCharacterSetup(userId, characterIds) {
+function ownedCharacterSetup(userId, characterIds, { fairFight = false } = {}) {
   const rows = all(
     `SELECT * FROM characters WHERE user_id = ? AND id IN (${characterIds.map(() => "?").join(",")})`,
     [userId, ...characterIds]
   );
   if (rows.length !== characterIds.length) throw new Error("One or more selected characters aren't yours");
   const byId = new Map(rows.map((c) => [c.id, c]));
-  return characterIds.map((id) => toPlayerFighterSetup(byId.get(id)));
+  return characterIds.map((id) => toPlayerFighterSetup(byId.get(id), { fairFight }));
 }
 
 app.get("/duel/matchup/:userId", requireAuth, (req, res) => {
@@ -2378,13 +2383,13 @@ app.get("/duel/challenges", requireAuth, (req, res) => {
   // Incoming challenges carry only what the target needs to decide -- never the challenger's picked
   // fighters (their ids would give away the team they chose before the duel starts).
   const incoming = duelChallenges.incomingFor(req.userId).map((c) => ({
-    id: c.id, challengerId: c.challengerId, challengerName: c.challengerName, tier: c.tier, teamSize: c.teamSize, createdAt: c.createdAt, expiresAt: c.expiresAt,
+    id: c.id, challengerId: c.challengerId, challengerName: c.challengerName, tier: c.tier, teamSize: c.teamSize, fairFight: c.fairFight, createdAt: c.createdAt, expiresAt: c.expiresAt,
   }));
   res.json({ incoming, outgoing: duelChallenges.outgoingFor(req.userId), inDuel: duelBattles.activeFor(req.userId) });
 });
 
 app.post("/duel/challenges", requireAuth, requireFullAccount, (req, res) => {
-  const { targetUserId, characterIds } = req.body || {};
+  const { targetUserId, characterIds, fairFight } = req.body || {};
   if (!Number.isInteger(targetUserId)) return res.status(400).json({ error: "targetUserId must be a player id" });
   if (targetUserId === req.userId) return res.status(400).json({ error: "You can't duel yourself" });
   const me = get("SELECT id, username, tier FROM users WHERE id = ?", [req.userId]);
@@ -2399,7 +2404,7 @@ app.post("/duel/challenges", requireAuth, requireFullAccount, (req, res) => {
     ownedCharacterSetup(req.userId, characterIds); // just validates ownership -- team is rebuilt fresh at accept time
     const challenge = duelChallenges.create({
       challengerId: me.id, challengerName: me.username, challengerCharacterIds: characterIds,
-      targetId: target.id, targetName: target.username, tier, teamSize,
+      targetId: target.id, targetName: target.username, tier, teamSize, fairFight: !!fairFight,
     });
     diag.count("duel.challenge");
     res.status(201).json({ challenge });
@@ -2423,8 +2428,8 @@ app.post("/duel/challenges/:id/accept", requireAuth, requireFullAccount, (req, r
 
   let teamL, teamR;
   try {
-    teamL = ownedCharacterSetup(challenger.id, challenge.challengerCharacterIds);
-    teamR = ownedCharacterSetup(target.id, characterIds);
+    teamL = ownedCharacterSetup(challenger.id, challenge.challengerCharacterIds, { fairFight: challenge.fairFight });
+    teamR = ownedCharacterSetup(target.id, characterIds, { fairFight: challenge.fairFight });
   } catch (e) {
     duelChallenges.remove(challenge.id);
     return res.status(400).json({ error: e.message });
@@ -2433,7 +2438,7 @@ app.post("/duel/challenges/:id/accept", requireAuth, requireFullAccount, (req, r
   // Two battle rows once it ends, one per participant (see saveDuelBattle) -- each stores L/R from
   // that row's own user's perspective, so battle history and replays work unmodified for both.
   duelBattles.start({
-    challenger, target, teamLSetup: teamL, teamRSetup: teamR, tier: challenge.tier, teamSize: challenge.teamSize,
+    challenger, target, teamLSetup: teamL, teamRSetup: teamR, tier: challenge.tier, teamSize: challenge.teamSize, fairFight: challenge.fairFight,
     onFinish: (duel, result) => {
       const ids = saveDuelBattle(challenger, target, `tier${duel.tier}`, result);
       announceDuelResult(challenger, target, duel, result);

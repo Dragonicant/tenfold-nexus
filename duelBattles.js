@@ -50,14 +50,14 @@ function livingSwitches(team, activeIdx) {
     .map((s) => ({ id: s.id, targetIndex: s.targetIndex, aff: team[s.targetIndex].aff, cls: team[s.targetIndex].cls }));
 }
 
-function start({ challenger, target, teamLSetup, teamRSetup, tier, teamSize, onFinish }, now = Date.now()) {
+function start({ challenger, target, teamLSetup, teamRSetup, tier, teamSize, fairFight = false, onFinish }, now = Date.now()) {
   if (activeFor(challenger.id, now) || activeFor(target.id, now)) throw new DuelBattleError("One of you is already in a duel", 409);
   const { teamL, teamR } = instantiateTeams(teamLSetup, teamRSetup);
   const duel = {
     id: nextId++,
     users: { L: challenger.id, R: target.id },
     names: { L: challenger.username, R: target.username },
-    tier, teamSize, onFinish,
+    tier, teamSize, fairFight, onFinish,
     teamL, teamR, activeL: 0, activeR: 0,
     startTeamL: teamL, startActiveL: 0, startTeamR: teamR, startActiveR: 0,
     initial: { left: snapshotSide(teamL, 0), right: snapshotSide(teamR, 0) },
@@ -222,7 +222,7 @@ function describe(d, side, now) {
   const waiting = d.pending[side] !== null || (d.phase === "replace" && !d.needsReplacement[side]);
   const none = { moves: [], special: null, switches: [] };
   return {
-    finished: false, opponentName, tier: d.tier, teamSize: d.teamSize,
+    finished: false, opponentName, tier: d.tier, teamSize: d.teamSize, fairFight: d.fairFight,
     turnNum: d.turnNum,
     left: snapshotSide(mine, myActive),
     right: redactedOpponentSnapshot(theirs, theirActive),
