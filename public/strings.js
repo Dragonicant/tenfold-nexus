@@ -356,6 +356,16 @@ const STRINGS = {
     lossLimitPlaceholder: "never",
     emptyHint: "Nothing queued yet -- add a step below, or just click Campaign/a ladder/a coin run as usual for a plain one-step repeat.",
     tooManySteps: (max) => `A queue can hold at most ${max} steps.`,
+    // The fallback: insurance, not another queue step -- see index.js's normalizeQueue.
+    fallbackLabel: "Fallback action",
+    fallbackHint: "Runs in place of the queue above on any tick it's completely stuck (e.g. every ladder above is out of tokens) -- so an unattended account keeps doing something instead of just sitting idle. It doesn't replace the queue; the queue picks back up on its own the moment it's unstuck.",
+    fallbackNone: "None",
+    // "+ Queue" buttons on the Campaign/Ladders/Coin ladder screens themselves -- adds that one
+    // action to the end of the queue without starting it, so a player never has to leave the
+    // screen they're already looking at just to queue it up.
+    addToQueueLabel: "+ Queue",
+    addToQueueTitle: "Add to your repeat queue without starting it now",
+    addedConfirm: "Added",
   },
 
   manualBattle: {

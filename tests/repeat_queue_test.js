@@ -150,6 +150,58 @@ async function main() {
     check("an out-of-range current/lossStreak is clamped, not stored as-is", r3.status === 200 && queueRow(a).current === 0 && queueRow(a).lossStreak === 0, JSON.stringify(queueRow(a)));
   }
 
+  // ---------- the fallback: insurance for when the real queue is stuck, not another queue step ----------
+  {
+    const a = await account("fallback", 150, { Magic: 0, Melee: 20 }); // no Magic tokens
+    clearRing(a);
+    const bad = [
+      [{ fallback: { kind: "nonsense" } }, "bad fallback kind"],
+      [{ fallback: { kind: "ladder", cls: "Fire" } }, "bad fallback cls"],
+    ];
+    for (const [extra, label] of bad) {
+      const r = await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign" }], ...extra });
+      check(`rejects: ${label}`, r.status === 400, JSON.stringify(r.data));
+    }
+    // Speedster costs Magic tokens (0 available) -- always illegal. Fallback: the Melee ladder.
+    const r0 = await a.call("POST", "/repeat/queue", { steps: [{ kind: "coin", cls: "Speedster" }], fallback: { kind: "ladder", cls: "Melee" } });
+    check("the fallback fires in place of a stuck queue", r0.status === 200 && r0.data.fired === true, JSON.stringify(r0.data));
+    const firstFired = dbGet("SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 1", [a.id]).opponent_kind;
+    check("...and it was really the fallback, not the stuck step", firstFired === "ladder_melee_streak", firstFired);
+    let q = queueRow(a);
+    check("the real queue's position is untouched by a fallback fire", q.current === 0 && q.lossStreak === 0 && q.steps[0].kind === "coin", JSON.stringify(q));
+    check("a stopAfterLosses on the fallback itself is dropped -- it's a last resort, not a link to chain off", q.fallback.stopAfterLosses === 0, JSON.stringify(q.fallback));
+    for (let i = 0; i < 2; i++) await tickOnce(a);
+    q = queueRow(a);
+    check("it keeps using the fallback every tick the real queue stays stuck", q.current === 0 && q.fallback.kind === "ladder", JSON.stringify(q));
+    const recentKinds = dbGet("SELECT GROUP_CONCAT(opponent_kind) k FROM (SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 3)", [a.id]).k.split(",");
+    check("...every one of those fights was really the fallback ladder", recentKinds.every((k) => k === "ladder_melee_streak"), recentKinds.join(","));
+
+    // Once the real queue becomes legal again, it resumes on its own -- no manual restart needed.
+    dbRun("UPDATE users SET magic_tokens = 20 WHERE id = ?", [a.id]);
+    await tickOnce(a);
+    const resumed = dbGet("SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 1", [a.id]).opponent_kind;
+    check("the real queue resumes on its own once unstuck", resumed === "coin_speedster", resumed);
+
+    // A live click (readyOrQueue) keeps whatever fallback was already set -- clearRing() wipes
+    // queued_action_json entirely (it's meant for "start completely fresh" elsewhere in this
+    // file), so just the cooldown timer is cleared here, keeping the queue+fallback in place for
+    // readyOrQueue to actually read.
+    dbRun("UPDATE users SET magic_tokens = 0, cooldown_ends_at = NULL WHERE id = ?", [a.id]);
+    await a.call("POST", "/campaign/attempt");
+    check("a live click preserves the account's existing fallback", queueRow(a).fallback && queueRow(a).fallback.kind === "ladder", JSON.stringify(queueRow(a)));
+
+    // Saving a queue with no fallback field clears it.
+    clearRing(a);
+    await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign" }] });
+    check("a save with no fallback field clears it", queueRow(a).fallback === null, JSON.stringify(queueRow(a)));
+
+    // With NO fallback set, a fully stuck queue stops itself exactly like before this existed.
+    clearRing(a);
+    dbRun("UPDATE users SET magic_tokens = 0, melee_tokens = 0, ranged_tokens = 0 WHERE id = ?", [a.id]);
+    const stuck = await a.call("POST", "/repeat/queue", { steps: [{ kind: "coin", cls: "Speedster" }] });
+    check("no fallback, queue stuck: nothing fires and the repeat stops with a notice", stuck.data.fired === false && dbGet("SELECT queued_action_json, repeat_notice FROM users WHERE id = ?", [a.id]).queued_action_json === null, JSON.stringify(stuck.data));
+  }
+
   // ---------- /repeat/stop clears a multi-step queue just like a single one ----------
   {
     const a = await account("stop", 150);

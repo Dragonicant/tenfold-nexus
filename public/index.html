@@ -331,6 +331,16 @@
   .queue-add-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .queue-add-row select { width: auto; margin: 0; }
   .queue-add-row button { width: auto; margin: 0; }
+  .queue-fallback-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+  .queue-fallback-row select { width: auto; margin: 0; }
+  .queue-fallback-hint { margin: 6px 0 0; }
+  /* "+ Queue" buttons on the Campaign/Ladders/Coin ladder screens (queueButtonFor) -- sits right
+     next to the action's own Fight/Farm/Run button, small enough not to compete with it. */
+  .queue-inline-add { width: auto; flex: 0 0 auto; padding: 6px 10px; font-size: 0.76rem; }
+  /* Pairs an action button (Fight Campaign / Farm X Ladder / Run X Coin Ladder) with its "+ Queue"
+     button side by side -- both are full-width buttons by default, so this row overrides that. */
+  .action-with-queue-btn { display: flex; align-items: center; gap: 8px; }
+  .action-with-queue-btn > button:first-child { width: auto; flex: 1; margin: 0; }
 
   /* Battle history rows specifically (not the shared .history-row base, which the leaderboard,
      market orders, and settings rows also use with a different, 2-child shape) -- a fixed
@@ -1813,14 +1823,47 @@ function renderDashboard(user) {
   let queueSteps = []; // [{ _id, kind, cls, stopAfterLosses }] -- stopAfterLosses 0/undefined = off
   let queueNextLocalId = 1;
   let queueCurrentId = null, queueLossStreak = 0; // mirrors the server's current/lossStreak, by _id
+  let queueFallback = null; // { kind, cls } | null -- see STRINGS.repeatQueue.fallbackHint
   let queueSyncGuard = false; // true only for the brief window between an autosave request and its reply
   let queueSaveTimer = null;
-  const queueAddKind = el("select", {}, [
-    el("option", { value: "campaign" }, STRINGS.repeatQueue.addCampaign),
-    ...LADDER_CLASSES.map((cls) => el("option", { value: `ladder:${cls}` }, STRINGS.repeatQueue.addLadder(cls))),
-    ...COIN_ROLES.map((role) => el("option", { value: `coin:${role}` }, STRINGS.repeatQueue.addCoin(role))),
-  ]);
+  // Same option list shape used three times: the panel's "Add a step" row, its fallback picker
+  // (with a leading None), and every per-screen "+ Queue" button (see addStepToQueue below).
+  const queueKindOptions = () => [
+    { value: "campaign", label: STRINGS.repeatQueue.addCampaign },
+    ...LADDER_CLASSES.map((cls) => ({ value: `ladder:${cls}`, label: STRINGS.repeatQueue.addLadder(cls) })),
+    ...COIN_ROLES.map((role) => ({ value: `coin:${role}`, label: STRINGS.repeatQueue.addCoin(role) })),
+  ];
+  const queueAddKind = el("select", {}, queueKindOptions().map((o) => el("option", { value: o.value }, o.label)));
   const queueAddBtn = el("button", { class: "secondary" }, STRINGS.repeatQueue.addButton);
+  const queueFallbackSelect = el("select", {}, [
+    el("option", { value: "" }, STRINGS.repeatQueue.fallbackNone),
+    ...queueKindOptions().map((o) => el("option", { value: o.value }, o.label)),
+  ]);
+  queueFallbackSelect.addEventListener("change", () => {
+    const v = queueFallbackSelect.value;
+    const [kind, cls] = v.includes(":") ? v.split(":") : [v, null];
+    queueFallback = v ? { kind, cls } : null;
+    saveQueueDebounced();
+  });
+  // Adds one action to the queue from wherever it's clicked (the Campaign/Ladders screens' own "+
+  // Queue" buttons, see below) without starting it -- the same autosave path as editing the panel.
+  function addStepToQueue(kind, cls, btn) {
+    if (queueSteps.length >= MAX_QUEUE_STEPS) { battleError.textContent = STRINGS.repeatQueue.tooManySteps(MAX_QUEUE_STEPS); battleError.classList.add("show"); return; }
+    queueSteps.push({ _id: queueNextLocalId++, kind, cls, stopAfterLosses: 0 });
+    renderQueueList();
+    saveQueueDebounced();
+    if (btn) {
+      const original = btn.textContent;
+      btn.disabled = true; btn.textContent = STRINGS.repeatQueue.addedConfirm;
+      setTimeout(() => { btn.textContent = original; btn.disabled = false; }, 1000);
+    }
+  }
+  // A "+ Queue" button for a specific action, for the Campaign/Ladders/Coin ladder screens.
+  function queueButtonFor(kind, cls) {
+    const btn = el("button", { class: "secondary queue-inline-add", title: STRINGS.repeatQueue.addToQueueTitle }, STRINGS.repeatQueue.addToQueueLabel);
+    btn.addEventListener("click", () => addStepToQueue(kind, cls, btn));
+    return btn;
+  }
   const queueList = el("div", { class: "queue-step-list" });
   function renderQueueList() {
     queueList.innerHTML = "";
@@ -1851,11 +1894,8 @@ function renderDashboard(user) {
     });
   }
   queueAddBtn.addEventListener("click", () => {
-    if (queueSteps.length >= MAX_QUEUE_STEPS) { battleError.textContent = STRINGS.repeatQueue.tooManySteps(MAX_QUEUE_STEPS); battleError.classList.add("show"); return; }
     const [kind, cls] = queueAddKind.value.includes(":") ? queueAddKind.value.split(":") : [queueAddKind.value, null];
-    queueSteps.push({ _id: queueNextLocalId++, kind, cls, stopAfterLosses: 0 });
-    renderQueueList();
-    saveQueueDebounced();
+    addStepToQueue(kind, cls, null);
   });
   // Debounced so a few rapid edits (three quick ▲ clicks, typing a loss limit) collapse into one
   // request instead of one per click. saveQueueNow still runs immediately from anything that
@@ -1878,6 +1918,7 @@ function renderDashboard(user) {
           steps: queueSteps.map((s) => ({ kind: s.kind, cls: s.cls || undefined, stopAfterLosses: s.stopAfterLosses || undefined })),
           current: current === -1 ? 0 : current,
           lossStreak: current === -1 ? 0 : queueLossStreak,
+          fallback: queueFallback ? { kind: queueFallback.kind, cls: queueFallback.cls || undefined } : undefined,
         };
         await api("/repeat/queue", { method: "POST", body: JSON.stringify(body) });
       }
@@ -1904,6 +1945,8 @@ function renderDashboard(user) {
     });
     queueCurrentId = repeat && queueSteps[repeat.current] ? queueSteps[repeat.current]._id : null;
     queueLossStreak = repeat ? repeat.lossStreak : 0;
+    queueFallback = repeat && repeat.fallback ? { kind: repeat.fallback.kind, cls: repeat.fallback.cls } : null;
+    queueFallbackSelect.value = queueFallback ? `${queueFallback.kind}${queueFallback.cls ? ":" + queueFallback.cls : ""}` : "";
     renderQueueList();
   }
   const repeatQueuePanel = el("div", { class: "panel" }, [
@@ -1914,6 +1957,11 @@ function renderDashboard(user) {
       el("label", {}, STRINGS.repeatQueue.addLabel),
       queueAddKind, queueAddBtn,
     ]),
+    el("div", { class: "queue-fallback-row" }, [
+      el("label", {}, STRINGS.repeatQueue.fallbackLabel),
+      queueFallbackSelect,
+    ]),
+    el("p", { class: "hint queue-fallback-hint" }, STRINGS.repeatQueue.fallbackHint),
   ]);
   renderQueueList();
 
@@ -3490,7 +3538,7 @@ function renderDashboard(user) {
         el("p", {}, STRINGS.ladders.fights(cls, LADDER_AFFINITY_TEXT[cls])),
         el("p", { class: "ladder-drop" }, [`${STRINGS.ladders.dropsLabel}: `, el("strong", { style: `color:${TC_CLASS_COLOR[drop]}` }, STRINGS.ladders.dropsToken(drop))]),
         el("p", {}, STRINGS.ladders.yourTier(ladderTier, ladderEnemyLevel(ladderTier), ladderTier, drop)),
-        ladderBtns[cls],
+        el("div", { class: "action-with-queue-btn" }, [ladderBtns[cls], queueButtonFor("ladder", cls)]),
       ]));
     }
     // Coin ladders: locked (with a note) until Tier 2, then cost/payout at the chosen ladder tier --
@@ -3515,7 +3563,7 @@ function renderDashboard(user) {
               el("p", {}, STRINGS.coinLadders.yourTier(coinTier, ladderEnemyLevel(coinTier), coinRunPayout(coinTier))),
             ]
           : [el("p", { class: "ladder-drop" }, STRINGS.coinLadders.locked(COIN_LADDER_MIN_TIER))]),
-        coinBtns[role],
+        el("div", { class: "action-with-queue-btn" }, [coinBtns[role], queueButtonFor("coin", role)]),
       ]));
     }
   }
@@ -3534,7 +3582,7 @@ function renderDashboard(user) {
     campaignOpponents,
     campaignNote,
     campaignLastAttempt,
-    el("div", { class: "campaign-fight-row" }, [campaignBtn]),
+    el("div", { class: "campaign-fight-row action-with-queue-btn" }, [campaignBtn, queueButtonFor("campaign", null)]),
   ]);
   campaignPanel.style.display = "none";
   function renderCampaignTrack(tier, level) {

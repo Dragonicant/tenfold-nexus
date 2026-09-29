@@ -1519,9 +1519,11 @@ class CooldownActiveError extends Error {
 // A live click always becomes a plain one-step repeat (no loss-based stop) -- exactly today's
 // "keep doing this" behavior. Building an actual multi-step queue goes through POST /repeat/queue.
 function readyOrQueue(userId, user, kind, cls) {
-  // Either way this click becomes the account's repeat queue (replacing any previous one) -- if
-  // the ring is idle the caller fights right now and startCooldown keeps it queued after.
-  run("UPDATE users SET queued_action_json = ?, repeat_notice = NULL WHERE id = ?", [JSON.stringify(normalizeQueue({ steps: [{ kind, cls: cls || null }] })), userId]);
+  // Either way this click becomes the account's repeat queue (replacing any previous STEPS, but
+  // keeping whatever fallback was already configured -- that's an account-level safety net, not
+  // part of any one queue, so a plain live click shouldn't silently drop it).
+  const existingFallback = user.queued_action_json ? (normalizeQueue(JSON.parse(user.queued_action_json)) || {}).fallback : null;
+  run("UPDATE users SET queued_action_json = ?, repeat_notice = NULL WHERE id = ?", [JSON.stringify(normalizeQueue({ steps: [{ kind, cls: cls || null }], fallback: existingFallback })), userId]);
   if (isReady(user)) return { ready: true };
   return { ready: false, cooldownEndsAt: user.cooldown_ends_at, serverNow: new Date().toISOString() };
 }
@@ -1539,22 +1541,46 @@ const QUEUE_STEP_KINDS = ["campaign", "ladder", "coin"];
 // existed, and anything a client might send) into { steps, current, lossStreak, repeat }. Never
 // throws -- a step this can't make sense of is dropped, and an empty result falls back to nothing
 // queued at all, so a corrupt/outdated row can't wedge an account's repeat forever.
+function normalizeStep(s, withLossThreshold) {
+  if (!s || !QUEUE_STEP_KINDS.includes(s.kind)) return null;
+  const cls = s.kind === "campaign" ? null : (typeof s.cls === "string" ? s.cls : null);
+  if (s.kind !== "campaign" && !cls) return null; // a ladder/coin step needs a class/role
+  return {
+    kind: s.kind, cls,
+    // Only a campaign STEP (never the fallback -- it's a last resort, not another link to chain
+    // off) can carry this; a non-integer or non-positive value means "off".
+    stopAfterLosses: withLossThreshold && s.kind === "campaign" && Number.isInteger(s.stopAfterLosses) && s.stopAfterLosses > 0 ? s.stopAfterLosses : 0,
+  };
+}
 function normalizeQueue(raw) {
   if (!raw || typeof raw !== "object") return null;
   const steps = (Array.isArray(raw.steps) ? raw.steps : [raw]) // old shape: the row itself WAS the one step
-    .filter((s) => s && QUEUE_STEP_KINDS.includes(s.kind))
-    .map((s) => ({
-      kind: s.kind,
-      cls: s.kind === "campaign" ? null : (typeof s.cls === "string" ? s.cls : null),
-      // Only a campaign step can carry this; a non-integer or non-positive value means "off".
-      stopAfterLosses: s.kind === "campaign" && Number.isInteger(s.stopAfterLosses) && s.stopAfterLosses > 0 ? s.stopAfterLosses : 0,
-    }))
-    .filter((s) => s.kind === "campaign" || !!s.cls) // a ladder/coin step needs a class/role
+    .map((s) => normalizeStep(s, true))
+    .filter(Boolean)
     .slice(0, MAX_QUEUE_STEPS);
   if (!steps.length) return null;
   const current = Number.isInteger(raw.current) && raw.current >= 0 && raw.current < steps.length ? raw.current : 0;
   const lossStreak = Number.isInteger(raw.lossStreak) && raw.lossStreak >= 0 ? raw.lossStreak : 0;
-  return { steps, current, lossStreak, repeat: true };
+  // The fallback: fires in place of the current step, any tick the WHOLE queue has nothing legal
+  // to fire (e.g. every ladder is out of tokens) -- insurance against an unattended account just
+  // sitting idle because something it depended on ran out, or a step's own precondition was never
+  // going to hold. It does NOT advance current/lossStreak when it fires -- the real queue picks
+  // back up on its own, from wherever it was stuck, the moment it's legal again.
+  const fallback = normalizeStep(raw.fallback, false);
+  return { steps, current, lossStreak, fallback, repeat: true };
+}
+// Whether a single step ({kind, cls}) can fire right now -- shared by firstLegalQueueStep (the
+// real queue) and fireCurrentQueueStep (checking the fallback the same way).
+function stepIsLegal(userId, user, step) {
+  if (step.kind === "campaign") return !campaignAttemptIllegality(userId, user);
+  if (step.kind === "ladder") return !!(ladderRosterTeam(userId, ladderTierFor(user)) && LADDER_TOKEN_COLUMN[step.cls]);
+  return !coinRunIllegality(userId, user, step.cls);
+}
+// Actually fires one step/the fallback and returns its battle result.
+function fireStep(userId, user, step, atMs) {
+  if (step.kind === "campaign") return runCampaignBattle(userId, user, atMs);
+  if (step.kind === "ladder") return runFreshLadderStreak(userId, user, step.cls, ladderRosterTeam(userId, ladderTierFor(user)), atMs);
+  return runCoinLadder(userId, user, step.cls, ladderRosterTeam(userId, coinTierFor(user)), atMs);
 }
 // The first step (starting at `queued.current`, wrapping once through the whole queue) that's
 // legal to fire right now, or null if none are -- e.g. every ladder step is out of tokens.
@@ -1563,9 +1589,7 @@ function firstLegalQueueStep(userId, user, queued) {
   for (let i = 0; i < n; i++) {
     const index = (queued.current + i) % n;
     const step = queued.steps[index];
-    if (step.kind === "campaign" && !campaignAttemptIllegality(userId, user)) return { index, step };
-    if (step.kind === "ladder" && ladderRosterTeam(userId, ladderTierFor(user)) && LADDER_TOKEN_COLUMN[step.cls]) return { index, step };
-    if (step.kind === "coin" && !coinRunIllegality(userId, user, step.cls)) return { index, step };
+    if (stepIsLegal(userId, user, step)) return { index, step };
   }
   return null;
 }
@@ -1586,15 +1610,19 @@ function queueStepIllegalNotice(userId, user, step) {
 function fireCurrentQueueStep(userId, user, queued, atMs) {
   const found = firstLegalQueueStep(userId, user, queued);
   if (!found) {
+    // Nothing in the real queue can fire -- the fallback, if one's set, stands in for it THIS tick
+    // only. current/lossStreak are deliberately left untouched: the queue isn't advancing, it's
+    // stuck, and the moment it's legal again (tokens replenish, roster's back) the very next tick
+    // resumes it right where it left off -- fireStep's own startCooldown call re-persists
+    // queued_action_json verbatim (unchanged) since repeat is still true, so there's nothing more
+    // to write here.
+    if (queued.fallback && stepIsLegal(userId, user, queued.fallback)) return fireStep(userId, user, queued.fallback, atMs);
     const notice = queueStepIllegalNotice(userId, user, queued.steps[queued.current]);
     run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL, repeat_notice = ? WHERE id = ?", [JSON.stringify(notice), userId]);
     return null;
   }
   const { index, step } = found;
-  let result;
-  if (step.kind === "campaign") result = runCampaignBattle(userId, user, atMs);
-  else if (step.kind === "ladder") result = runFreshLadderStreak(userId, user, step.cls, ladderRosterTeam(userId, ladderTierFor(user)), atMs);
-  else result = runCoinLadder(userId, user, step.cls, ladderRosterTeam(userId, coinTierFor(user)), atMs);
+  const result = fireStep(userId, user, step, atMs);
 
   // Where the NEXT tick should pick up: same step by default, reset to a fresh loss streak if we
   // just skipped onto a different one than last tick's `current`. A campaign step with a loss
@@ -1607,10 +1635,10 @@ function fireCurrentQueueStep(userId, user, queued, atMs) {
   } else {
     nextLossStreak = 0;
   }
-  // Overwrites whatever the run*Battle call above just had startCooldown persist (it re-saves
+  // Overwrites whatever the fireStep call above just had startCooldown persist (it re-saves
   // queued_action_json verbatim since repeat is still true) -- runs after, not before, since the
   // advance decision above needed this fight's real win/loss, which only exists once it's fought.
-  run("UPDATE users SET queued_action_json = ? WHERE id = ?", [JSON.stringify({ steps: queued.steps, current: nextIndex, lossStreak: nextLossStreak, repeat: true }), userId]);
+  run("UPDATE users SET queued_action_json = ? WHERE id = ?", [JSON.stringify({ steps: queued.steps, current: nextIndex, lossStreak: nextLossStreak, fallback: queued.fallback, repeat: true }), userId]);
   return result;
 }
 // The one thing shown near the header ring (see index.html) regardless of WHICH kind of cooldown
@@ -1931,12 +1959,20 @@ app.post("/repeat/stop", requireAuth, (req, res) => {
 // Optional current/lossStreak carry an already-running queue's position across an edit (the page
 // autosaves every change here, so this is what keeps re-saving a reordered/extended queue from
 // restarting it at step 1); left out, a fresh queue just starts at step 1.
+//
+// Optional fallback ({ kind, cls } -- no stopAfterLosses, it's a last resort, not another link to
+// chain off) fires in place of the queue any tick NOTHING in it is legal, without touching the
+// queue's own position -- insurance against an unattended account sitting idle because a step's
+// precondition broke (out of tokens, roster changed) rather than the player's queue design being
+// wrong, which the queue itself resumes the moment it's legal again. Left out, clears any fallback
+// that was set before.
 app.post("/repeat/queue", requireAuth, (req, res) => {
   settleAccount(req.userId);
   const steps = (req.body || {}).steps;
   if (!Array.isArray(steps) || !steps.length) return res.status(400).json({ error: "steps must be a non-empty array" });
   if (steps.length > MAX_QUEUE_STEPS) return res.status(400).json({ error: `A queue can hold at most ${MAX_QUEUE_STEPS} steps` });
-  for (const s of steps) {
+  const fallback = (req.body || {}).fallback;
+  for (const s of [...steps, ...(fallback ? [fallback] : [])]) {
     if (!s || !QUEUE_STEP_KINDS.includes(s.kind)) return res.status(400).json({ error: `Each step's kind must be one of ${QUEUE_STEP_KINDS.join(", ")}` });
     if (s.kind === "ladder" && !LADDER_TOKEN_COLUMN[s.cls]) return res.status(400).json({ error: "A ladder step's cls must be Magic, Melee, or Ranged" });
     if (s.kind === "coin" && !COIN_LADDERS[s.cls]) return res.status(400).json({ error: "A coin step's cls must be Stall, Breaker, or Speedster" });
@@ -1950,8 +1986,10 @@ app.post("/repeat/queue", requireAuth, (req, res) => {
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
   // current/lossStreak, if given, let the CALLER keep an already-running queue's position across
   // an edit (e.g. the page autosaving a reorder shouldn't restart the queue from step 1) --
-  // normalizeQueue clamps both to something valid for the new steps regardless.
-  const queued = normalizeQueue({ steps, current: req.body.current, lossStreak: req.body.lossStreak });
+  // normalizeQueue clamps both to something valid for the new steps regardless. fallback replaces
+  // whatever fallback was set before (including clearing it, if left out) -- unlike readyOrQueue's
+  // live-click path, an explicit queue save is the one place a player can actually change it.
+  const queued = normalizeQueue({ steps, current: req.body.current, lossStreak: req.body.lossStreak, fallback });
   run("UPDATE users SET queued_action_json = ?, repeat_notice = NULL WHERE id = ?", [JSON.stringify(queued), req.userId]);
   if (!isReady(user)) return res.json({ queued: true, cooldownEndsAt: user.cooldown_ends_at, serverNow: new Date().toISOString() });
 
