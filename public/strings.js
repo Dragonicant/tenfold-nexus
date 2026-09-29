@@ -360,12 +360,30 @@ const STRINGS = {
     fallbackLabel: "Fallback action",
     fallbackHint: "Runs in place of the queue above on any tick it's completely stuck (e.g. every ladder above is out of tokens) -- so an unattended account keeps doing something instead of just sitting idle. It doesn't replace the queue; the queue picks back up on its own the moment it's unstuck.",
     fallbackNone: "None",
-    // "+ Queue" buttons on the Campaign/Ladders/Coin ladder screens themselves -- adds that one
-    // action to the end of the queue without starting it, so a player never has to leave the
-    // screen they're already looking at just to queue it up.
+    // "+ Queue" buttons on the Campaign/Ladders/Coin ladder screens themselves -- opens the add-step
+    // popup (see addModal* below) for that action without starting it, so a player never has to
+    // leave the screen they're already looking at just to queue it up.
     addToQueueLabel: "+ Queue",
     addToQueueTitle: "Add to your repeat queue without starting it now",
     addedConfirm: "Added",
+    // The "+ Queue" / "Add a step" popup: configure a step before it's added, instead of adding it
+    // instantly with nothing set and having to hunt it down in the list afterward. Every field here
+    // is also editable inline in the list later (see teamLabel/repeatCountLabel below).
+    addModalTitle: (label) => `Add "${label}" to your queue`,
+    addModalAddButton: "Add to queue",
+    addModalCancelButton: "Cancel",
+    teamLabel: "Team",
+    teamActiveOption: "Whatever's active",
+    teamOptionLabel: (t) => `${t.name}${t.active ? " (active)" : ""}${t.size === 0 ? " -- empty" : ""}`,
+    repeatCountCheckLabel: "Stop after a set number of runs",
+    repeatCountPlaceholder: "e.g. 20",
+    repeatCountError: "Enter how many runs, or leave that box unchecked",
+    lossLimitCheckLabel: "Stop after this many losses in a row",
+    lossLimitError: "Enter how many losses, or leave that box unchecked",
+    // Inline, per-row equivalents of the same three fields, once a step's already in the list.
+    teamInlineLabel: "Team",
+    repeatCountInlineLabel: "Runs",
+    repeatCountInlinePlaceholder: "always",
   },
 
   manualBattle: {

@@ -231,6 +231,83 @@ async function main() {
     check("...and it actually fired", dbGet("SELECT COUNT(*) n FROM battles WHERE user_id = ?", [a.id]).n === 1);
   }
 
+  // ---------- repeatCount: a fixed number of RUNS (win or lose), independent of stopAfterLosses ----------
+  {
+    const a = await account("repeatCount", 150); // sure win
+    clearRing(a);
+    const bad = [
+      [{ steps: [{ kind: "campaign", repeatCount: 0 }] }, "repeatCount: 0 explicitly given"],
+      [{ steps: [{ kind: "campaign", repeatCount: -1 }] }, "negative repeatCount"],
+      [{ steps: [{ kind: "campaign", repeatCount: 1.5 }] }, "non-integer repeatCount"],
+    ];
+    for (const [body, label] of bad) {
+      const r = await a.call("POST", "/repeat/queue", body);
+      check(`rejects: ${label}`, r.status === 400, JSON.stringify(r.data));
+    }
+    await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", repeatCount: 3 }, { kind: "ladder", cls: "Ranged" }] });
+    let seenAdvance = false;
+    for (let i = 0; i < 4 && !seenAdvance; i++) { await tickOnce(a); if (queueRow(a).current === 1) seenAdvance = true; }
+    check("hands off to the next step after exactly 3 runs, win or lose", seenAdvance, JSON.stringify(queueRow(a)));
+    check("runCount resets once it hands off", queueRow(a).runCount === 0, JSON.stringify(queueRow(a)));
+    const recentKinds = dbGet("SELECT GROUP_CONCAT(opponent_kind) k FROM (SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 4)", [a.id]).k.split(",");
+    check("exactly 3 campaign runs were fought before the handoff (all wins)", recentKinds.filter((k) => k === "campaign").length === 3, recentKinds.join(","));
+
+    // repeatCount 0/absent (the default): no run-count handoff at all, however many times it fires.
+    const b = await account("repeatCountOff", 150);
+    clearRing(b);
+    await b.call("POST", "/repeat/queue", { steps: [{ kind: "campaign" }, { kind: "ladder", cls: "Ranged" }] });
+    for (let i = 0; i < 5; i++) await tickOnce(b);
+    check("with no repeatCount, 5 more runs never advance off step 0", queueRow(b).current === 0, JSON.stringify(queueRow(b)));
+
+    // repeatCount and stopAfterLosses on the SAME campaign step: whichever fires first wins. A sure
+    // loser with stopAfterLosses 2 and repeatCount 10 hands off after 2 losses, well short of 10 runs.
+    const c = await account("repeatCountVsLoss", 1); // sure loss
+    dbRun("UPDATE users SET magic_tokens = 50, melee_tokens = 50, ranged_tokens = 50 WHERE id = ?", [c.id]);
+    clearRing(c);
+    await c.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", stopAfterLosses: 2, repeatCount: 10 }, { kind: "ladder", cls: "Ranged" }] });
+    let seenAdvance2 = false;
+    for (let i = 0; i < 3 && !seenAdvance2; i++) { await tickOnce(c); if (queueRow(c).current === 1) seenAdvance2 = true; }
+    check("stopAfterLosses hands off well before repeatCount would", seenAdvance2, JSON.stringify(queueRow(c)));
+  }
+
+  // ---------- teamId: switches the active team before a step fires or is checked for legality ----------
+  {
+    const a = await account("teamSwitch", 150);
+    clearRing(a);
+    const created = await a.call("POST", "/teams", {});
+    check("a second team can be created", created.status === 201 && created.data.teams.length === 2, JSON.stringify(created.data));
+    const team2Id = created.data.teams.find((t) => !t.active).id;
+
+    // A brand-new team starts EMPTY -- field one fighter into it (an empty team would just make
+    // the step illegal via the ordinary MIN_TEAM_SIZE check, same as an empty team does today
+    // outside the queue entirely; that's not what this is testing). Switching to team2, moving a
+    // fighter in, then switching back to team1 banks that into team2's own snapshot.
+    const chars = (await a.call("GET", "/characters")).data.characters;
+    await a.call("POST", `/teams/${team2Id}/activate`, {});
+    await a.call("POST", `/characters/${chars[0].id}/activate`, { slotPosition: 0 });
+    const team1Id = (await a.call("GET", "/teams")).data.teams.find((t) => t.id !== team2Id).id;
+    await a.call("POST", `/teams/${team1Id}/activate`, {});
+
+    const bad = await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", teamId: team2Id + 99999 }] });
+    check("rejects a teamId that isn't one of the caller's own teams", bad.status === 400, JSON.stringify(bad.data));
+
+    const r = await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", teamId: team2Id }] });
+    check("a step naming a team still fires normally", r.status === 200 && r.data.fired === true, JSON.stringify(r.data));
+    const teamsAfter = (await a.call("GET", "/teams")).data.teams;
+    check("firing that step actually switched the active team to the one it named", teamsAfter.find((t) => t.id === team2Id).active === true, JSON.stringify(teamsAfter));
+
+    // The named team gets deleted out from under a saved step (only possible once it's not the
+    // active one) -- firing that step again should fail soft (just use whatever's active), not error.
+    await a.call("POST", `/teams/${team1Id}/activate`, {});
+    const del = await a.call("DELETE", `/teams/${team2Id}`);
+    check("the now-inactive team can be deleted", del.status === 200, JSON.stringify(del.data));
+    clearRing(a);
+    dbRun("UPDATE users SET queued_action_json = ? WHERE id = ?", [JSON.stringify({ steps: [{ kind: "campaign", cls: null, teamId: team2Id, stopAfterLosses: 0, repeatCount: 0 }], current: 0, lossStreak: 0, runCount: 0, fallback: null, repeat: true }), a.id]);
+    const before = dbGet("SELECT COUNT(*) n FROM battles WHERE user_id = ?", [a.id]).n;
+    await tickOnce(a);
+    check("a step whose team was deleted still fires (fails soft, doesn't 500 or get stuck)", dbGet("SELECT COUNT(*) n FROM battles WHERE user_id = ?", [a.id]).n === before + 1);
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
 }

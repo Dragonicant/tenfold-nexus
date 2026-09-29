@@ -1154,20 +1154,26 @@ app.post("/teams", requireAuth, (req, res) => {
   res.status(201).json(teamsPayload(req.userId));
 });
 
+// Bank the outgoing team's live state, then load the incoming snapshot. Shared by the route below
+// and the repeat queue (a step can name a team to switch to before it fires -- see
+// activateTeamForStep), so both go through the exact same write, not two copies of it.
+function activateTeamRow(userId, target) {
+  transaction(() => {
+    const chars = all("SELECT id FROM characters WHERE user_id = ?", [userId]);
+    for (const l of loadMembers(chars, parseMembers(target.members_json))) {
+      run("UPDATE characters SET slot_position = ?, tactics_json = ? WHERE id = ?", [l.slot_position, l.tactics_json, l.id]);
+    }
+    run("UPDATE teams SET active = 0 WHERE user_id = ?", [userId]);
+    run("UPDATE teams SET active = 1 WHERE id = ?", [target.id]);
+  });
+}
+
 // Free, instant, any time: bank the outgoing team's live state, then load the incoming snapshot.
 app.post("/teams/:id/activate", requireAuth, (req, res) => {
   const team = findTeam(req);
   if (!team) return res.status(404).json({ error: "Team not found" });
   syncActiveTeam(req.userId);
-  const target = findTeam(req);
-  transaction(() => {
-    const chars = all("SELECT id FROM characters WHERE user_id = ?", [req.userId]);
-    for (const l of loadMembers(chars, parseMembers(target.members_json))) {
-      run("UPDATE characters SET slot_position = ?, tactics_json = ? WHERE id = ?", [l.slot_position, l.tactics_json, l.id]);
-    }
-    run("UPDATE teams SET active = 0 WHERE user_id = ?", [req.userId]);
-    run("UPDATE teams SET active = 1 WHERE id = ?", [target.id]);
-  });
+  activateTeamRow(req.userId, findTeam(req));
   res.json(teamsPayload(req.userId));
 });
 
@@ -1541,15 +1547,23 @@ const QUEUE_STEP_KINDS = ["campaign", "ladder", "coin"];
 // existed, and anything a client might send) into { steps, current, lossStreak, repeat }. Never
 // throws -- a step this can't make sense of is dropped, and an empty result falls back to nothing
 // queued at all, so a corrupt/outdated row can't wedge an account's repeat forever.
-function normalizeStep(s, withLossThreshold) {
+function normalizeStep(s, isQueueStep) {
   if (!s || !QUEUE_STEP_KINDS.includes(s.kind)) return null;
   const cls = s.kind === "campaign" ? null : (typeof s.cls === "string" ? s.cls : null);
   if (s.kind !== "campaign" && !cls) return null; // a ladder/coin step needs a class/role
   return {
     kind: s.kind, cls,
-    // Only a campaign STEP (never the fallback -- it's a last resort, not another link to chain
-    // off) can carry this; a non-integer or non-positive value means "off".
-    stopAfterLosses: withLossThreshold && s.kind === "campaign" && Number.isInteger(s.stopAfterLosses) && s.stopAfterLosses > 0 ? s.stopAfterLosses : 0,
+    // A team to switch to before this step fires, or null to just use whatever's already active
+    // (today's only behavior, still the default). Any queue step can carry this, the fallback
+    // included -- see activateTeamForStep.
+    teamId: Number.isInteger(s.teamId) && s.teamId > 0 ? s.teamId : null,
+    // Only a real queue STEP (never the fallback -- it's a last resort, not another link to chain
+    // off) can carry these; a non-integer or non-positive value means "off" (repeat forever /
+    // never loss-stop, today's only behavior).
+    stopAfterLosses: isQueueStep && s.kind === "campaign" && Number.isInteger(s.stopAfterLosses) && s.stopAfterLosses > 0 ? s.stopAfterLosses : 0,
+    // Run this step exactly N times (win or lose), then hand off to the next step regardless --
+    // independent of stopAfterLosses, which only campaign steps get and only counts losses.
+    repeatCount: isQueueStep && Number.isInteger(s.repeatCount) && s.repeatCount > 0 ? s.repeatCount : 0,
   };
 }
 function normalizeQueue(raw) {
@@ -1561,13 +1575,27 @@ function normalizeQueue(raw) {
   if (!steps.length) return null;
   const current = Number.isInteger(raw.current) && raw.current >= 0 && raw.current < steps.length ? raw.current : 0;
   const lossStreak = Number.isInteger(raw.lossStreak) && raw.lossStreak >= 0 ? raw.lossStreak : 0;
+  const runCount = Number.isInteger(raw.runCount) && raw.runCount >= 0 ? raw.runCount : 0;
   // The fallback: fires in place of the current step, any tick the WHOLE queue has nothing legal
   // to fire (e.g. every ladder is out of tokens) -- insurance against an unattended account just
   // sitting idle because something it depended on ran out, or a step's own precondition was never
   // going to hold. It does NOT advance current/lossStreak when it fires -- the real queue picks
   // back up on its own, from wherever it was stuck, the moment it's legal again.
   const fallback = normalizeStep(raw.fallback, false);
-  return { steps, current, lossStreak, fallback, repeat: true };
+  return { steps, current, lossStreak, runCount, fallback, repeat: true };
+}
+// A step's teamId switches the active team before it fires or is checked for legality -- so
+// legality (does the currently active team have the right roster?) is evaluated against the team
+// the step actually wants, not whatever happened to be active from the last step tried. A no-op
+// if the step has no teamId, the named team no longer exists (deleted since the step was saved --
+// fails soft, just uses whatever's active), or it's already the active one.
+function activateTeamForStep(userId, step) {
+  if (!step.teamId) return;
+  const team = get("SELECT id, active FROM teams WHERE id = ? AND user_id = ?", [step.teamId, userId]);
+  if (!team || team.active) return;
+  syncActiveTeam(userId);
+  const target = get("SELECT * FROM teams WHERE id = ? AND user_id = ?", [step.teamId, userId]);
+  if (target) activateTeamRow(userId, target);
 }
 // Whether a single step ({kind, cls}) can fire right now -- shared by firstLegalQueueStep (the
 // real queue) and fireCurrentQueueStep (checking the fallback the same way).
@@ -1583,12 +1611,15 @@ function fireStep(userId, user, step, atMs) {
   return runCoinLadder(userId, user, step.cls, ladderRosterTeam(userId, coinTierFor(user)), atMs);
 }
 // The first step (starting at `queued.current`, wrapping once through the whole queue) that's
-// legal to fire right now, or null if none are -- e.g. every ladder step is out of tokens.
+// legal to fire right now, or null if none are -- e.g. every ladder step is out of tokens. Switches
+// to each candidate step's own team (if it names one) before checking it, so legality reflects the
+// team that step actually wants, not whichever one an earlier candidate left active.
 function firstLegalQueueStep(userId, user, queued) {
   const n = queued.steps.length;
   for (let i = 0; i < n; i++) {
     const index = (queued.current + i) % n;
     const step = queued.steps[index];
+    activateTeamForStep(userId, step);
     if (stepIsLegal(userId, user, step)) return { index, step };
   }
   return null;
@@ -1616,29 +1647,41 @@ function fireCurrentQueueStep(userId, user, queued, atMs) {
     // resumes it right where it left off -- fireStep's own startCooldown call re-persists
     // queued_action_json verbatim (unchanged) since repeat is still true, so there's nothing more
     // to write here.
-    if (queued.fallback && stepIsLegal(userId, user, queued.fallback)) return fireStep(userId, user, queued.fallback, atMs);
+    if (queued.fallback) {
+      activateTeamForStep(userId, queued.fallback);
+      if (stepIsLegal(userId, user, queued.fallback)) return fireStep(userId, user, queued.fallback, atMs);
+    }
     const notice = queueStepIllegalNotice(userId, user, queued.steps[queued.current]);
     run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL, repeat_notice = ? WHERE id = ?", [JSON.stringify(notice), userId]);
     return null;
   }
   const { index, step } = found;
+  const continuing = index === queued.current;
   const result = fireStep(userId, user, step, atMs);
 
-  // Where the NEXT tick should pick up: same step by default, reset to a fresh loss streak if we
-  // just skipped onto a different one than last tick's `current`. A campaign step with a loss
-  // threshold hands off to the next step once it's lost that many in a row; anything else keeps no
-  // streak at all (there's nothing for it to threshold on).
-  let nextIndex = index, nextLossStreak = index === queued.current ? queued.lossStreak : 0;
+  // Where the NEXT tick should pick up: same step by default, reset to a fresh loss streak/run
+  // count if we just skipped onto a different one than last tick's `current`. A campaign step with
+  // a loss threshold hands off to the next step once it's lost that many in a row; a repeatCount
+  // (any step kind) hands off once it's run that many times, win or lose, independent of that.
+  let nextIndex = index;
+  let nextLossStreak = continuing ? queued.lossStreak : 0;
+  let nextRunCount = (continuing ? queued.runCount : 0) + 1;
+  let advance = false;
   if (step.kind === "campaign" && step.stopAfterLosses > 0) {
     nextLossStreak = result.winner === "L" ? 0 : nextLossStreak + 1;
-    if (nextLossStreak >= step.stopAfterLosses) { nextIndex = (index + 1) % queued.steps.length; nextLossStreak = 0; }
+    if (nextLossStreak >= step.stopAfterLosses) advance = true;
   } else {
     nextLossStreak = 0;
   }
+  if (step.repeatCount > 0 && nextRunCount >= step.repeatCount) advance = true;
+  if (advance) { nextIndex = (index + 1) % queued.steps.length; nextLossStreak = 0; nextRunCount = 0; }
   // Overwrites whatever the fireStep call above just had startCooldown persist (it re-saves
   // queued_action_json verbatim since repeat is still true) -- runs after, not before, since the
   // advance decision above needed this fight's real win/loss, which only exists once it's fought.
-  run("UPDATE users SET queued_action_json = ? WHERE id = ?", [JSON.stringify({ steps: queued.steps, current: nextIndex, lossStreak: nextLossStreak, fallback: queued.fallback, repeat: true }), userId]);
+  run(
+    "UPDATE users SET queued_action_json = ? WHERE id = ?",
+    [JSON.stringify({ steps: queued.steps, current: nextIndex, lossStreak: nextLossStreak, runCount: nextRunCount, fallback: queued.fallback, repeat: true }), userId]
+  );
   return result;
 }
 // The one thing shown near the header ring (see index.html) regardless of WHICH kind of cooldown
@@ -1955,10 +1998,15 @@ app.post("/repeat/stop", requireAuth, (req, res) => {
 // A campaign step may add stopAfterLosses (a positive integer): after that many losses IN A ROW
 // on that step, the queue moves on to the next one instead of keep re-trying it. Off (0/absent) by
 // default -- a campaign step with no threshold behaves exactly like today's plain repeat.
+// Any step may add repeatCount (a positive integer, independent of stopAfterLosses): after that
+// many RUNS of that step (win or lose), the queue moves on regardless. Off (0/absent) by default.
+// Any step may add teamId (one of the caller's own team ids, from GET /teams): switches to that
+// team right before the step fires, instead of using whatever's currently active. Left out, the
+// step just uses whatever's active, same as every action outside the queue.
 //
-// Optional current/lossStreak carry an already-running queue's position across an edit (the page
-// autosaves every change here, so this is what keeps re-saving a reordered/extended queue from
-// restarting it at step 1); left out, a fresh queue just starts at step 1.
+// Optional current/lossStreak/runCount carry an already-running queue's position across an edit
+// (the page autosaves every change here, so this is what keeps re-saving a reordered/extended
+// queue from restarting it at step 1); left out, a fresh queue just starts at step 1.
 //
 // Optional fallback ({ kind, cls } -- no stopAfterLosses, it's a last resort, not another link to
 // chain off) fires in place of the queue any tick NOTHING in it is legal, without touching the
@@ -1979,17 +2027,23 @@ app.post("/repeat/queue", requireAuth, (req, res) => {
     if (s.kind === "campaign" && s.stopAfterLosses !== undefined && !(Number.isInteger(s.stopAfterLosses) && s.stopAfterLosses > 0)) {
       return res.status(400).json({ error: "A campaign step's stopAfterLosses must be a positive whole number, or left out" });
     }
+    if (s.repeatCount !== undefined && !(Number.isInteger(s.repeatCount) && s.repeatCount > 0)) {
+      return res.status(400).json({ error: "A step's repeatCount must be a positive whole number, or left out" });
+    }
+    if (s.teamId !== undefined && s.teamId !== null && !get("SELECT id FROM teams WHERE id = ? AND user_id = ?", [s.teamId, req.userId])) {
+      return res.status(400).json({ error: "A step's teamId must be one of your own saved teams" });
+    }
   }
   const pendingStreak = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
   if (pendingStreak) applyStreakDecision(req.userId, get("SELECT * FROM users WHERE id = ?", [req.userId]), pendingStreak, "bank", Date.now());
 
   const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
-  // current/lossStreak, if given, let the CALLER keep an already-running queue's position across
-  // an edit (e.g. the page autosaving a reorder shouldn't restart the queue from step 1) --
-  // normalizeQueue clamps both to something valid for the new steps regardless. fallback replaces
+  // current/lossStreak/runCount, if given, let the CALLER keep an already-running queue's position
+  // across an edit (e.g. the page autosaving a reorder shouldn't restart the queue from step 1) --
+  // normalizeQueue clamps them to something valid for the new steps regardless. fallback replaces
   // whatever fallback was set before (including clearing it, if left out) -- unlike readyOrQueue's
   // live-click path, an explicit queue save is the one place a player can actually change it.
-  const queued = normalizeQueue({ steps, current: req.body.current, lossStreak: req.body.lossStreak, fallback });
+  const queued = normalizeQueue({ steps, current: req.body.current, lossStreak: req.body.lossStreak, runCount: req.body.runCount, fallback });
   run("UPDATE users SET queued_action_json = ?, repeat_notice = NULL WHERE id = ?", [JSON.stringify(queued), req.userId]);
   if (!isReady(user)) return res.json({ queued: true, cooldownEndsAt: user.cooldown_ends_at, serverNow: new Date().toISOString() });
 

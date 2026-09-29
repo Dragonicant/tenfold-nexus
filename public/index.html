@@ -328,6 +328,11 @@
   .queue-step-actions button { width: auto; margin: 0; padding: 3px 9px; font-size: 0.75rem; }
   .queue-loss-limit { display: flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--muted); }
   .queue-loss-limit input { width: 70px; margin: 0; padding: 3px 6px; }
+  /* Per-row inline team picker / run-count limit -- same compact label+input shape as the loss
+     limit above, just reused for the two fields the add-step popup also sets (see below). */
+  .queue-inline-field { display: flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--muted); }
+  .queue-inline-field input { width: 70px; margin: 0; padding: 3px 6px; }
+  .queue-inline-field select { width: auto; max-width: 140px; margin: 0; padding: 3px 6px; font-size: 0.74rem; }
   .queue-add-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .queue-add-row select { width: auto; margin: 0; }
   .queue-add-row button { width: auto; margin: 0; }
@@ -341,6 +346,20 @@
      button side by side -- both are full-width buttons by default, so this row overrides that. */
   .action-with-queue-btn { display: flex; align-items: center; gap: 8px; }
   .action-with-queue-btn > button:first-child { width: auto; flex: 1; margin: 0; }
+
+  /* The "+ Queue" / "Add a step" popup (openAddToQueueModal) -- same blocking-dialog shape as
+     .rename-overlay/.rename-card, but dismissible (backdrop click or Escape), since nothing here
+     is mandatory the way a forced rename is. */
+  .queue-add-overlay { position: fixed; inset: 0; z-index: 950; background: rgba(2,6,23,0.88); display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .queue-add-card { width: min(420px, 100%); background: var(--panel); border: 1px solid var(--amber); border-radius: 10px; padding: 22px; }
+  .queue-add-card h2 { margin: 0 0 14px; font-size: 1.05rem; color: var(--amber); }
+  .queue-add-card .field { margin-bottom: 14px; }
+  .queue-add-card .field label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+  .queue-add-card .field select { width: 100%; margin: 0; }
+  .queue-modal-check-row { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; margin-bottom: 14px; }
+  .queue-modal-check-row input[type="number"] { width: 90px; margin: 0 0 0 auto; padding: 4px 8px; }
+  .queue-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  .queue-modal-actions button { width: auto; margin: 0; padding-left: 18px; padding-right: 18px; }
 
   /* Battle history rows specifically (not the shared .history-row base, which the leaderboard,
      market orders, and settings rows also use with a different, 2-child shape) -- a fixed
@@ -1819,15 +1838,19 @@ function renderDashboard(user) {
   // remove doesn't reset an already-running queue back to step 1: the save sends along which
   // step's _id is currently running, and index.js's POST /repeat/queue keeps that position (or its
   // new index, if it moved) instead of defaulting back to 0. See index.js's normalizeQueue for the
-  // real { steps, current, lossStreak } server-side shape this mirrors. ----
-  let queueSteps = []; // [{ _id, kind, cls, stopAfterLosses }] -- stopAfterLosses 0/undefined = off
+  // real { steps, current, lossStreak, runCount } server-side shape this mirrors. ----
+  let queueSteps = []; // [{ _id, kind, cls, teamId, stopAfterLosses, repeatCount }] -- 0/null = off
   let queueNextLocalId = 1;
-  let queueCurrentId = null, queueLossStreak = 0; // mirrors the server's current/lossStreak, by _id
-  let queueFallback = null; // { kind, cls } | null -- see STRINGS.repeatQueue.fallbackHint
+  let queueCurrentId = null, queueLossStreak = 0, queueRunCount = 0; // mirror the server's current/lossStreak/runCount, by _id
+  let queueFallback = null; // { kind, cls, teamId } | null -- see STRINGS.repeatQueue.fallbackHint
   let queueSyncGuard = false; // true only for the brief window between an autosave request and its reply
   let queueSaveTimer = null;
+  let queueTeams = []; // [{ id, name, active, size }] -- see game/teams.js; refreshed on each add-step popup open
+  async function refreshQueueTeams() {
+    try { queueTeams = (await api("/teams")).teams; } catch { /* keep whatever's already cached */ }
+  }
   // Same option list shape used three times: the panel's "Add a step" row, its fallback picker
-  // (with a leading None), and every per-screen "+ Queue" button (see addStepToQueue below).
+  // (with a leading None), and every per-screen "+ Queue" button (see openAddToQueueModal below).
   const queueKindOptions = () => [
     { value: "campaign", label: STRINGS.repeatQueue.addCampaign },
     ...LADDER_CLASSES.map((cls) => ({ value: `ladder:${cls}`, label: STRINGS.repeatQueue.addLadder(cls) })),
@@ -1842,26 +1865,90 @@ function renderDashboard(user) {
   queueFallbackSelect.addEventListener("change", () => {
     const v = queueFallbackSelect.value;
     const [kind, cls] = v.includes(":") ? v.split(":") : [v, null];
-    queueFallback = v ? { kind, cls } : null;
+    queueFallback = v ? { kind, cls, teamId: null } : null;
     saveQueueDebounced();
   });
-  // Adds one action to the queue from wherever it's clicked (the Campaign/Ladders screens' own "+
-  // Queue" buttons, see below) without starting it -- the same autosave path as editing the panel.
-  function addStepToQueue(kind, cls, btn) {
+  // Built fresh from queueTeams every time -- a team can be renamed/added/removed between opens (or
+  // between one row's select and the next), so nothing here is cached beyond the option list itself.
+  function teamSelectOptions() {
+    return [
+      el("option", { value: "" }, STRINGS.repeatQueue.teamActiveOption),
+      ...queueTeams.map((t) => el("option", { value: String(t.id) }, STRINGS.repeatQueue.teamOptionLabel(t))),
+    ];
+  }
+  function closeQueueAddModal() {
+    document.querySelectorAll(".queue-add-overlay").forEach((n) => n.remove());
+  }
+  // The "+ Queue" / "Add a step" popup: configure a step (which team, a run-count limit, and for
+  // Campaign a loss-streak limit) BEFORE it's added, instead of adding it instantly with nothing
+  // set and having to hunt the right row down afterward. Every field here stays editable inline in
+  // the list too (see renderQueueList) -- the popup is just where adding one now starts.
+  async function openAddToQueueModal(kind, cls) {
     if (queueSteps.length >= MAX_QUEUE_STEPS) { battleError.textContent = STRINGS.repeatQueue.tooManySteps(MAX_QUEUE_STEPS); battleError.classList.add("show"); return; }
-    queueSteps.push({ _id: queueNextLocalId++, kind, cls, stopAfterLosses: 0 });
-    renderQueueList();
-    saveQueueDebounced();
-    if (btn) {
-      const original = btn.textContent;
-      btn.disabled = true; btn.textContent = STRINGS.repeatQueue.addedConfirm;
-      setTimeout(() => { btn.textContent = original; btn.disabled = false; }, 1000);
+    closeQueueAddModal();
+    await refreshQueueTeams();
+    const label = kind === "campaign" ? STRINGS.repeatQueue.addCampaign : kind === "ladder" ? STRINGS.repeatQueue.addLadder(cls) : STRINGS.repeatQueue.addCoin(cls);
+
+    const teamSelect = el("select", {}, teamSelectOptions());
+
+    const repeatCheckbox = el("input", { type: "checkbox" });
+    const repeatInput = el("input", { type: "number", min: "1", step: "1", placeholder: STRINGS.repeatQueue.repeatCountPlaceholder });
+    repeatInput.disabled = true;
+    repeatCheckbox.addEventListener("change", () => { repeatInput.disabled = !repeatCheckbox.checked; if (repeatCheckbox.checked) repeatInput.focus(); });
+    const fields = [
+      el("div", { class: "field" }, [el("label", {}, STRINGS.repeatQueue.teamLabel), teamSelect]),
+      el("label", { class: "queue-modal-check-row" }, [repeatCheckbox, STRINGS.repeatQueue.repeatCountCheckLabel, repeatInput]),
+    ];
+
+    // Only Campaign steps get a loss-streak handoff -- a bad matchup on a ladder/coin run just
+    // costs tokens, not the whole queue, so there's nothing there for this to threshold on.
+    let lossCheckbox = null, lossInput = null;
+    if (kind === "campaign") {
+      lossCheckbox = el("input", { type: "checkbox" });
+      lossInput = el("input", { type: "number", min: "1", step: "1", placeholder: STRINGS.repeatQueue.lossLimitPlaceholder });
+      lossInput.disabled = true;
+      lossCheckbox.addEventListener("change", () => { lossInput.disabled = !lossCheckbox.checked; if (lossCheckbox.checked) lossInput.focus(); });
+      fields.push(el("label", { class: "queue-modal-check-row" }, [lossCheckbox, STRINGS.repeatQueue.lossLimitCheckLabel, lossInput]));
     }
+
+    const errorBox = el("div", { class: "error-box" });
+    const addBtn = el("button", { class: "primary" }, STRINGS.repeatQueue.addModalAddButton);
+    const cancelBtn = el("button", { class: "secondary" }, STRINGS.repeatQueue.addModalCancelButton);
+    addBtn.addEventListener("click", () => {
+      errorBox.classList.remove("show");
+      if (repeatCheckbox.checked && !(parseInt(repeatInput.value, 10) > 0)) { errorBox.textContent = STRINGS.repeatQueue.repeatCountError; errorBox.classList.add("show"); return; }
+      if (lossCheckbox && lossCheckbox.checked && !(parseInt(lossInput.value, 10) > 0)) { errorBox.textContent = STRINGS.repeatQueue.lossLimitError; errorBox.classList.add("show"); return; }
+      queueSteps.push({
+        _id: queueNextLocalId++, kind, cls,
+        teamId: teamSelect.value ? Number(teamSelect.value) : null,
+        repeatCount: repeatCheckbox.checked ? parseInt(repeatInput.value, 10) : 0,
+        stopAfterLosses: lossCheckbox && lossCheckbox.checked ? parseInt(lossInput.value, 10) : 0,
+      });
+      renderQueueList();
+      saveQueueDebounced();
+      closeQueueAddModal();
+    });
+    cancelBtn.addEventListener("click", closeQueueAddModal);
+
+    const overlay = el("div", { class: "queue-add-overlay", role: "dialog", "aria-modal": "true" }, [
+      el("div", { class: "queue-add-card" }, [
+        el("h2", {}, STRINGS.repeatQueue.addModalTitle(label)),
+        errorBox,
+        ...fields,
+        el("div", { class: "queue-modal-actions" }, [cancelBtn, addBtn]),
+      ]),
+    ]);
+    // Backdrop click and Escape both cancel -- unlike the forced rename dialog, nothing here is
+    // mandatory, so there's no reason to trap the player in it.
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) closeQueueAddModal(); });
+    document.addEventListener("keydown", function escHandler(e) { if (e.key === "Escape") { closeQueueAddModal(); document.removeEventListener("keydown", escHandler); } });
+    document.body.appendChild(overlay);
+    teamSelect.focus();
   }
   // A "+ Queue" button for a specific action, for the Campaign/Ladders/Coin ladder screens.
   function queueButtonFor(kind, cls) {
     const btn = el("button", { class: "secondary queue-inline-add", title: STRINGS.repeatQueue.addToQueueTitle }, STRINGS.repeatQueue.addToQueueLabel);
-    btn.addEventListener("click", () => addStepToQueue(kind, cls, btn));
+    btn.addEventListener("click", () => openAddToQueueModal(kind, cls));
     return btn;
   }
   const queueList = el("div", { class: "queue-step-list" });
@@ -1884,6 +1971,13 @@ function renderDashboard(user) {
       const row = el("div", { class: `queue-step-row ${isCurrent ? "current" : ""}` }, [
         el("span", { class: "queue-step-label" }, [STRINGS.repeatQueue.stepLabel(i + 1, label), isCurrent ? el("span", { class: "badge active" }, STRINGS.repeatQueue.stepCurrentTag) : null]),
       ]);
+      const teamSelect = el("select", { class: "queue-team-select" }, teamSelectOptions());
+      teamSelect.value = step.teamId ? String(step.teamId) : "";
+      teamSelect.addEventListener("change", () => { step.teamId = teamSelect.value ? Number(teamSelect.value) : null; saveQueueDebounced(); });
+      row.appendChild(el("label", { class: "queue-inline-field" }, [STRINGS.repeatQueue.teamInlineLabel, teamSelect]));
+      const repeatInput = el("input", { type: "number", min: "1", step: "1", placeholder: STRINGS.repeatQueue.repeatCountInlinePlaceholder, value: step.repeatCount ? String(step.repeatCount) : "" });
+      repeatInput.addEventListener("change", () => { step.repeatCount = Math.max(0, parseInt(repeatInput.value, 10) || 0); saveQueueDebounced(); });
+      row.appendChild(el("label", { class: "queue-inline-field" }, [STRINGS.repeatQueue.repeatCountInlineLabel, repeatInput]));
       if (step.kind === "campaign") {
         const lossInput = el("input", { type: "number", min: "1", step: "1", placeholder: STRINGS.repeatQueue.lossLimitPlaceholder, value: step.stopAfterLosses ? String(step.stopAfterLosses) : "" });
         lossInput.addEventListener("change", () => { step.stopAfterLosses = Math.max(0, parseInt(lossInput.value, 10) || 0); saveQueueDebounced(); });
@@ -1895,8 +1989,9 @@ function renderDashboard(user) {
   }
   queueAddBtn.addEventListener("click", () => {
     const [kind, cls] = queueAddKind.value.includes(":") ? queueAddKind.value.split(":") : [queueAddKind.value, null];
-    addStepToQueue(kind, cls, null);
+    openAddToQueueModal(kind, cls);
   });
+  refreshQueueTeams().then(renderQueueList).catch(() => {}); // warms the cache so inline team selects have real names from the start
   // Debounced so a few rapid edits (three quick ▲ clicks, typing a loss limit) collapse into one
   // request instead of one per click. saveQueueNow still runs immediately from anything that
   // doesn't go through here (there's nothing else right now, but keeps the two concerns separate).
@@ -1911,14 +2006,20 @@ function renderDashboard(user) {
     try {
       if (!queueSteps.length) {
         try { await api("/repeat/stop", { method: "POST" }); } catch { /* nothing was running */ }
-        queueCurrentId = null; queueLossStreak = 0;
+        queueCurrentId = null; queueLossStreak = 0; queueRunCount = 0;
       } else {
         const current = queueSteps.findIndex((s) => s._id === queueCurrentId);
         const body = {
-          steps: queueSteps.map((s) => ({ kind: s.kind, cls: s.cls || undefined, stopAfterLosses: s.stopAfterLosses || undefined })),
+          steps: queueSteps.map((s) => ({
+            kind: s.kind, cls: s.cls || undefined,
+            teamId: s.teamId || undefined,
+            stopAfterLosses: s.stopAfterLosses || undefined,
+            repeatCount: s.repeatCount || undefined,
+          })),
           current: current === -1 ? 0 : current,
           lossStreak: current === -1 ? 0 : queueLossStreak,
-          fallback: queueFallback ? { kind: queueFallback.kind, cls: queueFallback.cls || undefined } : undefined,
+          runCount: current === -1 ? 0 : queueRunCount,
+          fallback: queueFallback ? { kind: queueFallback.kind, cls: queueFallback.cls || undefined, teamId: queueFallback.teamId || undefined } : undefined,
         };
         await api("/repeat/queue", { method: "POST", body: JSON.stringify(body) });
       }
@@ -1937,15 +2038,24 @@ function renderDashboard(user) {
     if (queueSyncGuard) return;
     const serverSteps = repeat && repeat.steps ? repeat.steps : [];
     // Reuses each local step's _id when it's still recognizably the same step in the same spot, so
-    // mid-typing in a loss-limit box (which hasn't autosaved yet) doesn't get wiped by a poll.
+    // mid-typing in a loss-limit/run-count box (which hasn't autosaved yet) doesn't get wiped by a
+    // poll. Identity is by kind+cls only -- teamId/repeatCount/stopAfterLosses are exactly the
+    // fields that might be mid-edit and not yet reflected server-side, so they don't factor in.
     queueSteps = serverSteps.map((s, i) => {
       const prior = queueSteps[i];
       const sameShape = prior && prior.kind === s.kind && prior.cls === s.cls;
-      return { _id: sameShape ? prior._id : queueNextLocalId++, kind: s.kind, cls: s.cls, stopAfterLosses: s.stopAfterLosses || 0 };
+      return {
+        _id: sameShape ? prior._id : queueNextLocalId++,
+        kind: s.kind, cls: s.cls,
+        teamId: s.teamId || null,
+        stopAfterLosses: s.stopAfterLosses || 0,
+        repeatCount: s.repeatCount || 0,
+      };
     });
     queueCurrentId = repeat && queueSteps[repeat.current] ? queueSteps[repeat.current]._id : null;
     queueLossStreak = repeat ? repeat.lossStreak : 0;
-    queueFallback = repeat && repeat.fallback ? { kind: repeat.fallback.kind, cls: repeat.fallback.cls } : null;
+    queueRunCount = repeat ? repeat.runCount : 0;
+    queueFallback = repeat && repeat.fallback ? { kind: repeat.fallback.kind, cls: repeat.fallback.cls, teamId: repeat.fallback.teamId || null } : null;
     queueFallbackSelect.value = queueFallback ? `${queueFallback.kind}${queueFallback.cls ? ":" + queueFallback.cls : ""}` : "";
     renderQueueList();
   }
