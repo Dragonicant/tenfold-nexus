@@ -341,7 +341,10 @@ const STRINGS = {
   // repeated forever. See index.js's normalizeQueue for the real { steps, current, lossStreak } shape.
   repeatQueue: {
     sectionLabel: "Repeat queue",
-    hint: "Add a few things and it works through them in order -- if you give a Campaign step a loss limit, it hands off to the next step after losing that many in a row instead of repeating a fight you're stuck on.",
+    hint: "Works through your queued steps in order, repeating each one until it's done.",
+    collapseExpandTitle: "Show the queue",
+    collapseCollapseTitle: "Hide the queue",
+    collapsedSummary: (n) => (n === 0 ? "Nothing queued" : `${n} step${n === 1 ? "" : "s"} queued`),
     stepLabel: (n, label) => `${n}. ${label}`,
     stepCurrentTag: "current",
     moveUp: "Move up",
@@ -838,6 +841,14 @@ const STRINGS = {
     // Local-only convenience for testing the cooldown ring without waiting out the real minute
     // or hand-editing the DB -- only rendered at all when /me reports the server will honor it
     // (a local development aid; it's never offered to players).
+
+    // Idle repeat: the fallback picker used to live inside the Repeat Queue panel on Home --
+    // moved here since it's account-level insurance, not something you touch every time you look
+    // at your queue (see STRINGS.repeatQueue.fallback* for its own label/hint text, unchanged).
+    idleRepeatSectionLabel: "Idle repeat",
+    // Keep the hours in sync with game/ladderStreaks.js's MAX_CATCHUP_MS (see
+    // STRINGS.ladderStreak.repeatStoppedOfflineLimit, the notice shown when this actually triggers).
+    offlineLimitHint: "If you're away for more than 26 hours, your idle repeat pauses itself there instead of quietly running the whole time you were gone -- start any fight when you're back to pick it up again.",
   },
 
   // The "Updating..." overlay shown while the server restarts for a deploy (index.html's

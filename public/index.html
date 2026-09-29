@@ -317,6 +317,16 @@
 
   /* The repeat queue builder (repeatQueuePanel) -- one row per step, with reorder/remove buttons
      and, for a Campaign step, an inline "stop after N losses" input. */
+  /* The panel's own collapse toggle -- collapsed by default (see queueCollapsed), so a visit here
+     is just the description + this one-line summary until it's clicked open. */
+  .queue-toggle-row {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    background: none; border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px;
+    margin: 8px 0; cursor: pointer; color: var(--text); font-size: 0.82rem; font-weight: 600;
+  }
+  .queue-toggle-row:hover { border-color: var(--amber); color: var(--amber); }
+  .queue-toggle-row .chevron { color: var(--muted2); font-size: 0.7rem; transition: transform 0.15s; }
+  .queue-toggle-row .chevron.open { transform: rotate(90deg); }
   .queue-step-list { margin-bottom: 10px; }
   .queue-step-row {
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px;
@@ -1953,8 +1963,29 @@ function renderDashboard(user) {
     btn.addEventListener("click", () => openAddToQueueModal(kind, cls));
     return btn;
   }
+  // Collapsed by default (localStorage-remembered, same pattern as pbbg_history_filter) -- the
+  // panel starts as just a one-line description + how many steps are queued, not the whole
+  // builder, since most visits here are "is anything queued" not "let me edit it".
+  let queueCollapsed = true;
+  try { queueCollapsed = localStorage.getItem("pbbg_queue_collapsed") !== "0"; } catch { /* storage blocked */ }
+  const queueSummaryEl = el("span", { class: "queue-summary" });
+  const queueChevron = el("span", { class: "chevron", html: "&#9656;" });
+  const queueToggleBtn = el("button", { class: "queue-toggle-row", type: "button" }, [queueSummaryEl, queueChevron]);
+  const queueBody = el("div", { class: "queue-body" });
+  function applyQueueCollapse() {
+    queueBody.style.display = queueCollapsed ? "none" : "";
+    queueChevron.classList.toggle("open", !queueCollapsed);
+    queueToggleBtn.title = queueCollapsed ? STRINGS.repeatQueue.collapseExpandTitle : STRINGS.repeatQueue.collapseCollapseTitle;
+  }
+  queueToggleBtn.addEventListener("click", () => {
+    queueCollapsed = !queueCollapsed;
+    try { localStorage.setItem("pbbg_queue_collapsed", queueCollapsed ? "1" : "0"); } catch { /* storage blocked */ }
+    applyQueueCollapse();
+  });
+
   const queueList = el("div", { class: "queue-step-list" });
   function renderQueueList() {
+    queueSummaryEl.textContent = STRINGS.repeatQueue.collapsedSummary(queueSteps.length);
     queueList.innerHTML = "";
     if (!queueSteps.length) { queueList.appendChild(el("div", { class: "hint" }, STRINGS.repeatQueue.emptyHint)); return; }
     queueSteps.forEach((step, i) => {
@@ -2061,20 +2092,20 @@ function renderDashboard(user) {
     queueFallbackSelect.value = queueFallback ? `${queueFallback.kind}${queueFallback.cls ? ":" + queueFallback.cls : ""}` : "";
     renderQueueList();
   }
-  const repeatQueuePanel = el("div", { class: "panel" }, [
-    sectionLabel("ladder", STRINGS.repeatQueue.sectionLabel),
-    el("p", { class: "hint" }, STRINGS.repeatQueue.hint),
+  queueBody.append(
     queueList,
     el("div", { class: "queue-add-row" }, [
       el("label", {}, STRINGS.repeatQueue.addLabel),
       queueAddKind, queueAddBtn,
     ]),
-    el("div", { class: "queue-fallback-row" }, [
-      el("label", {}, STRINGS.repeatQueue.fallbackLabel),
-      queueFallbackSelect,
-    ]),
-    el("p", { class: "hint queue-fallback-hint" }, STRINGS.repeatQueue.fallbackHint),
+  );
+  const repeatQueuePanel = el("div", { class: "panel" }, [
+    sectionLabel("ladder", STRINGS.repeatQueue.sectionLabel),
+    el("p", { class: "hint" }, STRINGS.repeatQueue.hint),
+    queueToggleBtn,
+    queueBody,
   ]);
+  applyQueueCollapse();
   renderQueueList();
 
   function formatCountdown(ms) {
@@ -3027,6 +3058,16 @@ function renderDashboard(user) {
   const settingsPanel = el("div", { class: "panel" }, [
     sectionLabel("settings", STRINGS.settings.sectionLabel),
     ...accountSection,
+    // Idle repeat: the fallback picker (moved here from the Repeat Queue panel on Home -- see its
+    // own comment) plus a plain statement of the 26h offline catch-up limit. Both are account-
+    // level facts you'd check here, not something you touch every time you glance at your queue.
+    el("label", { class: "section-label", style: "margin-top:26px" }, STRINGS.settings.idleRepeatSectionLabel),
+    el("div", { class: "queue-fallback-row" }, [
+      el("label", {}, STRINGS.repeatQueue.fallbackLabel),
+      queueFallbackSelect,
+    ]),
+    el("p", { class: "hint queue-fallback-hint" }, STRINGS.repeatQueue.fallbackHint),
+    el("p", { class: "hint" }, STRINGS.settings.offlineLimitHint),
     el("label", { class: "section-label", style: "margin-top:26px" }, [el("span", { html: icon("guide", 13) }), STRINGS.settings.privacyPolicySectionLabel]),
     privacyToggleBtn,
     privacyBody,
