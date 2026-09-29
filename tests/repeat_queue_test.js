@@ -1,0 +1,162 @@
+// Drives the REAL running server's idle repeat QUEUE (index.js's normalizeQueue/fireCurrentQueueStep):
+// an ordered list of steps that fires every tick until the whole thing is stopped or every step in
+// it goes illegal, with an optional per-campaign-step "stop after N losses in a row and hand off to
+// the next step" -- off by default, so a step with no threshold just repeats forever like the old
+// single-action repeat always did. Requires a dev server: BASE=http://localhost:3011 node tests/repeat_queue_test.js
+const { testName } = require("./testNames.js");
+const { run: dbRun, get: dbGet } = require("../db.js");
+
+let passed = 0, failed = 0;
+function check(name, cond, detail) {
+  if (cond) { passed++; } else { failed++; console.log(`FAIL: ${name}${detail ? " -- " + detail : ""}`); }
+}
+const BASE = (process.env.BASE || "http://localhost:3001").replace(/\/$/, "");
+
+// A Tier 2 account (two active fighters) with its own fighters' level set directly, so a campaign
+// fight against it is a sure win or a sure loss depending on `fighterLevel`.
+async function account(tag, fighterLevel, tokens = {}) {
+  const username = testName(`rq_${tag}`);
+  const s = await (await fetch(`${BASE}/signup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: "password123" }) })).json();
+  const H = { "Content-Type": "application/json", Authorization: `Bearer ${s.token}` };
+  const call = async (method, path, body) => {
+    const r = await fetch(`${BASE}${path}`, { method, headers: H, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+  const id = dbGet("SELECT id FROM users WHERE username = ?", [username]).id;
+  dbRun("UPDATE users SET coin = 100000, tier = 2, magic_tokens = ?, melee_tokens = ?, ranged_tokens = ? WHERE id = ?",
+    [tokens.Magic || 0, tokens.Melee || 0, tokens.Ranged || 0, id]);
+  await call("POST", "/characters", { cls: "Magic", aff: "Water" });
+  const b = await call("POST", "/characters", { cls: "Melee", aff: "Smash" });
+  await call("POST", `/characters/${b.data.character.id}/activate`, { slotPosition: 1 });
+  dbRun("UPDATE users SET tier = 2, level = 4, campaign_levels_beaten = 13 WHERE id = ?", [id]); // Tier 2 Level 4
+  dbRun("UPDATE characters SET level = ? WHERE user_id = ?", [fighterLevel, id]);
+  return { id, call };
+}
+const clearRing = (a) => dbRun("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL WHERE id = ?", [a.id]);
+const me = async (a) => (await a.call("GET", "/me")).data.user;
+const queueRow = (a) => JSON.parse(dbGet("SELECT queued_action_json FROM users WHERE id = ?", [a.id]).queued_action_json || "null");
+async function tickOnce(a) {
+  dbRun("UPDATE users SET cooldown_ends_at = ? WHERE id = ?", [new Date(Date.now() - 1000).toISOString(), a.id]);
+  await a.call("GET", "/me"); // a poll settles any overdue ring, same as the page's own polling
+}
+
+async function main() {
+  // ---------- validation ----------
+  {
+    const a = await account("val", 100);
+    const bad = [
+      [{}, "no steps"],
+      [{ steps: [] }, "empty steps"],
+      [{ steps: [{ kind: "nonsense" }] }, "bad kind"],
+      [{ steps: [{ kind: "ladder", cls: "Fire" }] }, "bad ladder cls"],
+      [{ steps: [{ kind: "coin", cls: "Fire" }] }, "bad coin cls"],
+      [{ steps: [{ kind: "campaign", stopAfterLosses: 0 }] }, "stopAfterLosses: 0 explicitly given"],
+      [{ steps: [{ kind: "campaign", stopAfterLosses: -1 }] }, "negative stopAfterLosses"],
+      [{ steps: [{ kind: "campaign", stopAfterLosses: 1.5 }] }, "non-integer stopAfterLosses"],
+      [{ steps: Array.from({ length: 65 }, () => ({ kind: "campaign" })) }, "65 steps, over the cap"],
+    ];
+    for (const [body, label] of bad) {
+      const r = await a.call("POST", "/repeat/queue", body);
+      check(`rejects: ${label}`, r.status === 400, JSON.stringify(r.data));
+    }
+    const ok = await a.call("POST", "/repeat/queue", { steps: Array.from({ length: 64 }, () => ({ kind: "campaign" })) });
+    check("accepts exactly 64 steps", ok.status === 200, JSON.stringify(ok.data));
+  }
+
+  // ---------- no threshold set: behaves exactly like the old plain repeat (never hands off) ----------
+  {
+    const a = await account("noThresh", 150);
+    clearRing(a);
+    const r0 = await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign" }, { kind: "ladder", cls: "Ranged" }] });
+    check("fires the first step immediately when the ring is idle", r0.status === 200 && r0.data.fired === true && r0.data.winner === "L", JSON.stringify(r0.data));
+    for (let i = 0; i < 5; i++) await tickOnce(a);
+    const q = queueRow(a);
+    check("with no stopAfterLosses, 5 more wins never advance off step 0", q && q.current === 0 && q.steps.length === 2, JSON.stringify(q));
+    const kinds = dbGet("SELECT GROUP_CONCAT(opponent_kind) k FROM (SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 5)", [a.id]).k;
+    check("...and every one of those fights was actually campaign", kinds.split(",").every((k) => k === "campaign"), kinds);
+  }
+
+  // ---------- a threshold hands off after N losses IN A ROW, and wraps back to step 0 ----------
+  {
+    const a = await account("threshold", 1); // level 1 vs Tier 2 Level 4 enemies -- a sure loss
+    dbRun("UPDATE users SET magic_tokens = 50, melee_tokens = 50, ranged_tokens = 50 WHERE id = ?", [a.id]);
+    clearRing(a);
+    await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", stopAfterLosses: 3 }, { kind: "ladder", cls: "Ranged" }] });
+    let seenAdvance = false;
+    for (let i = 0; i < 2 && !seenAdvance; i++) { await tickOnce(a); if (queueRow(a).current === 1) seenAdvance = true; }
+    check("hands off to the ladder step after 3 straight campaign losses", seenAdvance, JSON.stringify(queueRow(a)));
+    check("the loss streak resets once it hands off", queueRow(a).lossStreak === 0, JSON.stringify(queueRow(a)));
+    const recentKinds = dbGet("SELECT GROUP_CONCAT(opponent_kind) k FROM (SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 4)", [a.id]).k.split(",");
+    check("exactly 3 campaign losses were fought before the handoff", recentKinds.filter((k) => k === "campaign").length === 3, recentKinds.join(","));
+    await tickOnce(a);
+    check("it keeps running the ladder step afterward (not stuck back on campaign)", queueRow(a).current === 1);
+    // now force it around the loop back to step 0
+    dbRun("UPDATE characters SET level = 150 WHERE user_id = ?", [a.id]); // stop losing so it doesn't matter if it wraps back through campaign
+    for (let i = 0; i < 3; i++) await tickOnce(a);
+  }
+
+  // ---------- a WIN resets the loss streak (no premature handoff) ----------
+  {
+    const a = await account("resets", 150); // sure win
+    clearRing(a);
+    await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", stopAfterLosses: 2 }, { kind: "ladder", cls: "Ranged" }] });
+    for (let i = 0; i < 6; i++) await tickOnce(a);
+    check("a winning campaign step never hands off, however many times it fires", queueRow(a).current === 0 && queueRow(a).lossStreak === 0, JSON.stringify(queueRow(a)));
+  }
+
+  // ---------- an illegal step is skipped in favor of the next legal one ----------
+  // (token ladders cost nothing to enter -- only coin runs do, so those are what "illegal" means here)
+  {
+    const a = await account("skip", 150, { Ranged: 0, Melee: 20 }); // no Ranged tokens: Breaker (costs Ranged) can't fire
+    clearRing(a);
+    const r = await a.call("POST", "/repeat/queue", { steps: [{ kind: "coin", cls: "Breaker" }, { kind: "coin", cls: "Stall" }] });
+    check("the illegal first step is skipped and the second one fires instead", r.data.fired === true, JSON.stringify(r.data));
+    check("...and `current` moved to the step that actually fired", queueRow(a).current === 1, JSON.stringify(queueRow(a)));
+    const last = dbGet("SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 1", [a.id]).opponent_kind;
+    check("...which was really the Stall coin run", last === "coin_stall", last);
+  }
+
+  // ---------- every step illegal: the whole queue stops itself, same as a single illegal repeat ----------
+  {
+    const a = await account("allIllegal", 150, { Ranged: 0, Melee: 0 });
+    clearRing(a);
+    const r = await a.call("POST", "/repeat/queue", { steps: [{ kind: "coin", cls: "Breaker" }, { kind: "coin", cls: "Stall" }] });
+    check("nothing fires when every step is illegal", r.data.fired === false, JSON.stringify(r.data));
+    const u = dbGet("SELECT queued_action_json, repeat_notice FROM users WHERE id = ?", [a.id]);
+    check("the repeat is cleared entirely, with a notice", u.queued_action_json === null && !!u.repeat_notice, JSON.stringify(u));
+  }
+
+  // ---------- /repeat/stop clears a multi-step queue just like a single one ----------
+  {
+    const a = await account("stop", 150);
+    clearRing(a);
+    await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign" }, { kind: "ladder", cls: "Ranged" }] });
+    await a.call("POST", "/repeat/stop");
+    check("Stop clears the whole queue", dbGet("SELECT queued_action_json FROM users WHERE id = ?", [a.id]).queued_action_json === null);
+  }
+
+  // ---------- GET /me reports the normalized queue shape ----------
+  {
+    const a = await account("shape", 150);
+    clearRing(a);
+    await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", stopAfterLosses: 5 }, { kind: "ladder", cls: "Magic" }] });
+    const u = await me(a);
+    const rep = u.cooldown.repeat;
+    check("/me's cooldown.repeat carries the full queue shape", rep && rep.steps.length === 2 && rep.current === 0 && rep.lossStreak === 0 && rep.steps[0].stopAfterLosses === 5 && rep.steps[1].cls === "Magic", JSON.stringify(rep));
+  }
+
+  // ---------- a pre-queue single-action row (written before this feature existed) still works ----------
+  {
+    const a = await account("legacy", 150);
+    dbRun("UPDATE users SET queued_action_json = ?, cooldown_ends_at = ? WHERE id = ?",
+      [JSON.stringify({ kind: "campaign", cls: null, repeat: true }), new Date(Date.now() - 1000).toISOString(), a.id]);
+    const u = await me(a);
+    check("an old flat {kind,cls,repeat} row reads as a one-step queue", u.cooldown.repeat && u.cooldown.repeat.steps.length === 1 && u.cooldown.repeat.steps[0].kind === "campaign", JSON.stringify(u.cooldown.repeat));
+    check("...and it actually fired", dbGet("SELECT COUNT(*) n FROM battles WHERE user_id = ?", [a.id]).n === 1);
+  }
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed > 0 ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

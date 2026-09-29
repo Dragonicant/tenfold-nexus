@@ -304,6 +304,8 @@ const STRINGS = {
     ringRunningTitle: (mmss) => `Ring finishes in ${mmss}`,
     ringQueuedLabel: (label) => `Queued: ${label}`,
     ringRepeatingLabel: (label) => `Repeating: ${label}`,
+    // A multi-step repeat queue's ring label -- "Repeating: Ranged Ladder (step 2 of 3)".
+    ringRepeatingStepLabel: (label, n, total) => `${label} (step ${n} of ${total})`,
     stopRepeat: "Stop",
     stopRepeatTitle: "Stop repeating -- nothing else will start automatically",
     queuedFreshNotice: (label) => `${label} queued — it fires the instant the ring finishes, then keeps repeating every ring until you press Stop.`,
@@ -332,6 +334,30 @@ const STRINGS = {
     depthInputLabel: "Target depth",
     saveDepthButton: "Save",
     allUnlocked: "All ladder policies are unlocked.",
+  },
+
+  // The repeat queue builder (index.html's repeatQueuePanel): an ordered list of steps the idle
+  // repeat works through -- "Campaign, then farm the Ranged ladder" -- instead of just one action
+  // repeated forever. See index.js's normalizeQueue for the real { steps, current, lossStreak } shape.
+  repeatQueue: {
+    sectionLabel: "Repeat queue",
+    hint: "Add a few things and it works through them in order -- if you give a Campaign step a loss limit, it hands off to the next step after losing that many in a row instead of repeating a fight you're stuck on.",
+    stepLabel: (n, label) => `${n}. ${label}`,
+    stepCurrentTag: "current",
+    moveUp: "Move up",
+    moveDown: "Move down",
+    removeStep: "Remove",
+    addLabel: "Add a step",
+    addCampaign: "Campaign",
+    addLadder: (cls) => `${cls} Ladder`,
+    addCoin: (role) => `${STRINGS.coinLadders.names[role] || role} Coin Ladder`,
+    addButton: "Add",
+    lossLimitLabel: "Stop after this many losses in a row (blank = never)",
+    lossLimitPlaceholder: "never",
+    saveButton: "Save queue",
+    savedNote: "Queue saved.",
+    emptyHint: "Nothing queued yet -- add a step below, or just click Campaign/a ladder/a coin run as usual for a plain one-step repeat.",
+    tooManySteps: (max) => `A queue can hold at most ${max} steps.`,
   },
 
   manualBattle: {

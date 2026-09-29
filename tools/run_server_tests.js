@@ -29,6 +29,7 @@ const SUITES = [
   "tests/boss_test.js",
   "tests/ascension_test.js",
   "tests/history_test.js",
+  "tests/repeat_queue_test.js",
   "tests/diagnostics_test.js", // the report checks need ADMIN_TOKEN
   "tests/coin_ladder_test.js",
   "tests/early_game_track_test.js",

@@ -100,7 +100,8 @@ async function main() {
     check("A coin run during the ring is queued, not fired", mid.data.queued === true && tokensOf(id).ranged_tokens === 8 && dbGet("SELECT COUNT(*) AS n FROM battles WHERE user_id = ?", [id]).n === 1, JSON.stringify(mid.data));
     dbRun("UPDATE users SET cooldown_ends_at = ? WHERE id = ?", [new Date(Date.now() - 1000).toISOString(), id]);
     await api(token, "/me");
-    check("...and fires (spending tokens) once the ring ends, still repeating", dbGet("SELECT COUNT(*) AS n FROM battles WHERE user_id = ?", [id]).n === 2 && tokensOf(id).ranged_tokens === 6 && JSON.parse(dbGet("SELECT queued_action_json FROM users WHERE id = ?", [id]).queued_action_json).kind === "coin");
+    const queue = JSON.parse(dbGet("SELECT queued_action_json FROM users WHERE id = ?", [id]).queued_action_json);
+    check("...and fires (spending tokens) once the ring ends, still repeating", dbGet("SELECT COUNT(*) AS n FROM battles WHERE user_id = ?", [id]).n === 2 && tokensOf(id).ranged_tokens === 6 && queue.steps[queue.current].kind === "coin");
   }
 
   // --- Repeat stops itself when tokens run out, with a notice; Stop clears it ---

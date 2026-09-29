@@ -1495,9 +1495,9 @@ function isReady(user) {
 // (one-shot, not a repeating policy) or is being superseded by a live action bypassing it.
 //
 // A REPEAT action (queued_action_json carrying `repeat: true` -- set whenever the player picks
-// Campaign or a ladder, the idle-game "keep doing this until I say stop" model) survives this:
-// it stays queued so the very next ring end fires it again, until /repeat/stop clears it (or it
-// becomes illegal to fire, see fireQueuedFreshAction).
+// Campaign or a ladder, or saves a queue via POST /repeat/queue, the idle-game "keep doing this
+// until I say stop" model) survives this: it stays queued so the very next ring end fires it
+// again, until /repeat/stop clears it (or every step in it goes illegal, see fireQueuedFreshAction).
 function startCooldown(userId, atMs) {
   const row = get("SELECT queued_action_json FROM users WHERE id = ?", [userId]);
   const queued = row && row.queued_action_json ? JSON.parse(row.queued_action_json) : null;
@@ -1516,12 +1516,102 @@ class CooldownActiveError extends Error {
 // Used by fresh-attempt endpoints (campaign, ladder streak start) that CAN be queued: if the
 // account is ready, the caller should just fight now; otherwise this records the request as the
 // one queued action and the caller should tell the player it's queued, not fight anything yet.
+// A live click always becomes a plain one-step repeat (no loss-based stop) -- exactly today's
+// "keep doing this" behavior. Building an actual multi-step queue goes through POST /repeat/queue.
 function readyOrQueue(userId, user, kind, cls) {
-  // Either way this click becomes the account's repeat action (replacing any previous one) --
-  // if the ring is idle the caller fights right now and startCooldown keeps it queued after.
-  run("UPDATE users SET queued_action_json = ?, repeat_notice = NULL WHERE id = ?", [JSON.stringify({ kind, cls: cls || null, repeat: true }), userId]);
+  // Either way this click becomes the account's repeat queue (replacing any previous one) -- if
+  // the ring is idle the caller fights right now and startCooldown keeps it queued after.
+  run("UPDATE users SET queued_action_json = ?, repeat_notice = NULL WHERE id = ?", [JSON.stringify(normalizeQueue({ steps: [{ kind, cls: cls || null }] })), userId]);
   if (isReady(user)) return { ready: true };
   return { ready: false, cooldownEndsAt: user.cooldown_ends_at, serverNow: new Date().toISOString() };
+}
+
+// ---- The idle repeat queue: an ORDERED list of steps ("Campaign, then farm the Ranged ladder"),
+// each firing every tick until the whole queue is stopped or every step in it goes illegal. A
+// campaign step can optionally stop itself after N losses IN A ROW and hand off to the next step
+// -- off by default (stopAfterLosses 0/absent), matching how repeat has always worked: it keeps
+// throwing the same fight at the wall forever unless the player says otherwise. Ladder/coin steps
+// have no loss-based handoff (a bad matchup there just costs tokens, not the whole run); they
+// already stop themselves via the ordinary illegal-to-fire path below (out of tokens, no roster).
+const MAX_QUEUE_STEPS = 64;
+const QUEUE_STEP_KINDS = ["campaign", "ladder", "coin"];
+// Coerces whatever's stored (including a pre-queue single {kind,cls,repeat} row from before this
+// existed, and anything a client might send) into { steps, current, lossStreak, repeat }. Never
+// throws -- a step this can't make sense of is dropped, and an empty result falls back to nothing
+// queued at all, so a corrupt/outdated row can't wedge an account's repeat forever.
+function normalizeQueue(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const steps = (Array.isArray(raw.steps) ? raw.steps : [raw]) // old shape: the row itself WAS the one step
+    .filter((s) => s && QUEUE_STEP_KINDS.includes(s.kind))
+    .map((s) => ({
+      kind: s.kind,
+      cls: s.kind === "campaign" ? null : (typeof s.cls === "string" ? s.cls : null),
+      // Only a campaign step can carry this; a non-integer or non-positive value means "off".
+      stopAfterLosses: s.kind === "campaign" && Number.isInteger(s.stopAfterLosses) && s.stopAfterLosses > 0 ? s.stopAfterLosses : 0,
+    }))
+    .filter((s) => s.kind === "campaign" || !!s.cls) // a ladder/coin step needs a class/role
+    .slice(0, MAX_QUEUE_STEPS);
+  if (!steps.length) return null;
+  const current = Number.isInteger(raw.current) && raw.current >= 0 && raw.current < steps.length ? raw.current : 0;
+  const lossStreak = Number.isInteger(raw.lossStreak) && raw.lossStreak >= 0 ? raw.lossStreak : 0;
+  return { steps, current, lossStreak, repeat: true };
+}
+// The first step (starting at `queued.current`, wrapping once through the whole queue) that's
+// legal to fire right now, or null if none are -- e.g. every ladder step is out of tokens.
+function firstLegalQueueStep(userId, user, queued) {
+  const n = queued.steps.length;
+  for (let i = 0; i < n; i++) {
+    const index = (queued.current + i) % n;
+    const step = queued.steps[index];
+    if (step.kind === "campaign" && !campaignAttemptIllegality(userId, user)) return { index, step };
+    if (step.kind === "ladder" && ladderRosterTeam(userId, ladderTierFor(user)) && LADDER_TOKEN_COLUMN[step.cls]) return { index, step };
+    if (step.kind === "coin" && !coinRunIllegality(userId, user, step.cls)) return { index, step };
+  }
+  return null;
+}
+// A repeat_notice for a step that can't fire at all -- reused whether the whole queue is stopping
+// (nothing in it is legal) or this is just what the front-end would see attempting it live.
+function queueStepIllegalNotice(userId, user, step) {
+  if (step.kind === "coin") {
+    const illegal = coinRunIllegality(userId, user, step.cls);
+    if (illegal) return { reason: illegal.reason, role: step.cls, token: illegal.token || null, need: illegal.need || null, have: illegal.have ?? null };
+  }
+  return { reason: "illegal" };
+}
+// Fires the current (or, if that one's illegal, the next legal) step of `queued` and works out
+// what the following tick should try -- shared by the offline/tick path (fireQueuedFreshAction)
+// and POST /repeat/queue firing its first step immediately when the account is ready right now.
+// Returns the battle result, or null if the whole queue had nothing legal to fire (and stopped
+// itself, with a notice, exactly like a single illegal repeat always has).
+function fireCurrentQueueStep(userId, user, queued, atMs) {
+  const found = firstLegalQueueStep(userId, user, queued);
+  if (!found) {
+    const notice = queueStepIllegalNotice(userId, user, queued.steps[queued.current]);
+    run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL, repeat_notice = ? WHERE id = ?", [JSON.stringify(notice), userId]);
+    return null;
+  }
+  const { index, step } = found;
+  let result;
+  if (step.kind === "campaign") result = runCampaignBattle(userId, user, atMs);
+  else if (step.kind === "ladder") result = runFreshLadderStreak(userId, user, step.cls, ladderRosterTeam(userId, ladderTierFor(user)), atMs);
+  else result = runCoinLadder(userId, user, step.cls, ladderRosterTeam(userId, coinTierFor(user)), atMs);
+
+  // Where the NEXT tick should pick up: same step by default, reset to a fresh loss streak if we
+  // just skipped onto a different one than last tick's `current`. A campaign step with a loss
+  // threshold hands off to the next step once it's lost that many in a row; anything else keeps no
+  // streak at all (there's nothing for it to threshold on).
+  let nextIndex = index, nextLossStreak = index === queued.current ? queued.lossStreak : 0;
+  if (step.kind === "campaign" && step.stopAfterLosses > 0) {
+    nextLossStreak = result.winner === "L" ? 0 : nextLossStreak + 1;
+    if (nextLossStreak >= step.stopAfterLosses) { nextIndex = (index + 1) % queued.steps.length; nextLossStreak = 0; }
+  } else {
+    nextLossStreak = 0;
+  }
+  // Overwrites whatever the run*Battle call above just had startCooldown persist (it re-saves
+  // queued_action_json verbatim since repeat is still true) -- runs after, not before, since the
+  // advance decision above needed this fight's real win/loss, which only exists once it's fought.
+  run("UPDATE users SET queued_action_json = ? WHERE id = ?", [JSON.stringify({ steps: queued.steps, current: nextIndex, lossStreak: nextLossStreak, repeat: true }), userId]);
+  return result;
 }
 // The one thing shown near the header ring (see index.html) regardless of WHICH kind of cooldown
 // is running -- a pending streak decision's own deadline takes priority over a plain queued fresh
@@ -1534,11 +1624,12 @@ function readyOrQueue(userId, user, kind, cls) {
 function describeCooldown(userId, user) {
   const serverNow = new Date().toISOString();
   const streakRow = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [userId]);
-  const queuedRow = user.queued_action_json ? JSON.parse(user.queued_action_json) : null;
-  const repeat = queuedRow && queuedRow.repeat ? queuedRow : null;
+  // normalizeQueue also reads a pre-queue single-action row (from before this existed) as a
+  // one-step queue, so an account whose repeat was set before a deploy just keeps working.
+  const repeat = user.queued_action_json ? normalizeQueue(JSON.parse(user.queued_action_json)) : null;
   const notice = user.repeat_notice ? JSON.parse(user.repeat_notice) : null;
   if (streakRow) return { endsAt: streakRow.decision_deadline, serverNow, queued: streakRow.pending_intent === "push" ? { kind: "push" } : null, repeat, notice };
-  return { endsAt: user.cooldown_ends_at, serverNow, queued: repeat ? null : queuedRow, repeat, notice };
+  return { endsAt: user.cooldown_ends_at, serverNow, queued: null, repeat, notice };
 }
 
 // The tier the token ladders fight at: the player's chosen lower tier (users.ladder_tier), or their
@@ -1609,35 +1700,14 @@ function applyStreakDecision(userId, user, streakRow, action, atMs) {
   return { action: "push", won: true, depth, tokensAwarded };
 }
 
-// Fires the one queued fresh action (campaign or ladder streak start) the instant the cooldown
-// that was covering it ends -- called only from settleAccount. Re-validates legality at fire time
-// (roster could have shrunk since it was queued); an action that's gone illegal is just dropped,
-// not retried, since there's nothing sensible to fall back to.
-function fireQueuedFreshAction(userId, user, queued, atMs) {
-  if (queued.kind === "campaign" && !campaignAttemptIllegality(userId, user)) {
-    runCampaignBattle(userId, user, atMs);
-    return;
-  }
-  if (queued.kind === "ladder") {
-    const teamL = ladderRosterTeam(userId, ladderTierFor(user));
-    if (teamL && LADDER_TOKEN_COLUMN[queued.cls]) {
-      runFreshLadderStreak(userId, user, queued.cls, teamL, atMs);
-      return;
-    }
-  }
-  if (queued.kind === "coin") {
-    const illegal = coinRunIllegality(userId, user, queued.cls);
-    if (!illegal) {
-      const teamL = ladderRosterTeam(userId, coinTierFor(user));
-      runCoinLadder(userId, user, queued.cls, teamL, atMs);
-      return;
-    }
-    // Can't fire (out of tokens, roster shrank...): the repeat stops itself and leaves a notice.
-    const notice = { reason: illegal.reason, role: queued.cls, token: illegal.token || null, need: illegal.need || null, have: illegal.have ?? null };
-    run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL, repeat_notice = ? WHERE id = ?", [JSON.stringify(notice), userId]);
-    return;
-  }
-  run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL WHERE id = ?", [userId]);
+// Fires the current step of the queued repeat the instant the cooldown that was covering it ends
+// -- called only from settleAccount. Re-validates legality at fire time (roster could have shrunk
+// since it was queued); see fireCurrentQueueStep for how a step that's gone illegal, or a
+// campaign step that's lost its threshold number of times in a row, is handled.
+function fireQueuedFreshAction(userId, user, queuedRaw, atMs) {
+  const queued = normalizeQueue(queuedRaw);
+  if (!queued) { run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL WHERE id = ?", [userId]); return; }
+  fireCurrentQueueStep(userId, user, queued, atMs);
 }
 
 // Catches up an account's pacing state -- called at the top of every battle-starting endpoint (and
@@ -1847,6 +1917,39 @@ app.post("/ladder/tier", requireAuth, (req, res) => {
 app.post("/repeat/stop", requireAuth, (req, res) => {
   run("UPDATE users SET queued_action_json = NULL, repeat_notice = NULL WHERE id = ?", [req.userId]);
   res.json({ ok: true });
+});
+
+// Replaces the account's whole repeat with a fresh ordered queue -- "Campaign, then farm the
+// Ranged ladder" and so on (see normalizeQueue/fireCurrentQueueStep above). Each step:
+//   { kind: "campaign" }
+//   { kind: "ladder", cls: "Magic"|"Melee"|"Ranged" }
+//   { kind: "coin", cls: "Stall"|"Breaker"|"Speedster" }
+// A campaign step may add stopAfterLosses (a positive integer): after that many losses IN A ROW
+// on that step, the queue moves on to the next one instead of keep re-trying it. Off (0/absent) by
+// default -- a campaign step with no threshold behaves exactly like today's plain repeat.
+app.post("/repeat/queue", requireAuth, (req, res) => {
+  settleAccount(req.userId);
+  const steps = (req.body || {}).steps;
+  if (!Array.isArray(steps) || !steps.length) return res.status(400).json({ error: "steps must be a non-empty array" });
+  if (steps.length > MAX_QUEUE_STEPS) return res.status(400).json({ error: `A queue can hold at most ${MAX_QUEUE_STEPS} steps` });
+  for (const s of steps) {
+    if (!s || !QUEUE_STEP_KINDS.includes(s.kind)) return res.status(400).json({ error: `Each step's kind must be one of ${QUEUE_STEP_KINDS.join(", ")}` });
+    if (s.kind === "ladder" && !LADDER_TOKEN_COLUMN[s.cls]) return res.status(400).json({ error: "A ladder step's cls must be Magic, Melee, or Ranged" });
+    if (s.kind === "coin" && !COIN_LADDERS[s.cls]) return res.status(400).json({ error: "A coin step's cls must be Stall, Breaker, or Speedster" });
+    if (s.kind === "campaign" && s.stopAfterLosses !== undefined && !(Number.isInteger(s.stopAfterLosses) && s.stopAfterLosses > 0)) {
+      return res.status(400).json({ error: "A campaign step's stopAfterLosses must be a positive whole number, or left out" });
+    }
+  }
+  const pendingStreak = get("SELECT * FROM ladder_streaks WHERE user_id = ?", [req.userId]);
+  if (pendingStreak) applyStreakDecision(req.userId, get("SELECT * FROM users WHERE id = ?", [req.userId]), pendingStreak, "bank", Date.now());
+
+  const user = get("SELECT * FROM users WHERE id = ?", [req.userId]);
+  const queued = normalizeQueue({ steps });
+  run("UPDATE users SET queued_action_json = ?, repeat_notice = NULL WHERE id = ?", [JSON.stringify(queued), req.userId]);
+  if (!isReady(user)) return res.json({ queued: true, cooldownEndsAt: user.cooldown_ends_at, serverNow: new Date().toISOString() });
+
+  const result = fireCurrentQueueStep(req.userId, user, queued, Date.now());
+  res.json({ fired: !!result, winner: result ? result.winner : null });
 });
 
 // Coin ladder: a fresh run (spends tokens on entry, pays coin on a win). Same queue/repeat rules as the

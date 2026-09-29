@@ -315,6 +315,25 @@
   .history-row.empty:hover { background: none; }
   .history-meta { color: var(--muted2); font-size: 0.72rem; margin-top: 2px; }
 
+  /* The repeat queue builder (repeatQueuePanel) -- one row per step, with reorder/remove buttons
+     and, for a Campaign step, an inline "stop after N losses" input. */
+  .queue-step-list { margin-bottom: 10px; }
+  .queue-step-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px;
+    border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; font-size: 0.82rem;
+  }
+  .queue-step-row.current { border-color: var(--amber); background: var(--amber-dim); }
+  .queue-step-label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .queue-step-actions { display: flex; gap: 4px; margin-left: auto; }
+  .queue-step-actions button { width: auto; margin: 0; padding: 3px 9px; font-size: 0.75rem; }
+  .queue-loss-limit { display: flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--muted); }
+  .queue-loss-limit input { width: 70px; margin: 0; padding: 3px 6px; }
+  .queue-add-row, .queue-save-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .queue-add-row { margin-bottom: 10px; }
+  .queue-add-row select { width: auto; margin: 0; }
+  .queue-add-row button, .queue-save-row button.primary { width: auto; margin: 0; }
+  .queue-saved-note { color: #4ade80; font-size: 0.78rem; }
+
   /* Battle history rows specifically (not the shared .history-row base, which the leaderboard,
      market orders, and settings rows also use with a different, 2-child shape) -- a fixed
      3-column grid, not flex. Each row is its own separate grid box, so even IDENTICAL flex rules
@@ -1282,6 +1301,7 @@ function renderAuthScreen(mode = "login", { landing = false } = {}) {
 
 // ---------------- Dashboard: real roster management + battle attempts + history/replay ----------------
 const LADDER_CLASSES = ["Magic", "Melee", "Ranged"];
+const MAX_QUEUE_STEPS = 64; // matches index.js's MAX_QUEUE_STEPS -- the server enforces the real cap
 // Mirrors LADDER_DROPS in game/ladderStreaks.js: each ladder drops the token of the class it hard-
 // counters (Magic beats Melee, Melee beats Ranged, Ranged beats Magic) -- not its own. Display only;
 // the server decides what's actually awarded.
@@ -1785,6 +1805,94 @@ function renderDashboard(user) {
     refreshAll().catch(() => {});
   });
 
+  // ---- Repeat queue builder: an ordered list of steps the idle repeat works through, instead of
+  // just one action repeated forever. Local edit state; synced FROM the server's current queue
+  // (cooldown.repeat.steps) on every refresh EXCEPT while queuePanelDirty -- i.e. whenever nothing
+  // is actively being edited here, e.g. right after a step hands off to the next one. See
+  // index.js's normalizeQueue for the real { steps, current, lossStreak } shape this mirrors. ----
+  let queueSteps = []; // [{ kind, cls, stopAfterLosses }] -- stopAfterLosses 0/undefined = off
+  let queuePanelDirty = false;
+  const queueAddKind = el("select", {}, [
+    el("option", { value: "campaign" }, STRINGS.repeatQueue.addCampaign),
+    ...LADDER_CLASSES.map((cls) => el("option", { value: `ladder:${cls}` }, STRINGS.repeatQueue.addLadder(cls))),
+    ...COIN_ROLES.map((role) => el("option", { value: `coin:${role}` }, STRINGS.repeatQueue.addCoin(role))),
+  ]);
+  const queueAddBtn = el("button", { class: "secondary" }, STRINGS.repeatQueue.addButton);
+  const queueSaveBtn = el("button", { class: "primary" }, STRINGS.repeatQueue.saveButton);
+  const queueList = el("div", { class: "queue-step-list" });
+  const queueSavedNote = el("span", { class: "queue-saved-note" }, "");
+  function markQueueDirty() { queuePanelDirty = true; queueSavedNote.textContent = ""; renderQueueList(); }
+  function renderQueueList() {
+    queueList.innerHTML = "";
+    if (!queueSteps.length) { queueList.appendChild(el("div", { class: "hint" }, STRINGS.repeatQueue.emptyHint)); return; }
+    queueSteps.forEach((step, i) => {
+      const label = step.kind === "campaign" ? STRINGS.repeatQueue.addCampaign
+        : step.kind === "ladder" ? STRINGS.repeatQueue.addLadder(step.cls)
+        : STRINGS.repeatQueue.addCoin(step.cls);
+      const isCurrent = currentCooldown && currentCooldown.repeat && currentCooldown.repeat.current === i
+        && JSON.stringify(currentCooldown.repeat.steps) === JSON.stringify(queueSteps) && !queuePanelDirty;
+      const upBtn = el("button", { class: "secondary", title: STRINGS.repeatQueue.moveUp }, "▲");
+      const downBtn = el("button", { class: "secondary", title: STRINGS.repeatQueue.moveDown }, "▼");
+      upBtn.disabled = i === 0;
+      downBtn.disabled = i === queueSteps.length - 1;
+      const removeBtn = el("button", { class: "secondary", title: STRINGS.repeatQueue.removeStep }, "✕");
+      upBtn.addEventListener("click", () => { [queueSteps[i - 1], queueSteps[i]] = [queueSteps[i], queueSteps[i - 1]]; markQueueDirty(); });
+      downBtn.addEventListener("click", () => { [queueSteps[i + 1], queueSteps[i]] = [queueSteps[i], queueSteps[i + 1]]; markQueueDirty(); });
+      removeBtn.addEventListener("click", () => { queueSteps.splice(i, 1); markQueueDirty(); });
+      const row = el("div", { class: `queue-step-row ${isCurrent ? "current" : ""}` }, [
+        el("span", { class: "queue-step-label" }, [STRINGS.repeatQueue.stepLabel(i + 1, label), isCurrent ? el("span", { class: "badge active" }, STRINGS.repeatQueue.stepCurrentTag) : null]),
+      ]);
+      if (step.kind === "campaign") {
+        const lossInput = el("input", { type: "number", min: "1", step: "1", placeholder: STRINGS.repeatQueue.lossLimitPlaceholder, value: step.stopAfterLosses ? String(step.stopAfterLosses) : "" });
+        lossInput.addEventListener("change", () => { step.stopAfterLosses = Math.max(0, parseInt(lossInput.value, 10) || 0); markQueueDirty(); });
+        row.appendChild(el("label", { class: "queue-loss-limit" }, [STRINGS.repeatQueue.lossLimitLabel, lossInput]));
+      }
+      row.appendChild(el("div", { class: "queue-step-actions" }, [upBtn, downBtn, removeBtn]));
+      queueList.appendChild(row);
+    });
+  }
+  queueAddBtn.addEventListener("click", () => {
+    if (queueSteps.length >= MAX_QUEUE_STEPS) { battleError.textContent = STRINGS.repeatQueue.tooManySteps(MAX_QUEUE_STEPS); battleError.classList.add("show"); return; }
+    const [kind, cls] = queueAddKind.value.includes(":") ? queueAddKind.value.split(":") : [queueAddKind.value, null];
+    queueSteps.push({ kind, cls, stopAfterLosses: 0 });
+    markQueueDirty();
+  });
+  queueSaveBtn.addEventListener("click", async () => {
+    if (!queueSteps.length) return;
+    queueSaveBtn.disabled = true;
+    try {
+      await api("/repeat/queue", { method: "POST", body: JSON.stringify({ steps: queueSteps.map((s) => ({ kind: s.kind, cls: s.cls || undefined, stopAfterLosses: s.stopAfterLosses || undefined })) }) });
+      queuePanelDirty = false;
+      queueSavedNote.textContent = STRINGS.repeatQueue.savedNote;
+      await refreshAll();
+    } catch (e) {
+      battleError.textContent = e.message;
+      battleError.classList.add("show");
+    } finally {
+      queueSaveBtn.disabled = false;
+    }
+  });
+  // Reflects the server's current queue into the panel whenever nothing here is being edited --
+  // called from renderCooldown on every refresh, so a step that hands itself off shows up live.
+  function syncQueuePanelFromServer(repeat) {
+    if (queuePanelDirty) return;
+    const serverSteps = repeat && repeat.steps ? repeat.steps : [];
+    if (JSON.stringify(serverSteps) === JSON.stringify(queueSteps)) { renderQueueList(); return; } // just refresh the "current" highlight
+    queueSteps = serverSteps.map((s) => ({ ...s }));
+    renderQueueList();
+  }
+  const repeatQueuePanel = el("div", { class: "panel" }, [
+    sectionLabel("ladder", STRINGS.repeatQueue.sectionLabel),
+    el("p", { class: "hint" }, STRINGS.repeatQueue.hint),
+    queueList,
+    el("div", { class: "queue-add-row" }, [
+      el("label", {}, STRINGS.repeatQueue.addLabel),
+      queueAddKind, queueAddBtn,
+    ]),
+    el("div", { class: "queue-save-row" }, [queueSaveBtn, queueSavedNote]),
+  ]);
+  renderQueueList();
+
   function formatCountdown(ms) {
     const totalSec = Math.max(0, Math.ceil(ms / 1000));
     const m = Math.floor(totalSec / 60), s = totalSec % 60;
@@ -1797,6 +1905,14 @@ function renderDashboard(user) {
     if (queued.kind === "ladder") return STRINGS.ladderStreak.queuedKindLadder(queued.cls);
     if (queued.kind === "coin") return STRINGS.ladderStreak.queuedKindCoin(queued.cls);
     return "";
+  }
+  // A repeat queue's ring label: just the current step's own label for a one-step queue (identical
+  // to how a plain repeat has always looked), or that plus "(step N of M)" once there's more than
+  // one -- see index.js's describeCooldown/normalizeQueue for the { steps, current } shape this reads.
+  function queueRepeatLabel(repeat) {
+    if (!repeat || !repeat.steps || !repeat.steps.length) return "";
+    const label = queuedActionLabel(repeat.steps[repeat.current]);
+    return repeat.steps.length > 1 ? STRINGS.ladderStreak.ringRepeatingStepLabel(label, repeat.current + 1, repeat.steps.length) : label;
   }
   // Redraws the ring for a fresh `cooldown` object from the server ({endsAt, queued} -- see
   // index.js's describeCooldown); tickCooldownVisual (below) handles the smooth per-second
@@ -1819,15 +1935,17 @@ function renderDashboard(user) {
     if (cooldownEndsAtMs === null || cooldownEndsAtMs <= Date.now()) {
       cooldownWidget.classList.remove("active");
       cooldownEndsAtMs = null;
+      syncQueuePanelFromServer(cooldown && cooldown.repeat);
       return;
     }
     cooldownWidget.classList.add("active");
     cooldownWidget.classList.toggle("repeating", !!cooldown.repeat || !!queuedManual);
     cooldownQueuedLabel.textContent = queuedManual ? STRINGS.ladderStreak.ringQueuedLabel(manualQueueLabel(queuedManual))
-      : cooldown.repeat ? STRINGS.ladderStreak.ringRepeatingLabel(queuedActionLabel(cooldown.repeat))
+      : cooldown.repeat ? STRINGS.ladderStreak.ringRepeatingLabel(queueRepeatLabel(cooldown.repeat))
       : cooldown.queued ? STRINGS.ladderStreak.ringQueuedLabel(queuedActionLabel(cooldown.queued)) : "";
     cooldownWidget.title = STRINGS.ladderStreak.ringRunningTitle(formatCountdown(cooldownEndsAtMs - Date.now()));
     tickCooldownVisual();
+    syncQueuePanelFromServer(cooldown.repeat);
   }
   // Runs every second regardless of view -- purely visual (ring fill + mm:ss text) between the
   // real server round-trips refreshAll() makes. Never decides anything on its own.
@@ -1935,8 +2053,12 @@ function renderDashboard(user) {
   async function guardedFightStart(kind, cls, start) {
     if (fightStartInFlight) return;
     queuedManual = null; // picking an auto fight replaces a queued manual one
+    // Only short-circuits for a plain one-step repeat already matching this exact click -- a
+    // multi-step queue always proceeds (a live click there means "start fresh with just this",
+    // which is what /campaign/attempt etc. do server-side regardless).
     const rep = currentCooldown && cooldownEndsAtMs !== null && currentCooldown.repeat;
-    if (rep && rep.kind === kind && (rep.cls || null) === (cls || null)) {
+    const repStep = rep && rep.steps && rep.steps.length === 1 ? rep.steps[0] : null;
+    if (repStep && repStep.kind === kind && (repStep.cls || null) === (cls || null)) {
       setCenterView("activity");
       battleResult.innerHTML = "";
       battleResult.appendChild(el("div", { class: "notice-box" }, STRINGS.ladderStreak.queuedFreshNotice(queuedActionLabel({ kind, cls }))));
@@ -2401,6 +2523,7 @@ function renderDashboard(user) {
 
   const activityView = el("div", {}, [
     el("div", { class: "panel" }, [sectionLabel("swords", STRINGS.battle.whatsGoingOn), battleResult]),
+    repeatQueuePanel,
     el("div", { class: "panel" }, [sectionLabel("history", STRINGS.battle.recentBattles), historyFilterRow, historyBox]),
   ]);
 
