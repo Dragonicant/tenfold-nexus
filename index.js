@@ -18,6 +18,7 @@ const { moveCatalog } = require("./game/moveCatalog.js");
 const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ASCENSION_TIER, ladderEnemyLevel, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
 const duelChallenges = require("./duelChallenges.js");
 const duelBattles = require("./duelBattles.js");
+const { createArena } = require("./arena.js");
 const { bossTeamFor } = require("./game/bosses.js");
 const { CURRENT_RULES } = require("./game/scenario.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
@@ -1898,6 +1899,33 @@ async function runOfflineCatchupWorker() {
   }
 }
 setInterval(() => { runOfflineCatchupWorker(); }, 15_000).unref();
+
+// ---- The daily arena (arena.js): freezes teams at the UTC snapshot hour, then fights the day's
+// fixtures a few at a time. No route or UI enters anyone yet, so with no arena_entries rows a tick
+// is just one cheap query. ----
+// A saved Team preset as battle setups: its fielded characters in roster order, each with the
+// Tactics authored for that team (not the character's live ones), as Fair Fight fighters.
+function arenaTeamSetup(userId, teamId) {
+  const team = get("SELECT * FROM teams WHERE id = ? AND user_id = ?", [teamId, userId]);
+  if (!team) return null;
+  syncActiveTeam(userId); // the active team's live state is banked into its row first
+  const members = parseMembers(get("SELECT members_json FROM teams WHERE id = ?", [teamId]).members_json)
+    .filter((m) => m.slotPosition !== null && m.slotPosition !== undefined)
+    .sort((a, b) => a.slotPosition - b.slotPosition);
+  const setups = [];
+  for (const m of members) {
+    const c = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [m.characterId, userId]);
+    if (c) setups.push(toPlayerFighterSetup({ ...c, tactics_json: m.tactics }, { fairFight: true }));
+  }
+  return setups;
+}
+const arena = createArena({ get, all, run, transaction, buildSetup: arenaTeamSetup });
+const ARENA_FIGHTS_PER_TICK = 10;
+setInterval(() => {
+  try { arena.tick(Date.now(), { limit: ARENA_FIGHTS_PER_TICK }); }
+  catch (e) { console.error("[arena]", e); recordError(e, { method: "TIMER", path: "arena" }); }
+}, 20_000).unref();
+
 
 // ---- Coin ladders (see game/coinLadders.js and coin-economy-spec.md): a run spends tokens on ENTRY
 // (win or lose), pays coin only on a WIN, and costs a tick like every other fight. ----

@@ -292,3 +292,51 @@ CREATE TABLE IF NOT EXISTS market_trades (
   seller_id INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ---- The daily arena (game/pvpLeague.js, arena.js) ----
+-- Which of an account's saved Teams (teams table) is its arena team. No row = not entered.
+CREATE TABLE IF NOT EXISTS arena_entries (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  team_id INTEGER NOT NULL
+);
+-- Standing: one row per account that has ever been in a day. Rating moves once per day, after
+-- every fight of that day has been fought.
+CREATE TABLE IF NOT EXISTS arena_ratings (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  rating REAL NOT NULL DEFAULT 1000,
+  wins INTEGER NOT NULL DEFAULT 0,
+  losses INTEGER NOT NULL DEFAULT 0,
+  draws INTEGER NOT NULL DEFAULT 0
+);
+-- One row per arena day (named by the date of its UTC snapshot). 'running' while fights are still
+-- pending, 'done' once ratings are applied.
+CREATE TABLE IF NOT EXISTS arena_days (
+  day TEXT PRIMARY KEY,
+  status TEXT NOT NULL,
+  entrants INTEGER NOT NULL DEFAULT 0,
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+-- The frozen team + rating each entrant fights with all day, whatever they edit afterwards.
+CREATE TABLE IF NOT EXISTS arena_snapshots (
+  day TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  rating REAL NOT NULL,
+  setup_json TEXT NOT NULL,
+  PRIMARY KEY (day, user_id)
+);
+-- The day's fixtures, written all at once at snapshot time and worked through gradually. a_user_id
+-- is the "L" side of turn_log_json. The replay record (same lean shape as battles.turn_log_json) is
+-- kept only for a few days.
+CREATE TABLE IF NOT EXISTS arena_fights (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  day TEXT NOT NULL,
+  a_user_id INTEGER NOT NULL,
+  b_user_id INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',  -- 'pending' | 'done'
+  winner TEXT,                             -- 'L' | 'R' | 'draw' once done
+  turn_log_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_arena_fights_day_status ON arena_fights(day, status);
+CREATE INDEX IF NOT EXISTS idx_arena_fights_a ON arena_fights(a_user_id);
+CREATE INDEX IF NOT EXISTS idx_arena_fights_b ON arena_fights(b_user_id);

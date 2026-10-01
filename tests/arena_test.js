@@ -1,0 +1,142 @@
+// The arena's database side (arena.js) against a throwaway IN-MEMORY database built from schema.sql,
+// with a fake clock -- no server needed: node tests/arena_test.js
+const fs = require("fs");
+const path = require("path");
+const { DatabaseSync } = require("node:sqlite");
+const { createArena } = require("../arena.js");
+const league = require("../game/pvpLeague.js");
+
+let passed = 0, failed = 0;
+function check(name, cond, detail) {
+  if (cond) passed++; else { failed++; console.log(`FAIL: ${name}${detail ? " -- " + detail : ""}`); }
+}
+
+function makeDb() {
+  const db = new DatabaseSync(":memory:");
+  db.exec(fs.readFileSync(path.join(__dirname, "..", "schema.sql"), "utf8"));
+  const run = (sql, p = []) => db.prepare(sql).run(...p);
+  const get = (sql, p = []) => db.prepare(sql).get(...p);
+  const all = (sql, p = []) => db.prepare(sql).all(...p);
+  const transaction = (fn) => { db.exec("BEGIN"); try { const r = fn(); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; } };
+  return { run, get, all, transaction };
+}
+
+const H = 3600_000, DAY = 24 * H;
+const T0 = Date.parse("2026-10-05T05:00:00Z"); // an hour after the 04:00 UTC snapshot -> arena day 2026-10-05
+let nextId = 1;
+function addPlayer(db, { tier = 5, guest = 0, activeMs = T0 - H, enter = true, team = 1 } = {}) {
+  const id = nextId++;
+  db.run("INSERT INTO users (id, username, password_hash, password_salt, tier, is_guest, last_active_at) VALUES (?, ?, 'h', 's', ?, ?, ?)",
+    [id, `p${id}`, tier, guest, new Date(activeMs).toISOString()]);
+  if (enter) db.run("INSERT INTO arena_entries (user_id, team_id) VALUES (?, ?)", [id, team]);
+  return id;
+}
+// A fake team: the id decides strength so the fake runner has a clear winner.
+const fakeBuild = (userId) => [{ cls: "Melee", aff: "Slash", level: 10, strength: userId }];
+const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R", startTeamL: [], startActiveL: 0, startTeamR: [], startActiveR: 0, actionLog: [] });
+
+// ---------- who gets in ----------
+{
+  const db = makeDb();
+  const good = addPlayer(db);
+  const lowTier = addPlayer(db, { tier: 4 });
+  const guest = addPlayer(db, { guest: 1 });
+  const idle = addPlayer(db, { activeMs: T0 - 27 * H });
+  const notEntered = addPlayer(db, { enter: false });
+  const arena = createArena({ ...db, buildSetup: fakeBuild, runner: fakeRunner });
+  const ids = arena.eligibleEntrants(T0).map((r) => r.id);
+  check("only an entered, tier-5+, non-guest, recently-active account is eligible", ids.join() === String(good), ids.join());
+  void lowTier; void guest; void idle; void notEntered;
+}
+
+// ---------- a full day, worked in slices ----------
+{
+  const db = makeDb();
+  nextId = 1;
+  const ids = Array.from({ length: 30 }, () => addPlayer(db));
+  let build = fakeBuild;
+  const arena = createArena({ ...db, buildSetup: (u, t) => build(u, t), runner: fakeRunner });
+
+  const first = arena.tick(T0, { limit: 40 });
+  check("the first tick opens today's day and starts fighting", first.day === "2026-10-05" && first.fought === 40, JSON.stringify(first));
+  const frozen = db.get("SELECT setup_json FROM arena_snapshots WHERE day = '2026-10-05' AND user_id = 1").setup_json;
+  build = () => [{ cls: "Magic", aff: "Fire", level: 99, strength: 9999 }]; // edits after the snapshot must not matter
+  check("teams were frozen at the snapshot: 30 snapshots", db.get("SELECT COUNT(*) n FROM arena_snapshots WHERE day = '2026-10-05'").n === 30);
+  check("every entrant has ~20 fixtures (30 players: everyone fights 20)", db.all("SELECT a_user_id a, COUNT(*) n FROM arena_fights GROUP BY a").length > 0 &&
+    ids.every((id) => db.get("SELECT COUNT(*) n FROM arena_fights WHERE a_user_id = ? OR b_user_id = ?", [id, id]).n === 20));
+
+  let ticks = 1, last = first;
+  while (!last.finished && ticks < 100) { last = arena.tick(T0 + ticks * 1000, { limit: 40 }); ticks++; }
+  check("the day is worked through in slices and finishes", last.finished && ticks > 3, `ticks=${ticks}`);
+  check("every fixture is done", db.get("SELECT COUNT(*) n FROM arena_fights WHERE status != 'done'").n === 0);
+  check("the frozen team was used, not the edited one", db.get("SELECT setup_json FROM arena_snapshots WHERE day = '2026-10-05' AND user_id = 1").setup_json === frozen);
+  check("the day is marked done", db.get("SELECT status FROM arena_days WHERE day = '2026-10-05'").status === "done");
+  const rows = db.all("SELECT rating, wins, losses, draws FROM arena_ratings");
+  check("ratings exist for every entrant and sum to the starting total", rows.length === 30 && Math.abs(rows.reduce((s, r) => s + r.rating, 0) - 30 * 1000) < 1e-6);
+  check("every fight is a win for one side and a loss for the other", rows.reduce((s, r) => s + r.wins, 0) === rows.reduce((s, r) => s + r.losses, 0) && rows.reduce((s, r) => s + r.wins, 0) === 300);
+  const top = arena.standings(3)[0];
+  check("the strongest team tops the standings", top.userId === 30, JSON.stringify(top));
+  check("a replay record is stored for each fight", db.get("SELECT COUNT(*) n FROM arena_fights WHERE turn_log_json IS NOT NULL").n === 300);
+
+  const again = arena.tick(T0 + 5 * H);
+  check("nothing more happens later the same arena day", again.idle === true);
+
+  // ---------- next day: same pairings are allowed, ratings carry over ----------
+  build = fakeBuild;
+  const nextDay = arena.tick(T0 + DAY, { limit: 1000 });
+  check("the next snapshot opens the next day", nextDay.day === "2026-10-06" && nextDay.finished, JSON.stringify(nextDay));
+  const startRating = db.get("SELECT rating FROM arena_snapshots WHERE day = '2026-10-06' AND user_id = 30").rating;
+  check("day 2 starts from day 1's closing ratings", startRating > 1000, String(startRating));
+}
+
+// ---------- never skip a day ----------
+{
+  const db = makeDb();
+  nextId = 1;
+  for (let i = 0; i < 6; i++) addPlayer(db, { activeMs: T0 + 3 * DAY }); // active "now" (the server is back at T0+3d)
+  const arena = createArena({ ...db, buildSetup: fakeBuild, runner: fakeRunner });
+  arena.tick(T0 - 2 * DAY, { limit: 1000 }); // day 2026-10-03 runs, then the server goes down
+  const seen = [];
+  for (let i = 0; i < 20; i++) { const r = arena.tick(T0 + 3 * DAY, { limit: 1000 }); if (r.idle) break; seen.push(r.day); }
+  check("a long outage runs every missed day, oldest first, one at a time", seen.join() === "2026-10-04,2026-10-05,2026-10-06,2026-10-07,2026-10-08", seen.join());
+}
+
+// ---------- retention + resilience ----------
+{
+  const db = makeDb();
+  nextId = 1;
+  for (let i = 0; i < 4; i++) addPlayer(db, { activeMs: T0 + 10 * DAY });
+  let blow = false;
+  const arena = createArena({ ...db, buildSetup: fakeBuild, runner: (a, b) => { if (blow) throw new Error("boom"); return fakeRunner(a, b); } });
+  const errSpy = console.error; console.error = () => {};
+  arena.tick(T0, { limit: 1000 });
+  blow = true;
+  arena.tick(T0 + DAY, { limit: 1000 });
+  console.error = errSpy;
+  check("a fight that throws is marked 'error' and doesn't wedge the day", db.get("SELECT status FROM arena_days WHERE day = '2026-10-06'").status === "done" && db.get("SELECT COUNT(*) n FROM arena_fights WHERE status = 'error'").n > 0);
+  blow = false;
+  for (let d = 2; d <= 6; d++) arena.tick(T0 + d * DAY, { limit: 1000 });
+  const idleTick = arena.tick(T0 + 6 * DAY + H);
+  check("replays older than 3 arena days are pruned", db.get("SELECT MIN(day) d FROM arena_fights").d >= "2026-10-08" && idleTick.idle, db.get("SELECT MIN(day) d FROM arena_fights").d);
+  check("...but ratings and records stay", db.get("SELECT COUNT(*) n FROM arena_ratings").n === 4);
+}
+
+// ---------- the real battle engine ----------
+{
+  const db = makeDb();
+  nextId = 1;
+  const CLASSES = [["Magic", "Water"], ["Melee", "Slash"], ["Ranged", "Bow"], ["Melee", "Smash"]];
+  for (let i = 0; i < 6; i++) addPlayer(db);
+  const real = (uid) => { const [cls, aff] = CLASSES[uid % CLASSES.length]; return [{ cls, aff, boots: "Fast", slot3: null, slot4: null, special: null, level: 10 + uid }]; };
+  const arena = createArena({ ...db, buildSetup: real });
+  const r = arena.tick(T0, { limit: 1000 });
+  check("a day of REAL fights finishes with no errors", r.finished && r.errors === 0, JSON.stringify(r));
+  const row = db.get("SELECT turn_log_json FROM arena_fights WHERE status = 'done' LIMIT 1");
+  const lean = JSON.parse(row.turn_log_json);
+  check("the stored replay record has the lean shape (starting fighters + action log + rules)", !!lean.startTeamL && Array.isArray(lean.actionLog) && lean.actionLog.length > 0 && lean.rules >= 1);
+  const lvlGap = JSON.stringify(lean.startTeamL).includes('"fairFight":true') && JSON.stringify(lean.startTeamR).includes('"fairFight":true');
+  check("every fighter in a stored fight is under Fair Fight", lvlGap);
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed > 0 ? 1 : 0);

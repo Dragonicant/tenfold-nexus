@@ -99,7 +99,10 @@ function withFairFight(setup) {
 // Teams are snapshotted at one fixed UTC hour; the day's fights then run whenever the server
 // gets round to them. A "day" is named by the date of the snapshot that opens it.
 const DAY_MS = 86_400_000;
-const SNAPSHOT_HOUR_UTC = 0; // placeholder -- the owner picks the real hour
+// 04:00 UTC = midnight US Eastern (summer) and 6am central Europe (summer): a quiet hour on both sides.
+const SNAPSHOT_HOUR_UTC = 4;
+// Beating Tier 4's boss (4-10) opens Tier 5, the last of the unlocks -- that's the entry gate.
+const ARENA_MIN_TIER = 5;
 const REPLAY_KEEP_DAYS = 3;
 
 // The date key ("YYYY-MM-DD") of the most recent snapshot at or before nowMs.
@@ -131,9 +134,13 @@ function replayCutoffDay(nowMs, hour = SNAPSHOT_HOUR_UTC, keepDays = REPLAY_KEEP
 
 // The real fight: two team setups (instantiateSide's input shape) through the battle engine.
 // Returns "L" | "R" | "draw".
-function defaultRunner(setupL, setupR) {
+// runFight returns the engine's full result (the arena stores its lean replay record).
+function runFight(setupL, setupR) {
   const { teamL, teamR } = instantiateTeams(withFairFight(setupL), withFairFight(setupR));
-  return runBattleFromTeams(teamL, 0, teamR, 0, MAX_TURNS).winner;
+  return runBattleFromTeams(teamL, 0, teamR, 0, MAX_TURNS);
+}
+function defaultRunner(setupL, setupR) {
+  return runFight(setupL, setupR).winner;
 }
 
 // Who is in today's arena: accounts that submitted a team and haven't run out of offline time.
@@ -177,4 +184,4 @@ function runDay(entries, { degree, played, rng = Math.random, runner = defaultRu
   return { results, ratings, short };
 }
 
-module.exports = { withFairFight, arenaDayOf, snapshotMsOf, nextSnapshotMs, daysDue, replayCutoffDay, SNAPSHOT_HOUR_UTC, REPLAY_KEEP_DAYS, eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, DEFAULT_DEGREE, START_RATING, ELO_K };
+module.exports = { runFight, ARENA_MIN_TIER, withFairFight, arenaDayOf, snapshotMsOf, nextSnapshotMs, daysDue, replayCutoffDay, SNAPSHOT_HOUR_UTC, REPLAY_KEEP_DAYS, eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, DEFAULT_DEGREE, START_RATING, ELO_K };
