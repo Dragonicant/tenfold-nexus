@@ -1,6 +1,6 @@
 // Headless idle-PvP league baseline (game/pvpLeague.js): scheduling invariants at several pool
 // sizes, rating math, and one day with real battles. No server needed: node tests/pvp_league_test.js
-const { scheduleDay, applyRatings, expectedScore, runDay, pairKey, START_RATING } = require("../game/pvpLeague.js");
+const { eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, START_RATING } = require("../game/pvpLeague.js");
 
 let passed = 0, failed = 0;
 function check(name, cond, detail) {
@@ -100,5 +100,25 @@ check("a 400-point favorite expects ~0.909", Math.abs(expectedScore(1400, 1000) 
   check("real-engine day: ratings conserved", Math.abs([...out.ratings.values()].reduce((s, v) => s + v, 0) - 12 * START_RATING) < 1e-6);
 }
 
+// ---------- eligibility, records, draw cap ----------
+{
+  const now = 1_000_000_000_000, H = 3600_000;
+  const ids = eligibleIds([
+    { id: 1, lastActiveMs: now - 2 * H, hasTeam: true },
+    { id: 2, lastActiveMs: now - 26 * H, hasTeam: true },
+    { id: 3, lastActiveMs: now - 27 * H, hasTeam: true },
+    { id: 4, lastActiveMs: now - H, hasTeam: false },
+    { id: 5, lastActiveMs: null, hasTeam: true },
+  ], now);
+  check("only accounts with a team and offline time left are in the arena", ids.join() === "1,2", ids.join());
+  check("the offline limit matches the idle repeat's 26h", OFFLINE_LIMIT_MS === 26 * H);
+  check("a fight may run far past the live 60-turn cap before it's a draw", MAX_TURNS >= 500);
+  const rec = tallyResults(new Map(), [{ a: 1, b: 2, winner: 1 }, { a: 1, b: 3, winner: null }, { a: 2, b: 3, winner: 3 }]);
+  check("records tally wins, losses and draws for both sides", JSON.stringify(standingRow(rec.get(1))) === JSON.stringify({ wins: 1, losses: 0, draws: 1, games: 2, winPct: 75 }), JSON.stringify(standingRow(rec.get(1))));
+  check("win% counts a draw as half a win", standingRow(rec.get(3)).winPct === 75 && standingRow(rec.get(2)).winPct === 0);
+  check("no games yet shows no win%", standingRow({}).winPct === null);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
+

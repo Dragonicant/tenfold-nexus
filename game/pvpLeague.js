@@ -5,13 +5,20 @@
 // Model (as scoped with the owner): every participant submits one team. Once a day each
 // participant fights about `degree` (default 20) others of NEAR rating. There is no attacker/defender:
 // a pairing is symmetric -- one battle, counted for both -- and the same pairing is never scheduled
-// twice (the caller keeps the `played` set of past pairing keys).
+// twice IN THE SAME DAY. The same pairing on consecutive days is fine, so a caller normally passes no
+// `played` set at all; the option stays only for a caller that wants stricter history.
 
 const { instantiateTeams, runBattleFromTeams } = require("./battleEngine.js");
 
 const DEFAULT_DEGREE = 20;
 const START_RATING = 1000;
 const ELO_K = 32;
+// A fight that goes this long is a draw (worth half a win). Deliberately far above the live-fight
+// cap of 60 turns so stalemate-ish matchups are decided by play, not by the clock.
+const MAX_TURNS = 1000;
+// Same limit the idle repeat uses (ladderStreaks.js MAX_CATCHUP_MS): an account idle longer than this
+// has "run out of offline time" and is left out of the day's arena.
+const OFFLINE_LIMIT_MS = 26 * 60 * 60 * 1000;
 
 // Order-independent key for a pairing, e.g. pairKey(9, 4) === "4:9".
 function pairKey(a, b) {
@@ -86,7 +93,32 @@ function applyRatings(ratings, results, { k = ELO_K } = {}) {
 // Returns "L" | "R" | "draw".
 function defaultRunner(setupL, setupR) {
   const { teamL, teamR } = instantiateTeams(setupL, setupR);
-  return runBattleFromTeams(teamL, 0, teamR, 0).winner;
+  return runBattleFromTeams(teamL, 0, teamR, 0, MAX_TURNS).winner;
+}
+
+// Who is in today's arena: accounts that submitted a team and haven't run out of offline time.
+// `accounts`: [{ id, lastActiveMs, hasTeam }]; `nowMs` is the snapshot moment.
+function eligibleIds(accounts, nowMs, { limitMs = OFFLINE_LIMIT_MS } = {}) {
+  return accounts.filter((a) => a.hasTeam && a.lastActiveMs != null && nowMs - a.lastActiveMs <= limitMs).map((a) => a.id);
+}
+
+// A running record -> what a ladder row shows. Win% counts a draw as half a win, like the rating does.
+// `winPct` is null until a first game, so the UI shows a dash rather than 0%.
+function standingRow(rec) {
+  const w = rec.wins || 0, l = rec.losses || 0, d = rec.draws || 0;
+  const games = w + l + d;
+  return { wins: w, losses: l, draws: d, games, winPct: games ? Math.round(((w + d / 2) / games) * 1000) / 10 : null };
+}
+
+// Folds one day's results into per-player records: Map(id -> { wins, losses, draws }).
+function tallyResults(records, results) {
+  const out = new Map([...records].map(([id, r]) => [id, { wins: r.wins || 0, losses: r.losses || 0, draws: r.draws || 0 }]));
+  const rec = (id) => { if (!out.has(id)) out.set(id, { wins: 0, losses: 0, draws: 0 }); return out.get(id); };
+  for (const { a, b, winner } of results) {
+    if (winner === null) { rec(a).draws++; rec(b).draws++; }
+    else { rec(winner).wins++; rec(winner === a ? b : a).losses++; }
+  }
+  return out;
 }
 
 // One daily run. `entries`: [{ id, rating, setup }] (setup = the submitted team). Returns
@@ -105,4 +137,4 @@ function runDay(entries, { degree, played, rng = Math.random, runner = defaultRu
   return { results, ratings, short };
 }
 
-module.exports = { scheduleDay, applyRatings, expectedScore, runDay, pairKey, DEFAULT_DEGREE, START_RATING, ELO_K };
+module.exports = { eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, DEFAULT_DEGREE, START_RATING, ELO_K };
