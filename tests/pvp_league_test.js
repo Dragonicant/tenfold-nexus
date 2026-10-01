@@ -1,6 +1,6 @@
 // Headless idle-PvP league baseline (game/pvpLeague.js): scheduling invariants at several pool
 // sizes, rating math, and one day with real battles. No server needed: node tests/pvp_league_test.js
-const { eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, START_RATING } = require("../game/pvpLeague.js");
+const { withFairFight, arenaDayOf, nextSnapshotMs, daysDue, replayCutoffDay, eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, START_RATING } = require("../game/pvpLeague.js");
 
 let passed = 0, failed = 0;
 function check(name, cond, detail) {
@@ -117,6 +117,19 @@ check("a 400-point favorite expects ~0.909", Math.abs(expectedScore(1400, 1000) 
   check("records tally wins, losses and draws for both sides", JSON.stringify(standingRow(rec.get(1))) === JSON.stringify({ wins: 1, losses: 0, draws: 1, games: 2, winPct: 75 }), JSON.stringify(standingRow(rec.get(1))));
   check("win% counts a draw as half a win", standingRow(rec.get(3)).winPct === 75 && standingRow(rec.get(2)).winPct === 0);
   check("no games yet shows no win%", standingRow({}).winPct === null);
+}
+
+// ---------- fair fight + daily clock ----------
+{
+  check("every fighter in a submitted team gets Fair Fight", withFairFight([{ cls: "Melee" }, { cls: "Magic" }]).every((f) => f.fairFight === true));
+  const at = (iso) => Date.parse(iso);
+  check("before the snapshot hour, it's still yesterday's arena day", arenaDayOf(at("2026-10-05T11:59:00Z"), 12) === "2026-10-04");
+  check("at the snapshot hour a new arena day starts", arenaDayOf(at("2026-10-05T12:00:00Z"), 12) === "2026-10-05");
+  check("the next snapshot is strictly in the future", nextSnapshotMs(at("2026-10-05T12:00:00Z"), 12) === at("2026-10-06T12:00:00Z"));
+  check("nothing is due when today already ran", daysDue("2026-10-05", at("2026-10-05T20:00:00Z"), 12).length === 0);
+  check("a missed day is never skipped -- all of them come back, oldest first", daysDue("2026-10-02", at("2026-10-05T13:00:00Z"), 12).join() === "2026-10-03,2026-10-04,2026-10-05");
+  check("a first-ever run is only the current day", daysDue(null, at("2026-10-05T13:00:00Z"), 12).join() === "2026-10-05");
+  check("replays keep 3 arena days", replayCutoffDay(at("2026-10-05T13:00:00Z"), 12) === "2026-10-02");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

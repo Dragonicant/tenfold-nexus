@@ -89,10 +89,50 @@ function applyRatings(ratings, results, { k = ELO_K } = {}) {
   return next;
 }
 
+// Fair Fight rules (the Duels option, harness.js): no level-gap damage bonus, so an arena fight
+// is decided by build and tactics, not level. Applied to every fighter on both sides.
+function withFairFight(setup) {
+  return setup.map((f) => ({ ...f, fairFight: true }));
+}
+
+// ---- the daily clock -------------------------------------------------------------------------
+// Teams are snapshotted at one fixed UTC hour; the day's fights then run whenever the server
+// gets round to them. A "day" is named by the date of the snapshot that opens it.
+const DAY_MS = 86_400_000;
+const SNAPSHOT_HOUR_UTC = 0; // placeholder -- the owner picks the real hour
+const REPLAY_KEEP_DAYS = 3;
+
+// The date key ("YYYY-MM-DD") of the most recent snapshot at or before nowMs.
+function arenaDayOf(nowMs, hour = SNAPSHOT_HOUR_UTC) {
+  return new Date(nowMs - hour * 3600_000).toISOString().slice(0, 10);
+}
+// When a day's snapshot is taken (ms since epoch).
+function snapshotMsOf(dayKey, hour = SNAPSHOT_HOUR_UTC) {
+  return Date.parse(`${dayKey}T00:00:00Z`) + hour * 3600_000;
+}
+// The next snapshot strictly after nowMs -- what the UI counts down to.
+function nextSnapshotMs(nowMs, hour = SNAPSHOT_HOUR_UTC) {
+  return snapshotMsOf(arenaDayOf(nowMs, hour), hour) + DAY_MS;
+}
+// Every day that is due but hasn't been fought, oldest first. A day is never skipped: if the
+// server was down for three snapshots, all three come back here. `lastRunDay` null = never run
+// (only the current day is due -- no back-filling days before the arena existed).
+function daysDue(lastRunDay, nowMs, hour = SNAPSHOT_HOUR_UTC) {
+  const current = arenaDayOf(nowMs, hour);
+  if (lastRunDay === null || lastRunDay === undefined) return [current];
+  const due = [];
+  for (let t = Date.parse(`${lastRunDay}T00:00:00Z`) + DAY_MS; t <= Date.parse(`${current}T00:00:00Z`); t += DAY_MS) due.push(new Date(t).toISOString().slice(0, 10));
+  return due;
+}
+// Replays of days older than this are deleted.
+function replayCutoffDay(nowMs, hour = SNAPSHOT_HOUR_UTC, keepDays = REPLAY_KEEP_DAYS) {
+  return arenaDayOf(nowMs - keepDays * DAY_MS, hour);
+}
+
 // The real fight: two team setups (instantiateSide's input shape) through the battle engine.
 // Returns "L" | "R" | "draw".
 function defaultRunner(setupL, setupR) {
-  const { teamL, teamR } = instantiateTeams(setupL, setupR);
+  const { teamL, teamR } = instantiateTeams(withFairFight(setupL), withFairFight(setupR));
   return runBattleFromTeams(teamL, 0, teamR, 0, MAX_TURNS).winner;
 }
 
@@ -137,4 +177,4 @@ function runDay(entries, { degree, played, rng = Math.random, runner = defaultRu
   return { results, ratings, short };
 }
 
-module.exports = { eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, DEFAULT_DEGREE, START_RATING, ELO_K };
+module.exports = { withFairFight, arenaDayOf, snapshotMsOf, nextSnapshotMs, daysDue, replayCutoffDay, SNAPSHOT_HOUR_UTC, REPLAY_KEEP_DAYS, eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, DEFAULT_DEGREE, START_RATING, ELO_K };
