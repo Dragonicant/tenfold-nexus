@@ -344,7 +344,7 @@ function render(data) {
     ? data.errors.map((e) => `
         <div class="error-row">
           <span class="time">${fmtTime(e.t)}</span>
-          <span class="path">${esc(e.method)} ${esc(e.path)}</span>
+          <span class="path">${esc(e.method)} ${esc(e.path)}${e.userId != null ? ` (user ${esc(String(e.userId))})` : ""}</span>
           <div class="msg">${esc(e.message)}</div>
         </div>`).join("")
     : `<div class="empty">No errors recorded this run.</div>`;

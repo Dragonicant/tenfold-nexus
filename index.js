@@ -317,8 +317,12 @@ setInterval(() => {
   intervalReqCount = 0; intervalLatencyMs = 0; interval4xx = 0; interval5xx = 0;
 }, SNAPSHOT_INTERVAL_MS).unref();
 
+// req is either a real Express request (userId set by requireAuth, if the route needed it) or a
+// synthetic { method, path, userId? } for a background timer's own failure -- userId is whichever
+// account that timer was working on when it threw, or omitted if the failure wasn't about one
+// specific account (e.g. the duel sweep, which processes every abandoned duel in one pass).
 function recordError(err, req) {
-  metrics.errors.unshift({ t: Date.now(), method: req.method, path: req.path, message: String(err && err.message || err) });
+  metrics.errors.unshift({ t: Date.now(), method: req.method, path: req.path, userId: req.userId ?? null, message: String(err && err.message || err) });
   if (metrics.errors.length > MAX_ERROR_LOG) metrics.errors.length = MAX_ERROR_LOG;
 }
 
@@ -1882,7 +1886,7 @@ async function runOfflineCatchupWorker() {
       for (const { id } of due) {
         while (inFlightRequests > 0) await new Promise((r) => setTimeout(r, 25)); // requests first
         players.add(id);
-        try { settleAccount(id, OFFLINE_SLICE_STEPS); } catch (e) { console.error("[offline catch-up]", e); recordError(e, { method: "TIMER", path: "offline catch-up" }); }
+        try { settleAccount(id, OFFLINE_SLICE_STEPS); } catch (e) { console.error("[offline catch-up]", e); recordError(e, { method: "TIMER", path: "offline catch-up", userId: id }); }
         await yieldToRequests();
       }
     }

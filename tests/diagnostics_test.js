@@ -43,12 +43,25 @@ async function main() {
   const fight = await (await fetch(`${BASE}/campaign/attempt`, { method: "POST", headers: H, body: "{}" })).json();
   await fetch(`${BASE}/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: "wrong-password" }) });
 
+  // A corrupted stored battle (an illegal action id in its turn_log_json) makes GET /battles/:id
+  // throw a real server error -- exercises recordError's own userId capture (added after a prod
+  // health report turned up exactly this shape of 500 with no way to tell which account hit it).
+  const row = dbGet("SELECT turn_log_json FROM battles WHERE id = ?", [fight.battleId]);
+  const lean = JSON.parse(row.turn_log_json);
+  lean.actionLog[0].a = "basic_NotARealAffinity";
+  dbRun("UPDATE battles SET turn_log_json = ? WHERE id = ?", [JSON.stringify(lean), fight.battleId]);
+  const brokenReplay = await fetch(`${BASE}/battles/${fight.battleId}`, { headers: H });
+  check("a corrupted battle's replay fails with a real 500, not a silent wrong answer", brokenReplay.status === 500, brokenReplay.status);
+
   if (!ADMIN) {
     console.log("(no ADMIN_TOKEN -- skipping the health-report checks)");
   } else {
     const A = { "X-Admin-Token": ADMIN };
     const metrics = await (await fetch(`${BASE}/admin/metrics`, { headers: A })).json();
     check("/admin/metrics lists the latest 25 browser errors", Array.isArray(metrics.clientErrors) && metrics.clientErrors.length === 25 && metrics.clientErrors[0].message.startsWith(marker));
+    const brokenErr = metrics.errors.find((e) => e.path === `/battles/${fight.battleId}`);
+    check("the server error log recorded that replay failure", !!brokenErr, JSON.stringify(metrics.errors.slice(0, 3)));
+    check("...tagged with the account that actually hit it, not anonymous", !!brokenErr && brokenErr.userId === userId, JSON.stringify(brokenErr));
 
     const res = await fetch(`${BASE}/admin/health-report`, { headers: A });
     const text = await res.text();
