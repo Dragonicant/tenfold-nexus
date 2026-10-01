@@ -454,9 +454,11 @@ const STRINGS = {
     levelBadge: (n) => `Lv ${n}`,
     levelSectionLabel: (level) => `Level ${level}`,
     // A Wark's cost is worded differently (all three token types, not one class's) since it has
-    // no class-specific token of its own.
+    // no class-specific token of its own. Same two strings for a one-level click and a bulk jump
+    // -- the total they show is just whatever the target-level box is currently set to.
     levelUpCostWark: (cost) => `Level Up (${cost} of each token)`,
     levelUpCost: (cost, cls) => `Level Up (${cost} ${cls} token${cost === 1 ? "" : "s"})`,
+    levelTargetLabel: "Level to",
     levelCapNote: (cap) => `Capped at Level ${cap} by your account's campaign progress — beat more campaign levels to raise it.`,
     levelMaxNote: (max) => `Level ${max} is the highest a fighter can go.`,
     levelUpFailed: (message) => `Couldn't level up: ${message}`,

@@ -966,9 +966,7 @@ app.get("/me", requireAuth, (req, res) => {
   const refreshedToken = user.is_guest && req.tokenExp - Date.now() < GUEST_TOKEN_TTL_MS - 24 * 60 * 60 * 1000
     ? signToken({ userId: req.userId, tv: get("SELECT token_version FROM users WHERE id = ?", [req.userId]).token_version }, GUEST_TOKEN_TTL_MS)
     : undefined;
-  // level_up_cost rides along so the page shows exactly what POST /characters/:id/levelup charges.
-  const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId])
-    .map((c) => ({ ...c, level_up_cost: levelUpCost(c.cls, c.level) }));
+  const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId]);
   res.json({ user: { ...user, ladderTier: ladderTierFor(user), tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: devToolsAllowed(req) }, roster, refreshedToken });
 });
 
@@ -1085,6 +1083,10 @@ app.post("/characters/:id/activate", requireAuth, (req, res) => {
 // placeholder like this codebase's other reward/cost curves (easy to retune later). Capped by the owning ACCOUNT's campaign_levels_beaten (schema.sql) -- a character can
 // never be leveled past what the account has actually earned through campaign progress, so this
 // can't be used to bypass campaign progression, only to spend farmed tokens on an edge within it.
+// Optional targetLevel (a whole number above the character's current level, up to the account's
+// cap) levels it straight there in one charge -- the sum of levelUpCost at every level crossed,
+// not a loop of single steps. Left out, behaves exactly as it always has (one level). This is the
+// same cost either way: bulk-leveling from 1 to 50 costs exactly what fifty single clicks would.
 app.post("/characters/:id/levelup", requireAuth, (req, res) => {
   const character = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
   if (!character) return res.status(404).json({ error: "Character not found" });
@@ -1095,20 +1097,26 @@ app.post("/characters/:id/levelup", requireAuth, (req, res) => {
       ? `This character is already at the highest level (${MAX_CHARACTER_LEVEL}).`
       : `This character is already at your account's level cap (${cap}). Beat more campaign levels to raise it.` });
   }
-  const cost = levelUpCost(character.cls, character.level);
+  const { targetLevel } = req.body || {};
+  const target = targetLevel === undefined ? character.level + 1 : targetLevel;
+  if (!Number.isInteger(target) || target <= character.level || target > cap) {
+    return res.status(400).json({ error: `targetLevel must be a whole number greater than ${character.level} and at most ${cap}` });
+  }
+  let cost = 0;
+  for (let lvl = character.level; lvl < target; lvl++) cost += levelUpCost(character.cls, lvl);
   if (character.cls === "Wark") {
     if (user.magic_tokens < cost || user.melee_tokens < cost || user.ranged_tokens < cost) {
-      return res.status(402).json({ error: `Leveling this Wark up costs ${cost} of each token type`, tokens: user });
+      return res.status(402).json({ error: `Leveling this Wark up to ${target} costs ${cost} of each token type`, tokens: user });
     }
     run("UPDATE users SET magic_tokens = magic_tokens - ?, melee_tokens = melee_tokens - ?, ranged_tokens = ranged_tokens - ? WHERE id = ?", [cost, cost, cost, req.userId]);
   } else {
     const tokenColumn = LADDER_TOKEN_COLUMN[character.cls];
     if (user[tokenColumn] < cost) {
-      return res.status(402).json({ error: `Leveling this character up costs ${cost} ${character.cls} tokens`, tokens: user });
+      return res.status(402).json({ error: `Leveling this character up to ${target} costs ${cost} ${character.cls} tokens`, tokens: user });
     }
     run(`UPDATE users SET ${tokenColumn} = ${tokenColumn} - ? WHERE id = ?`, [cost, req.userId]);
   }
-  run("UPDATE characters SET level = level + 1 WHERE id = ?", [req.params.id]);
+  run("UPDATE characters SET level = ? WHERE id = ?", [target, req.params.id]);
   const updatedUser = get("SELECT coin, magic_tokens, melee_tokens, ranged_tokens FROM users WHERE id = ?", [req.userId]);
   diag.count("levelup");
   res.json({ character: get("SELECT * FROM characters WHERE id = ?", [req.params.id]), tokens: updatedUser });

@@ -428,6 +428,8 @@
   }
   .level-up-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .level-up-cap-note { color: var(--muted2); font-size: 0.76rem; line-height: 1.4; margin-top: 6px; }
+  .level-target-field { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
+  .level-target-input { width: 64px; margin: 0; padding: 6px 8px; }
 
   /* Team composition strip: 5 slots reflecting the current tier, each swatched by its active
      fighter's affinity -- a real read of roster diversity (the class-triangle/balanced-core
@@ -1357,6 +1359,14 @@ const ladderEnemyLevel = (tier) => (tier === 1 ? 1 : (tier - 1) * 10);
 // schedule the AI's own kit (and the matching tutorial popups) scale on -- see rosterGenerator.js.
 const teamSizeForTier = (tier) => Math.min(tier, 5);
 const MAX_CHARACTER_LEVEL = 100;
+// Mirrors game/tiers.js's levelUpCost, summed -- lets the bulk level-up box show a live total as
+// you type a target, without a round trip per keystroke. POST /characters/:id/levelup computes
+// the real charge itself from the same formula; this is display-only.
+function totalLevelUpCost(cls, fromLevel, toLevel) {
+  let total = 0;
+  for (let lvl = fromLevel; lvl < toLevel; lvl++) total += cls === "Wark" ? Math.ceil(lvl / 3) : lvl;
+  return total;
+}
 const KIT_UNLOCK_LEVELS = { slot2: 11, slot3: 21, slot4: 31, special: 41 };
 const KIT_TIER_UNLOCKS = { slot3: 3, slot4: 4, special: 5 };
 const NEW_FIGHTER_COST = 1000, NEW_FIGHTER_MIN_TIER = 2; // mirrors game/tiers.js
@@ -4422,27 +4432,48 @@ function renderDashboard(user) {
   // is account-wide (state.user.campaign_levels_beaten + 1), not per-character, so leveling one
   // fighter up doesn't cost any other fighter's headroom, but the ceiling itself only rises by
   // beating more campaign levels.
+  // Bulk level-up: a target-level box (defaulting to the account's current cap, so one click
+  // maxes a fresh fighter out -- the single most common case) plus one button charging the total
+  // cost of every level crossed, same formula as clicking +1 that many times would. Replaces the
+  // old one-level-per-click button entirely; typing current+1 still does exactly what it did.
   function buildLevelUpRow(c) {
     const cap = Math.min(MAX_CHARACTER_LEVEL, (state.user.campaign_levels_beaten || 0) + 1);
     const atCap = c.level >= cap;
-    const cost = c.level_up_cost ?? c.level; // from GET /me (game/tiers.js's levelUpCost)
-    const levelUpBtn = el("button", { class: "secondary" }, c.cls === "Wark" ? STRINGS.roster.levelUpCostWark(cost) : STRINGS.roster.levelUpCost(cost, c.cls));
+    const targetInput = el("input", { type: "number", class: "level-target-input", min: String(c.level + 1), max: String(cap), step: "1", value: String(cap) });
+    targetInput.disabled = atCap;
+    const levelUpBtn = el("button", { class: "secondary" }, "");
     levelUpBtn.disabled = atCap;
+    function clampedTarget() {
+      const v = parseInt(targetInput.value, 10);
+      if (!Number.isInteger(v)) return c.level + 1;
+      return Math.max(c.level + 1, Math.min(cap, v));
+    }
+    function refreshCostLabel() {
+      const cost = totalLevelUpCost(c.cls, c.level, clampedTarget());
+      levelUpBtn.textContent = c.cls === "Wark" ? STRINGS.roster.levelUpCostWark(cost) : STRINGS.roster.levelUpCost(cost, c.cls);
+    }
+    targetInput.addEventListener("input", refreshCostLabel);
+    targetInput.addEventListener("change", () => { targetInput.value = String(clampedTarget()); refreshCostLabel(); });
+    refreshCostLabel();
     levelUpBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
-      levelUpBtn.disabled = true;
+      const target = clampedTarget();
+      levelUpBtn.disabled = true; targetInput.disabled = true;
       try {
-        await api(`/characters/${c.id}/levelup`, { method: "POST" });
+        await api(`/characters/${c.id}/levelup`, { method: "POST", body: JSON.stringify({ targetLevel: target }) });
         await refreshAll();
       } catch (err) {
         createError.textContent = STRINGS.roster.levelUpFailed(err.message);
         createError.classList.add("show");
-        levelUpBtn.disabled = false;
+        levelUpBtn.disabled = false; targetInput.disabled = atCap;
       }
     });
     return el("div", { class: "slot-block" }, [
       el("div", { class: "slot-label" }, STRINGS.roster.levelSectionLabel(c.level)),
-      el("div", { class: "level-up-row" }, [levelUpBtn]),
+      el("div", { class: "level-up-row" }, [
+        el("label", { class: "level-target-field" }, [STRINGS.roster.levelTargetLabel, targetInput]),
+        levelUpBtn,
+      ]),
       atCap ? el("div", { class: "level-up-cap-note" }, cap >= MAX_CHARACTER_LEVEL ? STRINGS.roster.levelMaxNote(MAX_CHARACTER_LEVEL) : STRINGS.roster.levelCapNote(cap)) : null,
     ]);
   }

@@ -70,6 +70,51 @@ async function main() {
   check("Leveling up Wark succeeds and costs 1 of EACH token type", warkLeveled.status === 200 && warkLeveled.data.character.level === 2, JSON.stringify(warkLeveled.data));
   check("All three token types were spent for Wark's level-up", warkLeveled.data.tokens && warkLeveled.data.tokens.magic_tokens === 0 && warkLeveled.data.tokens.melee_tokens === 0 && warkLeveled.data.tokens.ranged_tokens === 0, JSON.stringify(warkLeveled.data.tokens));
 
+  // ---------- bulk leveling: targetLevel charges the SUM of every level crossed, in one request ----------
+  {
+    const bulkUsername = testName("levelup_bulk");
+    const bulkToken = await signup(bulkUsername);
+    const bulkChar = (await api(bulkToken, "/characters", { method: "POST", body: JSON.stringify({ cls: "Melee", aff: "Slash" }) })).data.character;
+    // Cap = campaign_levels_beaten + 1 -- seeded directly (see the comment above on why: this
+    // endpoint's own logic is what's under test, not farming real campaign wins) so level 1 -> 11
+    // is actually legal (cap 11) without 10 real campaign victories.
+    dbRun("UPDATE users SET campaign_levels_beaten = 10 WHERE username = ?", [bulkUsername]);
+
+    const badTarget = await api(bulkToken, `/characters/${bulkChar.id}/levelup`, { method: "POST", body: JSON.stringify({ targetLevel: 1 }) });
+    check("rejects a targetLevel that isn't above the current level", badTarget.status === 400, JSON.stringify(badTarget.data));
+    const tooFar = await api(bulkToken, `/characters/${bulkChar.id}/levelup`, { method: "POST", body: JSON.stringify({ targetLevel: 12 }) });
+    check("rejects a targetLevel past the account's cap", tooFar.status === 400, JSON.stringify(tooFar.data));
+    const nonInteger = await api(bulkToken, `/characters/${bulkChar.id}/levelup`, { method: "POST", body: JSON.stringify({ targetLevel: 5.5 }) });
+    check("rejects a non-integer targetLevel", nonInteger.status === 400, JSON.stringify(nonInteger.data));
+
+    // 1 -> 11 crosses levels 1..10, costing their sum (the linear curve: cost at level N is N) = 55.
+    const totalCost = Array.from({ length: 10 }, (_, i) => i + 1).reduce((a, b) => a + b, 0);
+    const notEnough = await api(bulkToken, `/characters/${bulkChar.id}/levelup`, { method: "POST", body: JSON.stringify({ targetLevel: 11 }) });
+    check("a bulk jump with insufficient tokens is refused (402), not partially applied", notEnough.status === 402, JSON.stringify(notEnough.data));
+    const afterFailedBulk = await api(bulkToken, "/me");
+    check("...and the character's level didn't move at all", afterFailedBulk.data.roster.find((c) => c.id === bulkChar.id).level === 1, JSON.stringify(afterFailedBulk.data.roster));
+
+    dbRun("UPDATE users SET melee_tokens = ? WHERE username = ?", [totalCost, bulkUsername]);
+    const bulkLeveled = await api(bulkToken, `/characters/${bulkChar.id}/levelup`, { method: "POST", body: JSON.stringify({ targetLevel: 11 }) });
+    check("a bulk jump to the cap succeeds in one request", bulkLeveled.status === 200 && bulkLeveled.data.character.level === 11, JSON.stringify(bulkLeveled.data));
+    check(`...and charged exactly the summed cost (${totalCost}), not a flat per-level or single-level amount`, bulkLeveled.data.tokens.melee_tokens === 0, JSON.stringify(bulkLeveled.data.tokens));
+
+    // Wark: each level's cost is ceil(level/3) -- the bulk sum must use that per-level formula too.
+    dbRun("UPDATE users SET tier = 2, coin = 5000 WHERE username = ?", [bulkUsername]);
+    const bulkWark = (await api(bulkToken, "/characters", { method: "POST", body: JSON.stringify({ cls: "Wark", aff: "Wark" }) })).data.character;
+    const warkTotal = Array.from({ length: 10 }, (_, i) => Math.ceil((i + 1) / 3)).reduce((a, b) => a + b, 0);
+    dbRun("UPDATE users SET magic_tokens = ?, melee_tokens = ?, ranged_tokens = ? WHERE username = ?", [warkTotal, warkTotal, warkTotal, bulkUsername]);
+    const bulkWarkLeveled = await api(bulkToken, `/characters/${bulkWark.id}/levelup`, { method: "POST", body: JSON.stringify({ targetLevel: 11 }) });
+    check("a Wark's bulk jump uses the per-level ceil(level/3) formula, summed", bulkWarkLeveled.status === 200 && bulkWarkLeveled.data.character.level === 11, JSON.stringify(bulkWarkLeveled.data));
+    check("...spending exactly that summed amount of EACH token type", bulkWarkLeveled.data.tokens.magic_tokens === 0 && bulkWarkLeveled.data.tokens.melee_tokens === 0 && bulkWarkLeveled.data.tokens.ranged_tokens === 0, JSON.stringify(bulkWarkLeveled.data.tokens));
+
+    // Omitting targetLevel still behaves exactly like the old one-level endpoint (already covered
+    // above by the whole rest of this file) -- bulkChar is at the cap now, so this just confirms
+    // the omitted-target path and the explicit-target path agree on what "at cap" means.
+    const plainAtCap = await api(bulkToken, `/characters/${bulkChar.id}/levelup`, { method: "POST" });
+    check("omitting targetLevel at the cap is refused the same way an explicit one is", plainAtCap.status === 400, JSON.stringify(plainAtCap.data));
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
 }
