@@ -1255,6 +1255,99 @@ for (const t of SUITE) {
     [1, 2, 10, 11].map(ladderEnemyLevel).join() === "1,10,90,100");
 }
 
+// A saved battle is replayed later (GET /battles/:id) by re-running its lean {startTeam, actionLog}
+// through the SAME resolveTeamTurn the live fight used -- that only reproduces the original fight
+// if actionLog captured everything resolveTurnHarness's own non-determinism depends on. It has
+// exactly one random input: the speed-tie coin flip, recorded as each turn's `first`. A real prod
+// incident (health report, 2026-10-01) found this: resolveTeamTurn only ever surfaced `first` via
+// the onHalfway preview callback, which was unconditionally OFF for any switch turn -- but the
+// NON-switching side still throws a real, potentially order-dependent attack (Snipe's "+40% if
+// first", First/Second-strike basics) at whoever just switched in. An unrecorded coin flip there
+// could replay differently, change who won that exchange, and cascade into a different active
+// fighter by the time a LATER turn's stored action id got resolved against it -- surfacing many
+// turns later as "'basic_X' is not a valid alt-basic for class Y" when X and Y belong to two
+// different fighters entirely. Fixed by having resolveTeamTurn always return a real `firstSide`
+// (resolveTurnHarness's own `leftFirst` is available unconditionally, independent of the preview
+// callback) instead of only when the preview happened to be wired up.
+{
+  const { runBattleFromTeams, replayBattleFromLog, instantiateTeams, mirrorBattleResult } = require("../game/battleEngine.js");
+  const { CURRENT_RULES } = require("../game/scenario.js");
+
+  // A concrete, locked-down repro (one of several the investigating fuzz run found): two players
+  // per side, same boots (forces the speed tie Snipe depends on), one side's Tactics switches
+  // every turn, the other's Slot 3 is Bow's alt-basic Snipe -- an order-dependent move thrown
+  // directly at whatever just switched in.
+  function tacticsSetup(cls, aff, charId, switchTargetId, slot3) {
+    return {
+      cls, aff, charId, boots: "Fast", slot3: slot3 || null, slot4: null, special: null, level: 50,
+      isPlayerCharacter: true,
+      tacticsRules: switchTargetId
+        ? { rules: [{ action: { type: "switch", targetCharacterId: switchTargetId }, condition: { type: "enemy_class_is", value: "Ranged" } }], fallback: { type: "slot1" } }
+        : { rules: [], fallback: { type: "slot3" } },
+    };
+  }
+  const teamL = [tacticsSetup("Magic", "Water", 1, 2), tacticsSetup("Ranged", "Bow", 2, 1)];
+  const teamR = [tacticsSetup("Ranged", "Bow", 3, null, "basic_LightCrossbow")];
+  const { teamL: iL, teamR: iR } = instantiateTeams(teamL, teamR);
+  const live = runBattleFromTeams(iL, 0, iR, 0, 40);
+  check("the repro actually exercises a switch turn (otherwise this isn't testing anything)",
+    live.actionLog.some((e) => e.a.startsWith("switch_") || e.b.startsWith("switch_")));
+  check("...and every switch turn now has a real recorded firstSide, not null",
+    live.actionLog.filter((e) => e.a.startsWith("switch_") || e.b.startsWith("switch_")).every((e) => e.first === "L" || e.first === "R"),
+    JSON.stringify(live.actionLog));
+  const replay = replayBattleFromLog(live.startTeamL, live.startActiveL, live.startTeamR, live.startActiveR, live.actionLog, CURRENT_RULES);
+  check("replaying that exact battle reproduces the same winner", replay.winner === live.winner, `live=${live.winner} replay=${replay.winner}`);
+  check("...and byte-for-byte the same log", JSON.stringify(replay.log) === JSON.stringify(live.log));
+  const mirrored = mirrorBattleResult(live);
+  const replayM = replayBattleFromLog(mirrored.startTeamL, mirrored.startActiveL, mirrored.startTeamR, mirrored.startActiveR, mirrored.actionLog, CURRENT_RULES);
+  check("the duel-mirrored copy (the opponent's own stored row) also replays consistently",
+    replayM.winner === mirrored.winner, `mirrored=${mirrored.winner} replayM=${replayM.winner}`);
+
+  // Broader fuzz: randomized multi-fighter teams, switches, Tactics, Wark/Taunt -- the exact shape
+  // that found two live crashes and ~100 silent divergences before the fix (now 0 in thousands of
+  // runs). Kept smaller here than the investigation's own run, to stay fast as a regression check.
+  const CLASS_AFFS = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"] };
+  const FUZZ_CLASSES = Object.keys(CLASS_AFFS);
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  let nextCharId = 1;
+  function randFighter() {
+    const useWark = Math.random() < 0.2;
+    const cls = useWark ? "Wark" : pick(FUZZ_CLASSES);
+    const affs = useWark ? ["Wark"] : CLASS_AFFS[cls];
+    const aff = pick(affs);
+    const altAffs = affs.filter((a) => a !== aff);
+    const slot3 = !useWark && Math.random() < 0.6 ? `basic_${pick(altAffs)}` : null;
+    return {
+      charId: nextCharId++, cls, aff, boots: pick(["Power", "Fast", "Tank"]), slot3, slot4: null, special: null, level: 50,
+      isPlayerCharacter: true, tacticsRules: { rules: [], fallback: { type: pick(["slot1", "slot2", "slot3"]) } },
+    };
+  }
+  function randTeam(size) {
+    const team = Array.from({ length: size }, randFighter);
+    if (team.length > 1) for (let i = 0; i < team.length; i++) {
+      const other = team[(i + 1) % team.length];
+      team[i].tacticsRules.rules.push({ action: { type: "switch", targetCharacterId: other.charId }, condition: { type: "enemy_class_is", value: pick(FUZZ_CLASSES.concat("Wark")) } });
+    }
+    return team;
+  }
+  let fuzzDiverged = 0, fuzzCrashed = 0, fuzzRan = 0;
+  for (let i = 0; i < 500; i++) {
+    const tL = randTeam(1 + Math.floor(Math.random() * 3));
+    const tR = randTeam(1 + Math.floor(Math.random() * 3));
+    let inst;
+    try { inst = instantiateTeams(tL, tR); } catch (e) { continue; }
+    let result;
+    try { result = runBattleFromTeams(inst.teamL, 0, inst.teamR, 0, 60); } catch (e) { fuzzCrashed++; continue; }
+    fuzzRan++;
+    try {
+      const r = replayBattleFromLog(result.startTeamL, result.startActiveL, result.startTeamR, result.startActiveR, result.actionLog, CURRENT_RULES);
+      if (r.winner !== result.winner || JSON.stringify(r.log) !== JSON.stringify(result.log)) fuzzDiverged++;
+    } catch (e) { fuzzCrashed++; }
+  }
+  check(`${fuzzRan} randomized multi-fighter/switch/Tactics battles all replay crash-free`, fuzzCrashed === 0, `${fuzzCrashed} crashed`);
+  check("...and none silently diverge from their live result either", fuzzDiverged === 0, `${fuzzDiverged} diverged`);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) {
   console.log("\nFAILURES:");

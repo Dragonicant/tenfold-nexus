@@ -153,7 +153,8 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
     newActiveL = actionL.targetIndex; newActiveR = actionR.targetIndex;
     preLog.push(`L switches to ${teamL[newActiveL].aff}.`);
     preLog.push(`R switches to ${teamR[newActiveR].aff}.`);
-    return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR) };
+    // Both sides switch -- nobody attacks, so there's genuinely no turn order to report.
+    return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR), firstSide: null };
   }
 
   let effL = actionL, effR = actionR;
@@ -168,7 +169,7 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
       leaveField(teamL, activeL, teamR, activeR);
       newActiveL = actionL.targetIndex;
       preLog.push(`L switches to ${teamL[newActiveL].aff} anyway.`);
-      return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR) };
+      return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR), firstSide: hit.leftFirst ? "L" : "R" };
     }
     leaveField(teamL, activeL, teamR, activeR);
     rightFighter = teamR[activeR]; // a grapple ending changes the opponent too
@@ -185,7 +186,7 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
       leaveField(teamR, activeR, teamL, activeL);
       newActiveR = actionR.targetIndex;
       preLog.push(`R switches to ${teamR[newActiveR].aff} anyway.`);
-      return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR) };
+      return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR), firstSide: hit.leftFirst ? "L" : "R" };
     }
     leaveField(teamR, activeR, teamL, activeL);
     leftFighter = teamL[activeL]; // a grapple ending changes the opponent too
@@ -195,6 +196,18 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
     effR = NO_OP;
   }
 
+  // The mid-turn PREVIEW (the half-turn snapshot a live manual battle shows before the second
+  // fighter's response) genuinely has no well-defined shape on a switch turn -- see the comment
+  // above on onHalfway -- so it stays off there, unchanged. But resolveTurnHarness always returns
+  // `leftFirst` directly regardless of whether onMidTurn fired (see harness.js), and a switch
+  // turn still resolves a REAL, potentially order-dependent attack (the non-switching side keeps
+  // attacking the fighter that just switched in -- Snipe's "+40% if first", First/Second-strike
+  // basics, etc. all still apply). Recording that outcome's real firstSide below (not just when
+  // the preview happens to be wired up) is what makes a switch turn replay deterministically --
+  // omitting it here was exactly the bug behind "X is not a valid alt-basic for class Y" replay
+  // crashes: an unrecorded coin-flip on a switch turn could re-roll differently on replay, change
+  // who won that order-dependent exchange, and cascade into a completely different active fighter
+  // by the time a LATER turn's stored action id gets resolved.
   const midTurnHandler = onHalfway && !leftSwitching && !rightSwitching
     ? (mid) => {
         const midTeamL = teamL.map((f, i) => (i === activeL ? mid.left : f));
@@ -205,7 +218,7 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
   const result = resolveTurnHarness(leftFighter, rightFighter, effL, effR, turnNum, midTurnHandler, forcedFirstSide);
   const fullLog = leftSwitching || rightSwitching ? [...preLog, ...result.turnLog.slice(1)] : result.turnLog;
   teamL[newActiveL] = result.left; teamR[newActiveR] = result.right;
-  return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: fullLog, winner: teamWinner(teamL, teamR) };
+  return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: fullLog, winner: teamWinner(teamL, teamR), firstSide: result.leftFirst ? "L" : "R" };
 }
 
 function teamStatusLine(team, activeIdx, label) {

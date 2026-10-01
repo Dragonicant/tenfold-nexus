@@ -204,7 +204,10 @@ function runBattleFromTeams(teamL, activeL, teamR, activeR, maxTurns = 60) {
     const B = chooseAction(teamR[activeR], activeR, teamR, teamL[activeL], teamL);
     let mid = null;
     const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn, (m) => { mid = m; });
-    const entry = { a: A.id, b: B.id, first: mid ? mid.firstSide : null, switchL: null, switchR: null };
+    // resolveTeamTurn's own firstSide (always correct, switch turns included -- see its comment)
+    // is what actionLog needs for replay determinism; `mid.firstSide` (when it fires) is always
+    // the same value, just also carries the half-turn preview snapshot the live UI wants.
+    const entry = { a: A.id, b: B.id, first: result.firstSide, switchL: null, switchR: null };
     actionLog.push(entry);
     const half = mid ? {
       firstSide: mid.firstSide, log: mid.logSoFar,
