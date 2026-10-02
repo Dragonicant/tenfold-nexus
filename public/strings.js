@@ -114,6 +114,8 @@ const STRINGS = {
       ranged: "Ranged Tokens",
     },
     restoringSession: "Restoring your session…",
+    restoreFailed: "Couldn't reach the game just now (too many requests, or a connection problem). You are still logged in.",
+    restoreRetry: "Try again",
     couldntLoadRoster: "Couldn't load your roster.",
     couldntLoadHistory: "Couldn't load battle history.",
   },

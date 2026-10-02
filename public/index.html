@@ -4950,8 +4950,15 @@ async function boot() {
   } catch (e) {
     // Mid-update (the overlay is up and will reload the page): the login is fine, keep it.
     if (updatingOverlayShown) return;
-    localStorage.removeItem(TOKEN_KEY);
-    renderAuthScreen("login");
+    // Only a real 401 means the login is gone (api() has already shown the "expired" notice for it).
+    // Anything else -- a rate limit, a server hiccup, no connection -- says nothing about the login, so
+    // it stays saved and the player gets a retry instead of being signed out.
+    if (e.status === 401) { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); return; }
+    const root = document.getElementById("root");
+    root.innerHTML = "";
+    const retry = el("button", {}, STRINGS.dashboard.restoreRetry);
+    retry.addEventListener("click", () => { root.innerHTML = ""; boot(); });
+    root.appendChild(el("div", { class: "notice-box" }, [el("p", {}, STRINGS.dashboard.restoreFailed), retry]));
   }
 }
 

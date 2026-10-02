@@ -12,7 +12,7 @@ function check(name, cond, detail) {
   if (cond) { passed++; } else { failed++; console.log(`FAIL: ${name}${detail ? " -- " + detail : ""}`); }
 }
 
-function newPage(presetLocalStorage) {
+function newPage(presetLocalStorage, fetchOverride) {
   const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
   const dom = new JSDOM(html, {
     runScripts: "dangerously",
@@ -29,7 +29,7 @@ function newPage(presetLocalStorage) {
     // ever see it. beforeParse fires on the window before any parsing/script execution starts,
     // which is the only point pre-seeded state actually arrives in time.
     beforeParse(window) {
-      window.fetch = (url, opts) => fetch(new URL(url, BASE), opts);
+      window.fetch = fetchOverride || ((url, opts) => fetch(new URL(url, BASE), opts));
       if (presetLocalStorage) for (const [k, v] of Object.entries(presetLocalStorage)) window.localStorage.setItem(k, v);
     },
   });
@@ -223,6 +223,29 @@ async function testSessionRestoresOnFreshPageLoad(uniqueName) {
 // The picker's Lock in for the two other paths it serves: a Wark first pick (Wark is picked from the
 // chart's center, not a class ring) and recruiting a second fighter from the dashboard (the
 // cancelable picker). Both go through the same Lock in handler that once broke every signup.
+// A rate-limited (429) or otherwise failing /me on page load must NOT sign the player out: the login
+// is untouched, and they get a retry. (It used to wipe the token on ANY error, so a player who had
+// just tripped the rate limit spam-clicking was logged out by the reload.)
+async function testBootErrorKeepsLogin() {
+  let meCalls = 0;
+  const stub = (url) => {
+    if (String(url).endsWith("/me")) {
+      meCalls++;
+      return Promise.resolve(new Response(JSON.stringify({ error: "Too many requests" }), { status: meCalls === 1 ? 429 : 500, headers: { "Content-Type": "application/json" } }));
+    }
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  };
+  const dom = newPage({ pbbg_token: "some-saved-token" }, stub);
+  const { document } = dom.window;
+  const shown = await waitFor(() => document.querySelector(".notice-box button"));
+  check("a failing /me on page load shows a retry instead of the login form", !!shown && !document.getElementById("username"));
+  check("...and the saved login is kept", dom.window.localStorage.getItem("pbbg_token") === "some-saved-token");
+  document.querySelector(".notice-box button").click();
+  await wait(100);
+  check("Try again re-asks the server (and still doesn't sign out on another failure)", meCalls === 2 && dom.window.localStorage.getItem("pbbg_token") === "some-saved-token");
+  dom.window.close();
+}
+
 async function testWarkFirstPickAndRecruit() {
   const api = (p, token, body) => fetch(new URL(p, BASE), { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.json());
   const signup = await api("/signup", null, { username: testName("warkpick"), password: "hunter22" });
@@ -272,6 +295,7 @@ async function main() {
   await testPasswordShowHideToggle();
   await testModeToggleBetweenLoginAndSignup();
   await testSessionRestoresOnFreshPageLoad(uniqueName);
+  await testBootErrorKeepsLogin();
   await testWarkFirstPickAndRecruit();
 
   console.log(`\n${passed} passed, ${failed} failed`);

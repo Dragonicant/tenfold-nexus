@@ -76,9 +76,9 @@ app.use((req, res, next) => {
 // A first, looser per-connection limit on EVERY request, pages and static files included: the
 // main API limit further down sits after them, and a page load is the most expensive thing an
 // anonymous caller can ask for (read + gzip the whole page), so a loop fetching "/" could otherwise
-// keep the CPU busy on its own. 600 a minute is far above a player reloading (~15 files a load)
+// keep the CPU busy on its own. 1200 a minute is far above a player reloading (~15 files a load)
 // on top of the dashboard's own polling. See rateLimiter below.
-app.use(rateLimiter({ name: "everything", windowMs: 60_000, max: 600 }));
+app.use(rateLimiter({ name: "everything", windowMs: 60_000, max: 1200 }));
 // gzip/deflate every response over ~1KB (compression's own default threshold) -- JSON API
 // responses and the static JS/HTML below all compress well (repetitive keys, plain text), and
 // this is the origin-to-Cloudflare-Tunnel leg specifically, which Cloudflare's own automatic
@@ -181,6 +181,7 @@ function rateLimiter({ name = "unnamed", windowMs, max, message }) {
     entry.count += 1;
     if (entry.count > max) {
       diag.count(`ratelimit.${name}`);
+      res.set("Retry-After", String(Math.max(1, Math.ceil((entry.resetAt - now) / 1000))));
       return res.status(429).json({ error: message || "Too many requests -- try again in a bit" });
     }
     next();
@@ -188,8 +189,9 @@ function rateLimiter({ name = "unnamed", windowMs, max, message }) {
 }
 // Generous -- sized to comfortably clear the client's own steady-state polling (chat every 3s,
 // the ladder-streak decision box every 5s, each firing 1-3 requests) even across a few open tabs,
-// while still catching a runaway script or scraper. Applied to everything.
-app.use(rateLimiter({ name: "api", windowMs: 60_000, max: 300 }));
+// and a player spam-clicking actions (each one is a POST plus a 3-4 request refresh), while still catching
+// a runaway script or scraper. Applied to everything.
+app.use(rateLimiter({ name: "api", windowMs: 60_000, max: 600 }));
 // Requests currently being handled -- the offline catch-up worker (see runOfflineCatchupWorker) only
 // runs while this is 0. Registered before every route so it sees all of them.
 let inFlightRequests = 0;

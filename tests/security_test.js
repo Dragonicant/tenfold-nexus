@@ -173,8 +173,8 @@ async function main() {
   {
     const ip = `203.0.113.${Math.floor(Math.random() * 250) + 1}`; // documentation range
     const statuses = [];
-    for (let k = 0; k < 610; k++) statuses.push((await fetch(BASE + "/health", { headers: { "cf-connecting-ip": ip } })).status);
-    check("a loop hitting a non-API route gets cut off after 600 a minute", statuses.slice(0, 600).every((s) => s === 200) && statuses.slice(600).every((s) => s === 429), `${statuses.filter((s) => s === 429).length} refused`);
+    for (let k = 0; k < 1210; k++) statuses.push((await fetch(BASE + "/health", { headers: { "cf-connecting-ip": ip } })).status);
+    check("a loop hitting a non-API route gets cut off after 1200 a minute", statuses.slice(0, 1200).every((s) => s === 200) && statuses.slice(1200).every((s) => s === 429), `${statuses.filter((s) => s === 429).length} refused, first at ${statuses.indexOf(429)}`);
   }
 
   // ---- Chat history: an old or made-up sinceId can't page back past the newest messages ----
