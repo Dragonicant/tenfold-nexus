@@ -352,3 +352,21 @@ CREATE TABLE IF NOT EXISTS arena_fights (
 CREATE INDEX IF NOT EXISTS idx_arena_fights_day_status ON arena_fights(day, status);
 CREATE INDEX IF NOT EXISTS idx_arena_fights_a ON arena_fights(a_user_id);
 CREATE INDEX IF NOT EXISTS idx_arena_fights_b ON arena_fights(b_user_id);
+
+-- ---- Automation signals (automation.js): per-account, per-UTC-day counts of player-initiated actions.
+-- Informational only -- read by the admin panel, never used to block or penalise anyone. No IP address,
+-- browser string or message text. `hours` is a 24-bit mask of the UTC hours with an action; gap_* are the
+-- count, sum and sum of squares (seconds) of the gaps between actions within a burst; cats_json counts
+-- actions by kind. Rows older than 30 days are deleted, and with the account.
+CREATE TABLE IF NOT EXISTS automation_days (
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  hours INTEGER NOT NULL DEFAULT 0,
+  actions INTEGER NOT NULL DEFAULT 0,
+  gap_n INTEGER NOT NULL DEFAULT 0,
+  gap_sum REAL NOT NULL DEFAULT 0,
+  gap_sumsq REAL NOT NULL DEFAULT 0,
+  fast_gaps INTEGER NOT NULL DEFAULT 0,
+  cats_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (user_id, day)
+);

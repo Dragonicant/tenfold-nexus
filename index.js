@@ -19,6 +19,7 @@ const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS,
 const duelChallenges = require("./duelChallenges.js");
 const duelBattles = require("./duelBattles.js");
 const { createArena } = require("./arena.js");
+const { createAutomation } = require("./automation.js");
 const { ARENA_MIN_TIER, SNAPSHOT_HOUR_UTC, REPLAY_KEEP_DAYS: ARENA_REPLAY_KEEP_DAYS } = require("./game/pvpLeague.js");
 const { bossTeamFor } = require("./game/bosses.js");
 const { CURRENT_RULES } = require("./game/scenario.js");
@@ -29,6 +30,7 @@ const manualBattle = require("./game/manualBattle.js");
 const { COIN_LADDER_MIN_TIER, COIN_LADDERS, coinPayout, tokenCost, generateCoinLadderTeam } = require("./game/coinLadders.js");
 
 const app = express();
+let automation = null; // set below, once the database helpers exist (see createAutomation)
 // Cloudflare (a Tunnel or a plain proxy) terminates the real client connection -- without this,
 // every request arrives from the tunnel's own local endpoint, so req.ip would be the same value
 // for every visitor and rateLimiter below would rate-limit the whole site as one client instead
@@ -192,6 +194,12 @@ function rateLimiter({ name = "unnamed", windowMs, max, message }) {
 // and a player spam-clicking actions (each one is a POST plus a 3-4 request refresh), while still catching
 // a runaway script or scraper. Applied to everything.
 app.use(rateLimiter({ name: "api", windowMs: 60_000, max: 600 }));
+// Counts each player's own actions (see automation.js) once the response is out. req.userId is only set by
+// requireAuth inside the route, so this has to look at it after the fact.
+app.use((req, res, next) => {
+  res.on("finish", () => { if (req.userId && res.statusCode < 400 && automation) automation.note(req.userId, req.method, req.path); });
+  next();
+});
 // Requests currently being handled -- the offline catch-up worker (see runOfflineCatchupWorker) only
 // runs while this is 0. Registered before every route so it sees all of them.
 let inFlightRequests = 0;
@@ -421,6 +429,7 @@ app.get("/admin/health-report", requireAdmin, (req, res) => {
   res.setHeader("Content-Disposition", `attachment; filename="tenfold-health-${nowIso.slice(0, 19).replace(/[:T]/g, "-")}.json"`);
   res.json({
     generatedAt: nowIso,
+    automation: (() => { const r = automation.report(Date.now()); return { flaggedCount: r.flaggedCount, accountsTracked: r.accountsTracked, mix: r.mix, flaggedIds: r.accounts.filter((a) => a.flagged).map((a) => a.userId) }; })(),
     server: {
       uptimeSec: Math.floor((Date.now() - serverStartedAt) / 1000), startedAt: new Date(serverStartedAt).toISOString(),
       pid: process.pid, node: process.version, env: process.env.NODE_ENV || "development",
@@ -526,6 +535,11 @@ function gameplaySummary() {
 const PLAYER_LIST_FIELDS = "id, username, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, cooldown_ends_at, created_at";
 const PLAYER_DETAIL_FIELDS = PLAYER_LIST_FIELDS + ", queued_action_json, repeat_notice, ladder_policy, ladder_policy_depth, unlocked_policy_tier, must_rename, previous_username";
 
+// Possible automation (automation.js): who the activity signals point at, and which kinds of action flagged accounts
+// do compared with everyone. Informational -- nothing is done to any account.
+app.get("/admin/automation", requireAdmin, (req, res) => {
+  res.json(automation.report(Date.now(), (id) => (get("SELECT username FROM users WHERE id = ?", [id]) || {}).username || null));
+});
 app.get("/admin/players", requireAdmin, (req, res) => {
   const q = `%${(req.query.q || "").trim()}%`;
   const rows = all(
@@ -1923,6 +1937,9 @@ function arenaTeamSetup(userId, teamId) {
   return setups;
 }
 const arena = createArena({ get, all, run, transaction, buildSetup: arenaTeamSetup });
+automation = createAutomation({ run, get, all, transaction });
+setInterval(() => { try { automation.flush(); } catch (e) { console.error("[automation]", e); } }, 60_000).unref();
+setInterval(() => { try { automation.prune(); } catch (e) { console.error("[automation]", e); } }, 6 * 60 * 60_000).unref();
 const ARENA_FIGHTS_PER_TICK = 10;
 setInterval(() => {
   try { arena.tick(Date.now(), { limit: ARENA_FIGHTS_PER_TICK }); }
@@ -2920,6 +2937,14 @@ function deleteAccountData(userId) {
 
   const goneChatIds = all("SELECT id FROM chat_messages WHERE user_id = ? OR subject_a_id = ? OR subject_b_id = ?", [userId, userId, userId]).map((r) => r.id);
   transaction(() => {
+    // The daily Arena (arena.js): entry, rating, check result, frozen teams and every fight they were in. Those fights
+    // hold both players' names inside the stored replay, so they go for the opponent too (replays are kept only a few days).
+    run("DELETE FROM arena_entries WHERE user_id = ?", [userId]);
+    run("DELETE FROM arena_ratings WHERE user_id = ?", [userId]);
+    run("DELETE FROM arena_checks WHERE user_id = ?", [userId]);
+    run("DELETE FROM arena_snapshots WHERE user_id = ?", [userId]);
+    run("DELETE FROM arena_fights WHERE a_user_id = ? OR b_user_id = ?", [userId, userId]);
+    run("DELETE FROM automation_days WHERE user_id = ?", [userId]);
     run("DELETE FROM ladder_streaks WHERE user_id = ?", [userId]);
     run("DELETE FROM boss_clears WHERE user_id = ?", [userId]);
     run("DELETE FROM teams WHERE user_id = ?", [userId]);
@@ -3096,6 +3121,7 @@ if (require.main === module) {
   function shutdown(signal) {
     console.log(`${signal} received -- closing server`);
     server.close(async () => {
+      try { if (automation) automation.flush(); } catch { /* best effort */ }
       diag.stop(); // writes the buffered log lines and gameplay totals before the database closes
       await checkpointWorker.terminate(); // so the final checkpoint below never waits on its connection
       // Folds the WAL file back into game.db (see db.js's own PRAGMA journal_mode comment) so a

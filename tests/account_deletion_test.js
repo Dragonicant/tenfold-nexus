@@ -70,6 +70,15 @@ async function main() {
   check("A has at least one character before deletion", all("SELECT * FROM characters WHERE user_id = ?", [userA.id]).length > 0);
   check("A has at least one chat message before deletion", all("SELECT * FROM chat_messages WHERE user_id = ?", [userA.id]).length > 0);
 
+  // The daily Arena and the automation counters also hold this account's data (and the Arena rows reference users, so
+  // forgetting them would make the delete itself fail).
+  run("INSERT INTO arena_entries (user_id, team_id) VALUES (?, 1)", [userA.id]);
+  run("INSERT INTO arena_ratings (user_id, rating, wins, losses, draws) VALUES (?, 1010, 1, 0, 0), (?, 990, 0, 1, 0)", [userA.id, userB.id]);
+  run("INSERT INTO arena_checks (user_id, day, ok, problem, checked_at) VALUES (?, '2026-10-01', 1, NULL, '2026-10-01T00:00:00Z')", [userA.id]);
+  run("INSERT INTO arena_snapshots (day, user_id, rating, setup_json) VALUES ('2026-10-01', ?, 1000, '[]')", [userA.id]);
+  run("INSERT INTO arena_fights (day, a_user_id, b_user_id, status, winner, turn_log_json) VALUES ('2026-10-01', ?, ?, 'done', 'L', '{}')", [userA.id, userB.id]);
+  run("INSERT INTO automation_days (user_id, day, hours, actions) VALUES (?, '2026-10-01', 3, 5)", [userA.id]);
+
   // --- Wrong password is rejected, and nothing is touched ---
   const wrongPw = await api(tokenA, "/account/delete", { method: "POST", body: JSON.stringify({ password: "not the real password" }) });
   check("Wrong password on delete is rejected (401)", wrongPw.status === 401, JSON.stringify(wrongPw.data));
@@ -86,6 +95,12 @@ async function main() {
   check("B's copy of the duel survives, unlinked from A", all("SELECT * FROM battles WHERE user_id = ? AND opponent_kind = 'pvp_user'", [userB.id]).length > 0 && all("SELECT * FROM battles WHERE opponent_user_id = ?", [userA.id]).length === 0);
   check("Duel announcements naming A are gone", all("SELECT * FROM chat_messages WHERE subject_a_id = ? OR subject_b_id = ?", [userA.id, userA.id]).length === 0);
   check("User A's market orders are gone", all("SELECT * FROM market_orders WHERE user_id = ?", [userA.id]).length === 0);
+
+  check("User A's Arena entry, rating, check, frozen team and fights are gone",
+    ["arena_entries", "arena_ratings", "arena_checks", "arena_snapshots"].every((t) => all(`SELECT 1 FROM ${t} WHERE user_id = ?`, [userA.id]).length === 0)
+    && all("SELECT 1 FROM arena_fights WHERE a_user_id = ? OR b_user_id = ?", [userA.id, userA.id]).length === 0);
+  check("User A's automation counters are gone", all("SELECT 1 FROM automation_days WHERE user_id = ?", [userA.id]).length === 0);
+  check("B's own Arena rating survives A's deletion", all("SELECT 1 FROM arena_ratings WHERE user_id = ?", [userB.id]).length === 1);
 
   // --- The shared trade record (also B's legitimate data) must survive intact ---
   const tradeAfter = get("SELECT * FROM market_trades WHERE id = ?", [tradeBefore.id]);
@@ -119,6 +134,7 @@ async function main() {
   check("The opponent sees the duel as won by forfeit, not stuck", oppView.status === 200 && oppView.data.state.finished && oppView.data.state.winner === "L" && oppView.data.state.forfeit === "opponent", JSON.stringify(oppView.data));
   check("The opponent's copy of that duel survives, unlinked", all("SELECT * FROM battles WHERE user_id = ? AND opponent_kind = 'pvp_user'", [userD.id]).length === 1 && all("SELECT * FROM battles WHERE opponent_user_id = ?", [userC.id]).length === 0);
   await api(tokenD, "/account/delete", { method: "POST", body: JSON.stringify({ password: "password123" }) });
+  run("DELETE FROM arena_ratings WHERE user_id = ?", [userB.id]); // B (this test's own account) is cleaned up by the suite's own conventions
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exitCode = failed ? 1 : 0;

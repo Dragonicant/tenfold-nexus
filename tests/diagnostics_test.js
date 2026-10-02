@@ -72,6 +72,11 @@ async function main() {
     check("a report's stack is trimmed to 2000 characters", !!mine && mine.stack.length === 2000);
     check("a report's message is trimmed to 500 characters", report.clientErrors.some((c) => c.message === "m".repeat(500)));
     check("a report records the browser", !!mine && typeof mine.browser === "string");
+    check("the report summarises the automation signals (counts and numeric ids only)", report.automation && typeof report.automation.flaggedCount === "number" && Array.isArray(report.automation.flaggedIds) && report.automation.mix && "flagged" in report.automation.mix, JSON.stringify(report.automation));
+    check("the automation panel's own data needs the admin token", (await fetch(`${BASE}/admin/automation`)).status === 403);
+    const autoRes = await fetch(`${BASE}/admin/automation`, { headers: A });
+    const auto = await autoRes.json();
+    check("...and with it lists thresholds, counts and accounts", autoRes.status === 200 && auto.thresholds && Array.isArray(auto.accounts) && typeof auto.accountsTracked === "number", JSON.stringify(auto).slice(0, 200));
     check("the report has persisted and gameplay sections", report.persisted && report.gameplay, Object.keys(report).join());
     check("persisted browser errors include this run's", report.persisted.clientErrors.some((e) => e.message === `${marker} anon`));
     check("the server's start is in the persisted log", report.persisted.serverStartsAndStops.some((e) => e.type === "server-start"));

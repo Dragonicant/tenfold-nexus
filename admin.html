@@ -103,6 +103,7 @@
     <button id="tab-btn-health" class="active">Server Health</button>
     <button id="tab-btn-players">Players</button>
     <button id="tab-btn-chat">Chat</button>
+    <button id="tab-btn-automation">Automation</button>
   </nav>
   <main>
 
@@ -176,6 +177,19 @@
       </div>
     </div>
 
+    <div id="tab-automation" class="tab-panel">
+      <div class="panel">
+        <h3>Possible automation (last 7 days)</h3>
+        <p class="meta" id="automation-meta">Loading&hellip;</p>
+        <p class="meta">Informational only. The score reflects how many hours of the day an account acts in, how many actions it takes, and how even the timing is. It does not use IP addresses or browsers, and nothing is done to any account.</p>
+        <div class="scroll-list" id="automation-list"></div>
+      </div>
+      <div class="panel" style="margin-top:14px">
+        <h3>What flagged accounts do, next to everyone</h3>
+        <div id="automation-mix"></div>
+      </div>
+    </div>
+
   </main>
 </div>
 
@@ -230,6 +244,7 @@ const tabs = {
   health: { btn: document.getElementById("tab-btn-health"), panel: document.getElementById("tab-health") },
   players: { btn: document.getElementById("tab-btn-players"), panel: document.getElementById("tab-players") },
   chat: { btn: document.getElementById("tab-btn-chat"), panel: document.getElementById("tab-chat") },
+  automation: { btn: document.getElementById("tab-btn-automation"), panel: document.getElementById("tab-automation") },
 };
 function showTab(name) {
   for (const key in tabs) {
@@ -238,10 +253,33 @@ function showTab(name) {
   }
   if (name === "players" && !playersLoadedOnce) loadPlayers();
   if (name === "chat") loadChat();
+  if (name === "automation") loadAutomation();
 }
 tabs.health.btn.onclick = () => showTab("health");
 tabs.players.btn.onclick = () => showTab("players");
 tabs.chat.btn.onclick = () => showTab("chat");
+tabs.automation.btn.onclick = () => showTab("automation");
+
+// ==================== Automation tab: informational signals only ====================
+async function loadAutomation() {
+  const meta = document.getElementById("automation-meta"), list = document.getElementById("automation-list"), mixBox = document.getElementById("automation-mix");
+  try {
+    const res = await authedFetch("/admin/automation");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const r = await res.json();
+    meta.textContent = `${r.accountsTracked} accounts tracked, ${r.flaggedCount} flagged (a day scoring ${r.thresholds.flagDayScore}+ on ${r.thresholds.flagDaysNeeded} or more of the last ${r.thresholds.windowDays} days).`;
+    if (!r.accounts.length) list.innerHTML = '<div class="empty">Nobody is at or above the watch score (' + r.thresholds.watchScore + ') yet.</div>';
+    else list.innerHTML = `<table><thead><tr><th>Player</th><th>Score</th><th></th><th>Why</th><th>Mostly</th></tr></thead><tbody>${r.accounts.map((a) => {
+      const top = Object.entries(a.cats).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([c, n]) => `${c} ${Math.round((n / a.actions) * 100)}%`).join(", ");
+      return `<tr><td>${esc(a.username || "#" + a.userId)} <span class="meta">#${a.userId}</span></td><td><b>${a.score}</b></td><td>${a.flagged ? '<span class="badge" style="color:#fbbf24;border-color:#fbbf24">flagged</span>' : ""}</td><td>${esc(a.reasons.join("; ") || "—")}</td><td>${esc(top)}</td></tr>`;
+    }).join("")}</tbody></table>`;
+    const kinds = [...new Set([...Object.keys(r.mix.flagged), ...Object.keys(r.mix.everyone)])];
+    mixBox.innerHTML = kinds.length ? `<table><thead><tr><th>Kind of action</th><th>Flagged accounts</th><th>Everyone</th></tr></thead><tbody>${kinds.map((k) => `<tr><td>${esc(k)}</td><td>${r.mix.flagged[k] ?? 0}%</td><td>${r.mix.everyone[k] ?? 0}%</td></tr>`).join("")}</tbody></table>` : '<div class="empty">No activity recorded yet.</div>';
+  } catch (e) {
+    meta.textContent = "";
+    list.innerHTML = `<div class="empty">Couldn't load automation signals (${esc(e.message)}).</div>`;
+  }
+}
 
 // ==================== Chat tab: read + delete messages ====================
 async function loadChat() {
