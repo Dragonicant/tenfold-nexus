@@ -104,6 +104,10 @@
 
   .tx-canvas { display:flex; flex-direction:column; gap:14px; min-width:0; }
   .tx-hat { background:var(--tx-accent); color:#0a0a0a; font-weight:800; padding:10px 18px; border-radius:18px 18px 6px 6px; align-self:flex-start; box-shadow:4px 4px 0 rgba(0,0,0,.4); }
+  .tx-hat-row { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; }
+  .tx-matchups { text-align:right; font-size:12px; line-height:1.5; color:var(--tx-muted); }
+  .tx-matchup-label { margin-right:6px; text-transform:uppercase; letter-spacing:.06em; font-size:10px; font-weight:700; }
+  .tx-aff { font-weight:700; }
   .tx-rule { box-shadow:4px 4px 0 rgba(0,0,0,.4); border-radius:10px; overflow:hidden; }
   .tx-rule-head, .tx-rule-mouth, .tx-rule-foot { background:#caa23a; border:3px solid #93701f; }
   .tx-rule-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; border-bottom:none; border-radius:10px 10px 0 0; padding:8px 12px; }
@@ -511,6 +515,20 @@
       return isConfirming ? [btn, confirmStrip(label, cost, buyBody)] : [btn];
     }
 
+    // What this fighter's affinity is strong against / weak to, right-aligned beside the "When X fights..." hat.
+    // Read from typechart.js's chart (the same one the character picker draws); Wark has no matchups.
+    function buildMatchups(c) {
+      const box = el("div", { class: "tx-matchups" });
+      if (c.aff === "Wark" || !TC_BEATS[c.aff]) { box.appendChild(el("div", { class: "tx-matchup-line" }, S.warkMatchups)); return box; }
+      const nameOf = (aff) => el("span", { class: "tx-aff", style: `color:${TC_AFFINITY_COLOR[aff] || "inherit"}` }, (typeof AFFINITY_LABEL !== "undefined" && AFFINITY_LABEL[aff]) || aff);
+      const line = (label, affs) => el("div", { class: "tx-matchup-line" }, [el("span", { class: "tx-matchup-label" }, label), ...affs.flatMap((a, i) => (i ? [", ", nameOf(a)] : [nameOf(a)]))]);
+      const strong = [TC_BEATS[c.aff].inClass, TC_BEATS[c.aff].crossClass];
+      const weak = [TC_WEAKNESS[c.aff].inClass, TC_WEAKNESS[c.aff].crossClass];
+      box.appendChild(line(S.strongAgainstLabel, strong));
+      box.appendChild(line(S.weakToLabel, weak));
+      return box;
+    }
+
     function buildCanvas(c) {
       const wrap = el("div", { class: "tx-canvas" });
       if (!c) {
@@ -518,7 +536,10 @@
         return wrap;
       }
       const d = draft();
-      wrap.appendChild(el("div", { class: "tx-hat" }, S.hatLabel(STRINGS.roster.characterName(c))));
+      wrap.appendChild(el("div", { class: "tx-hat-row" }, [
+        el("div", { class: "tx-hat" }, S.hatLabel(STRINGS.roster.characterName(c))),
+        buildMatchups(c),
+      ]));
       wrap.appendChild(el("div", { class: "tx-note" }, S.editorHint));
 
       d.rules.forEach((rule, i) => {
