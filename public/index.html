@@ -1915,7 +1915,23 @@ function renderDashboard(user) {
   queueFallbackSelect.addEventListener("change", () => {
     const v = queueFallbackSelect.value;
     const [kind, cls] = v.includes(":") ? v.split(":") : [v, null];
-    queueFallback = v ? { kind, cls, teamId: null } : null;
+    queueFallback = v ? { kind, cls, teamId: queueFallback ? queueFallback.teamId : null } : null; // changing the action keeps the chosen team
+    renderFallbackTeamSelect();
+    saveQueueDebounced();
+  });
+  // The fallback's own team picker, right after its action: same options and meaning as a queue step's
+  // (the saved team switched to before it fires, or whatever's active). Only shown once a fallback is chosen.
+  const queueFallbackTeamSelect = el("select", { class: "queue-team-select" }, []);
+  const queueFallbackTeamField = el("label", { class: "queue-inline-field" }, [STRINGS.repeatQueue.teamInlineLabel, queueFallbackTeamSelect]);
+  function renderFallbackTeamSelect() {
+    queueFallbackTeamSelect.innerHTML = "";
+    for (const o of teamSelectOptions()) queueFallbackTeamSelect.appendChild(o);
+    queueFallbackTeamSelect.value = queueFallback && queueFallback.teamId ? String(queueFallback.teamId) : "";
+    queueFallbackTeamField.style.display = queueFallback ? "" : "none";
+  }
+  queueFallbackTeamSelect.addEventListener("change", () => {
+    if (!queueFallback) return;
+    queueFallback.teamId = queueFallbackTeamSelect.value ? Number(queueFallbackTeamSelect.value) : null;
     saveQueueDebounced();
   });
   // Built fresh from queueTeams every time -- a team can be renamed/added/removed between opens (or
@@ -2128,6 +2144,7 @@ function renderDashboard(user) {
     queueRunCount = repeat ? repeat.runCount : 0;
     queueFallback = repeat && repeat.fallback ? { kind: repeat.fallback.kind, cls: repeat.fallback.cls, teamId: repeat.fallback.teamId || null } : null;
     queueFallbackSelect.value = queueFallback ? `${queueFallback.kind}${queueFallback.cls ? ":" + queueFallback.cls : ""}` : "";
+    renderFallbackTeamSelect();
     renderQueueList();
   }
   queueBody.append(
@@ -3248,6 +3265,7 @@ function renderDashboard(user) {
     el("div", { class: "queue-fallback-row" }, [
       el("label", {}, STRINGS.repeatQueue.fallbackLabel),
       queueFallbackSelect,
+      queueFallbackTeamField,
     ]),
     el("p", { class: "hint queue-fallback-hint" }, STRINGS.repeatQueue.fallbackHint),
     el("p", { class: "offline-timer-stat" }, STRINGS.settings.offlineTimerStat),
@@ -4365,6 +4383,7 @@ function renderDashboard(user) {
     if (view === "market") refreshMarket().catch(() => {});
     if (view === "leaderboard") refreshLeaderboard().catch(() => {});
     if (view === "arena") refreshArena().catch(() => {});
+    if (view === "settings") refreshQueueTeams().then(renderFallbackTeamSelect); // the team list may have changed since the last open
     if (view === "ladders") refreshPolicies().catch(() => {});
     if (view === "tactics") tacticsScreen.refresh().catch(() => {});
     if (view === "duel") refreshDuels().catch(() => {});
