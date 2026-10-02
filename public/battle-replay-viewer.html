@@ -181,6 +181,7 @@
       <div class="names" id="matchup-names"></div>
       <div class="winner-tag" id="winner-tag"></div>
     </div>
+    <div class="hint" id="fair-fight-note" style="display:none"></div>
 
     <div class="fighters-grid">
       <div class="side-panel left" id="panel-left"></div>
@@ -462,6 +463,9 @@ function renderSide(side, panelId, isRight, prevSide) {
 function render() {
   const step = steps[currentIndex];
   document.getElementById("matchup-names").textContent = battleData.title;
+  const fairBanner = document.getElementById("fair-fight-note");
+  fairBanner.textContent = STRINGS.replay.fairFightNote;
+  fairBanner.style.display = battleData.initial && battleData.initial.left && battleData.initial.left.fairFight ? "" : "none";
   const isLastStep = currentIndex === steps.length - 1;
   const winnerTag = document.getElementById("winner-tag");
   if (isLastStep) {

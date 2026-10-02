@@ -48,14 +48,18 @@ function statusTagsFor(fighter) {
 }
 function snapshotSide(team, activeIdx) {
   const active = team[activeIdx];
+  // Under Fair Fight levels play no part in the fight, so they're left out of what a replay shows
+  // (and the replay is told Fair Fight was on, so it can say so).
+  const fair = !!active.fairFight;
   return {
+    fairFight: fair,
     active: {
-      aff: active.aff, cls: active.cls, level: active.level,
+      aff: active.aff, cls: active.cls, level: fair ? undefined : active.level,
       hp: active.hp, maxHp: active.maxHp, mana: active.mana, maxMana: active.maxMana,
       statuses: statusTagsFor(active),
     },
     bench: team.map((f, i) => ({
-      aff: f.aff, cls: f.cls, level: f.level, hp: f.hp, maxHp: f.maxHp, isActive: i === activeIdx, alive: f.hp > 0,
+      aff: f.aff, cls: f.cls, level: f.fairFight ? undefined : f.level, hp: f.hp, maxHp: f.maxHp, isActive: i === activeIdx, alive: f.hp > 0,
     })),
   };
 }

@@ -1016,6 +1016,7 @@ const STRINGS = {
     exportReplay: "Download replay (JSON)",
     fullLogHeading: "Full battle log",
     levelLabel: (n) => `Lv ${n}`,
+    fairFightNote: "Fair Fight: levels have no effect on this fight, so they aren't shown.",
     // Status chip hover text (replayFormat.js's statusChipHtml) -- the dashed/solid outline is the
     // at-a-glance persists-through-switching cue (STATUS_META `lasts`); the tooltip text itself says
     // what the status actually DOES, one entry per label, ending with how it goes away. Numbers here

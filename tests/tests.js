@@ -1348,6 +1348,21 @@ for (const t of SUITE) {
   check("...and none silently diverge from their live result either", fuzzDiverged === 0, `${fuzzDiverged} diverged`);
 }
 
+// ---- Fair Fight replays: levels are left out of what a replay shows, and the replay says Fair Fight was on ----
+{
+  const { runBattleFromTeams, replayBattleFromLog, instantiateTeams } = require("../game/battleEngine.js");
+  const { CURRENT_RULES } = require("../game/scenario.js");
+  const mk = (aff, cls, level, fairFight) => ({ cls, aff, boots: "Fast", slot3: null, slot4: null, special: null, level, fairFight, isPlayerCharacter: true, tacticsRules: { rules: [], fallback: { type: "slot1" } } });
+  for (const [label, fair] of [["Fair Fight", true], ["a normal fight", false]]) {
+    const { teamL, teamR } = instantiateTeams([mk("Slash", "Melee", 40, fair)], [mk("Fire", "Magic", 20, fair)]);
+    const res = runBattleFromTeams(teamL, 0, teamR, 0, 40);
+    const replay = replayBattleFromLog(res.startTeamL, res.startActiveL, res.startTeamR, res.startActiveR, res.actionLog, CURRENT_RULES);
+    const lvls = JSON.stringify([replay.initial, ...replay.turnRecords.map((t) => [t.left, t.right])]);
+    check(`${label}: a replay ${fair ? "has no fighter levels" : "still shows fighter levels"}`, fair ? !/"level":/.test(lvls) : /"level":40/.test(lvls) && /"level":20/.test(lvls));
+    check(`${label}: the replay's sides say whether Fair Fight was on`, replay.initial.left.fairFight === fair && replay.initial.right.fairFight === fair);
+  }
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) {
   console.log("\nFAILURES:");

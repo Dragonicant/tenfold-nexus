@@ -3379,6 +3379,7 @@ function renderDashboard(user) {
     }
 
     resultContainer.appendChild(el("p", { class: "hint" }, intro));
+    if (record.initial && record.initial.left && record.initial.left.fairFight) resultContainer.appendChild(el("p", { class: "hint" }, STRINGS.replay.fairFightNote));
     const turnCounterEl = el("p", { class: "hint" }, "");
     const fightersBox = el("div", { class: "manual-fighters" });
     const logBox = el("div", { class: "manual-log" });
