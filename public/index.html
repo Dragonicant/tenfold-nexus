@@ -426,6 +426,7 @@
     font-size: 0.66rem; font-weight: 600; color: var(--amber); background: var(--amber-dim);
     border: 1px solid rgba(251,191,36,0.35); border-radius: 999px; padding: 1px 7px;
   }
+  .arena-day-header { font-size: 0.85rem; font-weight: 700; color: var(--text); margin: 16px 0 4px; }
   .level-up-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .level-up-cap-note { color: var(--muted2); font-size: 0.76rem; line-height: 1.4; margin-top: 6px; }
   .level-target-field { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
@@ -2860,7 +2861,7 @@ function renderDashboard(user) {
 
     const select = el("select", {}, data.teams.map((t) => el("option", { value: String(t.id) }, STRINGS.arena.teamOption(t.name, t.size))));
     if (data.teamId !== null && data.teams.some((t) => t.id === data.teamId)) select.value = String(data.teamId);
-    const enterBtn = el("button", {}, data.teamId === null ? STRINGS.arena.enterButton : STRINGS.arena.changeButton);
+    const enterBtn = el("button", { class: "secondary" }, data.teamId === null ? STRINGS.arena.enterButton : STRINGS.arena.changeButton);
     enterBtn.addEventListener("click", async () => {
       enterBtn.disabled = true;
       const next = await arenaAct("/arena/team", "PUT", { teamId: Number(select.value) });
@@ -2883,6 +2884,7 @@ function renderDashboard(user) {
       row.push(el("span", { class: "hint" }, STRINGS.arena.noTeam));
     }
     arenaStatusBox.appendChild(el("div", { class: "level-up-row" }, row));
+    if (data.teamId !== null) arenaStatusBox.appendChild(el("p", { class: "hint" }, STRINGS.arena.buttonsHint));
     const last = data.lastCheck;
     if (last) {
       const lines = [];

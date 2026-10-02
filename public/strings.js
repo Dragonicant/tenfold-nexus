@@ -676,8 +676,9 @@ const STRINGS = {
     teamOption: (name, size) => `${name} (${size} fighter${size === 1 ? "" : "s"})`,
     enterButton: "Enter this team",
     changeButton: "Switch to this team",
-    withdrawButton: "Withdraw",
-    checkButton: "Test my team",
+    withdrawButton: "Leave the Arena",
+    checkButton: "Check team",
+    buttonsHint: "Check team runs the same check made at lock-in on the team as it is now, and says whether it would be let in. Leave the Arena stops your team being entered; your rating is kept.",
     checkPassed: "This team passes the check.",
     checkLastDay: (day) => `Last team check, for ${day}:`,
     checkFailed: (problem) => ({
