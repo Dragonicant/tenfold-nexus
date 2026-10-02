@@ -415,6 +415,7 @@ const STRINGS = {
 
   roster: {
     sectionLabel: "Your team",
+    lineupUnsaved: (name) => `Changed from ${name}, not saved to it`,
     loading: "Loading your roster…",
     empty: "No characters yet.",
     benchButton: "Bench",
@@ -530,7 +531,7 @@ const STRINGS = {
 
     // ---- Tactics screen (tacticsScreen.js) ----
     screenTitle: "TACTICS",
-    // Team slots: saved presets of a whole team plus each character's tactics for it.
+    // Team slots: saved presets of a whole team plus each character's loadout (boots, Slot 3, Slot 4, Special) and tactics for it.
     teamsLabel: "Team slots",
     teamSize: (n) => (n === 1 ? "1 fighter" : `${n} fighters`),
     activeTeamTag: "active",
@@ -538,7 +539,12 @@ const STRINGS = {
     renameTeamButton: "Rename",
     saveTeamNameButton: "Save",
     deleteTeamLabel: (name) => `Delete ${name}`,
-    deleteTeamConfirm: (name) => `Delete "${name}"? Its saved team and tactics can't be recovered.`,
+    deleteTeamConfirm: (name) => `Delete "${name}"? Its saved team, loadouts and tactics can't be recovered.`,
+    lineupChangedNote: (name) => `Your lineup has changes that aren't saved to ${name} (fighters in or out, boots, moves).`,
+    saveLineupButton: "Save lineup to team",
+    revertLineupButton: "Revert",
+    discardLineupConfirm: (name) => `Your lineup has changes that aren't saved to ${name}. Switching teams will discard them. Switch anyway?`,
+    revertLineupConfirm: (name) => `Reload ${name} as it was last saved? Unsaved lineup changes will be lost.`,
     discardDraftsConfirm: "You have unsaved tactics. Switching teams will discard them. Switch anyway?",
     teamActionFailed: (message) => `Couldn't update teams: ${message}`,
     screenSubtitle: (name) => `Rules for ${name}`,

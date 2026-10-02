@@ -104,6 +104,7 @@
 
   .tx-canvas { display:flex; flex-direction:column; gap:14px; min-width:0; }
   .tx-hat { background:var(--tx-accent); color:#0a0a0a; font-weight:800; padding:10px 18px; border-radius:18px 18px 6px 6px; align-self:flex-start; box-shadow:4px 4px 0 rgba(0,0,0,.4); }
+  .tx-lineup-note { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:-6px 0 14px; padding:8px 12px; border:1px solid var(--tx-gold); border-radius:8px; background:rgba(251,191,36,.08); color:var(--tx-gold-soft); font-size:12px; }
   .tx-hat-row { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; }
   .tx-matchups { text-align:right; font-size:12px; line-height:1.5; color:var(--tx-muted); }
   .tx-matchup-label { margin-right:6px; text-transform:uppercase; letter-spacing:.06em; font-size:10px; font-weight:700; }
@@ -217,6 +218,8 @@
     async function activateTeam(team) {
       if (team.active) return;
       if ([...drafts.values()].some((d) => d.dirty) && !window.confirm(S.discardDraftsConfirm)) return;
+      const leaving = teams.find((t) => t.active);
+      if (leaving && leaving.modified && !window.confirm(S.discardLineupConfirm(leaving.name))) return;
       try {
         await api(`/teams/${team.id}/activate`, { method: "POST" });
         drafts.clear(); editing = null; confirming = null; message = null; renamingTeam = false; selectedId = null;
@@ -224,6 +227,13 @@
         await refresh();
       } catch (e) { message = { text: S.teamActionFailed(e.message), error: true }; render(); }
     }
+    // The roster bar changes the working lineup only; these two are the only things that write it into (or throw it
+    // away from) the saved team.
+    const saveLineup = (team) => teamAction(async () => { teams = (await api(`/teams/${team.id}/save-lineup`, { method: "POST" })).teams; if (onTeamChanged) await onTeamChanged(); });
+    const revertLineup = (team) => {
+      if (!window.confirm(S.revertLineupConfirm(team.name))) return;
+      return teamAction(async () => { teams = (await api(`/teams/${team.id}/revert`, { method: "POST" })).teams; drafts.clear(); if (onTeamChanged) await onTeamChanged(); await refresh(); });
+    };
     const newTeam = () => teamAction(async () => { teams = (await api("/teams", { method: "POST" })).teams; });
     const deleteTeam = (team) => {
       if (!window.confirm(S.deleteTeamConfirm(team.name))) return;
@@ -710,6 +720,14 @@
         el("div", { class: "tx-coins", role: "status", "aria-label": S.coinBalanceLabel }, [el("span", { html: svg("coin", 18) }), String(catalog.coin)]),
       ]));
       node.appendChild(buildTeamBar());
+      const activeTeam = teams.find((t) => t.active);
+      if (activeTeam && activeTeam.modified) {
+        const save = el("button", { class: "tx-btn small primary", type: "button" }, S.saveLineupButton);
+        save.addEventListener("click", () => saveLineup(activeTeam));
+        const revert = el("button", { class: "tx-btn small", type: "button" }, S.revertLineupButton);
+        revert.addEventListener("click", () => revertLineup(activeTeam));
+        node.appendChild(el("div", { class: "tx-lineup-note", role: "status" }, [el("span", {}, S.lineupChangedNote(activeTeam.name)), save, revert]));
+      }
       node.appendChild(el("div", { class: "tx-grid" }, [buildPalette(c), buildCanvas(c), buildRail()]));
       // An unlock failure has no Save bar to sit beside when no character is eligible.
       if (!c && message) node.appendChild(el("div", { class: "tx-error" }, message.text));

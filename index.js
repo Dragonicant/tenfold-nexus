@@ -12,7 +12,7 @@ const {
 } = require("./game/tactics.js");
 const { cleanCharacterName } = require("./game/characterNames.js");
 const { containsLink } = require("./game/linkGuard.js");
-const { MAX_TEAMS, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
+const { MAX_TEAMS, lineupDiffers, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
 const { isValidSlotPosition, creationLoadoutError, tutorialKeyError } = require("./game/inputRules.js");
 const { moveCatalog } = require("./game/moveCatalog.js");
 const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ASCENSION_TIER, ladderEnemyLevel, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
@@ -989,7 +989,11 @@ app.get("/me", requireAuth, (req, res) => {
     ? signToken({ userId: req.userId, tv: get("SELECT token_version FROM users WHERE id = ?", [req.userId]).token_version }, GUEST_TOKEN_TTL_MS)
     : undefined;
   const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId]);
-  res.json({ user: { ...user, ladderTier: ladderTierFor(user), tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: devToolsAllowed(req) }, roster, refreshedToken });
+  // Which saved team the roster bar's lineup came from, and whether it has drifted from it (the bar edits the working
+  // lineup only; see game/teams.js). null until the account has a team.
+  const activeRow = get("SELECT id, name, members_json FROM teams WHERE user_id = ? AND active = 1", [req.userId]);
+  const activeTeam = activeRow ? { id: activeRow.id, name: activeRow.name, modified: lineupDiffers(snapshotMembers(roster), parseMembers(activeRow.members_json)) } : null;
+  res.json({ user: { ...user, ladderTier: ladderTierFor(user), tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: devToolsAllowed(req) }, roster, activeTeam, refreshedToken });
 });
 
 // Marks one tutorial-popup key as permanently shown for this account (see STRINGS.tutorial and
@@ -1158,23 +1162,42 @@ app.get("/characters/:id/tactics", requireAuth, (req, res) => {
   res.json({ unlocked: character.level >= 11, tactics: upgradeLegacyTargets(parseTactics(character.tactics_json), roster) });
 });
 
-// ---- Team slots (see game/teams.js): saved presets of a whole team + each character's tactics.
+// ---- Team slots (see game/teams.js): saved presets of a whole team + each character's loadout and tactics.
 // The active team's live state is the characters' own slot_position/tactics_json, so nothing in
 // combat knows teams exist; a team row is a snapshot that's refreshed from the live state right
 // before anything reads or switches it. An account's first team is created lazily. ----
+// The live lineup as team members (see game/teams.js's snapshotMembers).
+function liveMembers(userId) {
+  return snapshotMembers(all("SELECT id, slot_position, tactics_json, boots, slot3, slot4, special FROM characters WHERE user_id = ?", [userId]));
+}
+// An account's first team is created from the lineup it already has.
 function ensureTeams(userId) {
   if (!get("SELECT id FROM teams WHERE user_id = ? LIMIT 1", [userId])) {
-    run("INSERT INTO teams (user_id, name, active, members_json) VALUES (?, ?, 1, '[]')", [userId, "Team 1"]);
+    run("INSERT INTO teams (user_id, name, active, members_json) VALUES (?, ?, 1, ?)", [userId, "Team 1", JSON.stringify(liveMembers(userId))]);
   }
 }
-function syncActiveTeam(userId) {
+// Writes the live lineup into the ACTIVE team -- only ever called by the player's explicit "Save lineup".
+function saveLineupToActiveTeam(userId) {
   ensureTeams(userId);
-  const chars = all("SELECT id, slot_position, tactics_json FROM characters WHERE user_id = ?", [userId]);
-  run("UPDATE teams SET members_json = ? WHERE user_id = ? AND active = 1", [JSON.stringify(snapshotMembers(chars)), userId]);
+  run("UPDATE teams SET members_json = ? WHERE user_id = ? AND active = 1", [JSON.stringify(liveMembers(userId)), userId]);
 }
+// A Tactics save also updates that fighter's Tactics in the active team (and only that: no slots, no loadout).
+function saveTacticsToActiveTeam(userId, characterId, tacticsJson) {
+  ensureTeams(userId);
+  const team = get("SELECT id, members_json FROM teams WHERE user_id = ? AND active = 1", [userId]);
+  const members = parseMembers(team.members_json);
+  const m = members.find((x) => x.characterId === characterId);
+  if (m) m.tactics = tacticsJson || null; else members.push({ characterId, slotPosition: null, tactics: tacticsJson || null });
+  run("UPDATE teams SET members_json = ? WHERE id = ?", [JSON.stringify(members), team.id]);
+}
+// Teams as the screens see them; the active one says whether the working lineup has drifted from it.
 function teamsPayload(userId) {
-  syncActiveTeam(userId);
-  return { teams: all("SELECT * FROM teams WHERE user_id = ? ORDER BY id", [userId]).map((t) => describeTeam(t, parseMembers(t.members_json))) };
+  ensureTeams(userId);
+  const live = liveMembers(userId);
+  return { teams: all("SELECT * FROM teams WHERE user_id = ? ORDER BY id", [userId]).map((t) => {
+    const members = parseMembers(t.members_json);
+    return { ...describeTeam(t, members), ...(t.active ? { modified: lineupDiffers(live, members) } : {}) };
+  }) };
 }
 const findTeam = (req) => get("SELECT * FROM teams WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
 
@@ -1182,14 +1205,15 @@ app.get("/teams", requireAuth, (req, res) => res.json(teamsPayload(req.userId)))
 
 // A new team starts EMPTY (no fielded characters, blank tactics) and isn't activated.
 app.post("/teams", requireAuth, (req, res) => {
-  syncActiveTeam(req.userId);
+  ensureTeams(req.userId);
   const existing = all("SELECT name FROM teams WHERE user_id = ?", [req.userId]);
   if (existing.length >= MAX_TEAMS) return res.status(400).json({ error: `You can have at most ${MAX_TEAMS} teams -- delete one first` });
   run("INSERT INTO teams (user_id, name, active, members_json) VALUES (?, ?, 0, '[]')", [req.userId, nextTeamName(existing)]);
   res.status(201).json(teamsPayload(req.userId));
 });
 
-// Bank the outgoing team's live state, then load the incoming snapshot. Shared by the route below
+// Load a saved team into the characters as the working lineup (the outgoing team is NOT written to -- only an
+// explicit Save lineup changes a saved team). Shared by the route below
 // and the repeat queue (a step can name a team to switch to before it fires -- see
 // activateTeamForStep), so both go through the exact same write, not two copies of it.
 function activateTeamRow(userId, target) {
@@ -1197,18 +1221,35 @@ function activateTeamRow(userId, target) {
     const chars = all("SELECT id FROM characters WHERE user_id = ?", [userId]);
     for (const l of loadMembers(chars, parseMembers(target.members_json))) {
       run("UPDATE characters SET slot_position = ?, tactics_json = ? WHERE id = ?", [l.slot_position, l.tactics_json, l.id]);
+      // The team's saved loadout, when it has one for this fighter (an older team doesn't: the fighter keeps what it has).
+      if (l.loadout) run("UPDATE characters SET boots = COALESCE(?, boots), slot3 = ?, slot4 = ?, special = ? WHERE id = ?", [l.loadout.boots, l.loadout.slot3, l.loadout.slot4, l.loadout.special, l.id]);
     }
     run("UPDATE teams SET active = 0 WHERE user_id = ?", [userId]);
     run("UPDATE teams SET active = 1 WHERE id = ?", [target.id]);
   });
 }
 
-// Free, instant, any time: bank the outgoing team's live state, then load the incoming snapshot.
+// Free, instant, any time: load the team's saved lineup. Any unsaved lineup changes to the team being left are dropped.
 app.post("/teams/:id/activate", requireAuth, (req, res) => {
   const team = findTeam(req);
   if (!team) return res.status(404).json({ error: "Team not found" });
-  syncActiveTeam(req.userId);
-  activateTeamRow(req.userId, findTeam(req));
+  activateTeamRow(req.userId, team);
+  res.json(teamsPayload(req.userId));
+});
+// The one way a lineup (who's fielded where, plus boots/moves) gets into a saved team: the player saves it.
+app.post("/teams/:id/save-lineup", requireAuth, (req, res) => {
+  const team = findTeam(req);
+  if (!team) return res.status(404).json({ error: "Team not found" });
+  if (!team.active) return res.status(400).json({ error: "Only the active team's lineup can be saved -- switch to it first" });
+  saveLineupToActiveTeam(req.userId);
+  res.json(teamsPayload(req.userId));
+});
+// Throws away the working lineup's changes: reloads the active team as it was saved.
+app.post("/teams/:id/revert", requireAuth, (req, res) => {
+  const team = findTeam(req);
+  if (!team) return res.status(404).json({ error: "Team not found" });
+  if (!team.active) return res.status(400).json({ error: "Only the active team has a working lineup to revert" });
+  activateTeamRow(req.userId, team);
   res.json(teamsPayload(req.userId));
 });
 
@@ -1258,6 +1299,7 @@ app.put("/characters/:id/tactics", requireAuth, (req, res) => {
 
   const tactics = { rules: rules || [], fallback: fallback || { type: "slot1" } };
   run("UPDATE characters SET tactics_json = ? WHERE id = ?", [JSON.stringify(tactics), req.params.id]);
+  saveTacticsToActiveTeam(req.userId, character.id, JSON.stringify(tactics)); // the Tactics screen edits the active team's rules directly
   res.json({ tactics });
 });
 
@@ -1628,7 +1670,6 @@ function activateTeamForStep(userId, step) {
   if (!step.teamId) return;
   const team = get("SELECT id, active FROM teams WHERE id = ? AND user_id = ?", [step.teamId, userId]);
   if (!team || team.active) return;
-  syncActiveTeam(userId);
   const target = get("SELECT * FROM teams WHERE id = ? AND user_id = ?", [step.teamId, userId]);
   if (target) activateTeamRow(userId, target);
 }
@@ -1921,18 +1962,17 @@ setInterval(() => { runOfflineCatchupWorker(); }, 15_000).unref();
 // fixtures a few at a time. No route or UI enters anyone yet, so with no arena_entries rows a tick
 // is just one cheap query. ----
 // A saved Team preset as battle setups: its fielded characters in roster order, each with the
-// Tactics authored for that team (not the character's live ones), as Fair Fight fighters.
+// loadout and Tactics saved in that team (not the character's live ones), as Fair Fight fighters.
 function arenaTeamSetup(userId, teamId) {
   const team = get("SELECT * FROM teams WHERE id = ? AND user_id = ?", [teamId, userId]);
   if (!team) return null;
-  syncActiveTeam(userId); // the active team's live state is banked into its row first
   const members = parseMembers(get("SELECT members_json FROM teams WHERE id = ?", [teamId]).members_json)
     .filter((m) => m.slotPosition !== null && m.slotPosition !== undefined)
     .sort((a, b) => a.slotPosition - b.slotPosition);
   const setups = [];
   for (const m of members) {
     const c = get("SELECT * FROM characters WHERE id = ? AND user_id = ?", [m.characterId, userId]);
-    if (c) setups.push(toPlayerFighterSetup({ ...c, tactics_json: m.tactics }, { fairFight: true }));
+    if (c) setups.push(toPlayerFighterSetup({ ...c, ...(m.loadout || {}), tactics_json: m.tactics }, { fairFight: true }));
   }
   return setups;
 }
@@ -2860,7 +2900,7 @@ function arenaGate(req, res) {
 }
 app.get("/arena", requireAuth, requireFullAccount, (req, res) => {
   const user = get("SELECT tier FROM users WHERE id = ?", [req.userId]);
-  syncActiveTeam(req.userId);
+  ensureTeams(req.userId);
   const teams = all("SELECT * FROM teams WHERE user_id = ? ORDER BY id", [req.userId]).map((t) => describeTeam(t, parseMembers(t.members_json)));
   res.json({ unlocked: user.tier >= ARENA_MIN_TIER, minTier: ARENA_MIN_TIER, snapshotHourUtc: SNAPSHOT_HOUR_UTC, teams, ...arena.status(req.userId) });
 });

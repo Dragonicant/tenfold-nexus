@@ -1348,6 +1348,27 @@ for (const t of SUITE) {
   check("...and none silently diverge from their live result either", fuzzDiverged === 0, `${fuzzDiverged} diverged`);
 }
 
+// ---- Team snapshots (game/teams.js): loadouts are saved with the team, and drift is detected ----
+{
+  const { snapshotMembers, loadMembers, lineupDiffers } = require("../game/teams.js");
+  const chars = [
+    { id: 1, slot_position: 0, tactics_json: null, boots: "Fast", slot3: "berserk", slot4: null, special: null },
+    { id: 2, slot_position: null, tactics_json: null, boots: "Power", slot3: null, slot4: null, special: null },
+    { id: 3, slot_position: 1, tactics_json: '{"rules":[]}', boots: "Tank", slot3: null, slot4: "protect", special: "mystic" },
+  ];
+  const members = snapshotMembers(chars);
+  check("a snapshot keeps fielded fighters (and ones with tactics), each with its loadout", members.length === 2 && members[0].loadout.boots === "Fast" && members[0].loadout.slot3 === "berserk" && members[1].loadout.special === "mystic", JSON.stringify(members));
+  check("a snapshot of rows without loadout columns saves no loadout (so it can never wipe one)", snapshotMembers([{ id: 1, slot_position: 0, tactics_json: null }])[0].loadout === undefined);
+  const loaded = loadMembers(chars, members);
+  check("loading a team gives each member its saved loadout, and everyone else null (left alone)", loaded.find((l) => l.id === 1).loadout.slot3 === "berserk" && loaded.find((l) => l.id === 2).loadout === null);
+  check("an older team without loadouts loads null loadouts", loadMembers(chars, [{ characterId: 1, slotPosition: 0, tactics: null }])[0].loadout === null);
+  check("the same lineup is not 'different'", !lineupDiffers(snapshotMembers(chars), members));
+  check("benching a fighter is different", lineupDiffers(snapshotMembers(chars.map((c) => (c.id === 1 ? { ...c, slot_position: null } : c))), members));
+  check("a changed loadout is different", lineupDiffers(snapshotMembers(chars.map((c) => (c.id === 1 ? { ...c, boots: "Tank" } : c))), members));
+  check("a changed loadout is ignored when the saved team has none for that fighter (an older team)", !lineupDiffers(snapshotMembers(chars.map((c) => (c.id === 1 ? { ...c, boots: "Tank" } : c))), members.map((m) => ({ ...m, loadout: undefined }))));
+  check("a loadout change on a fighter outside the team is not a lineup change", !lineupDiffers(snapshotMembers(chars.map((c) => (c.id === 2 ? { ...c, boots: "Fast" } : c))), members));
+}
+
 // ---- A fainted fighter's replacement is named in the log (live and replayed, identically) ----
 {
   const { runBattleFromTeams, replayBattleFromLog, instantiateTeams } = require("../game/battleEngine.js");

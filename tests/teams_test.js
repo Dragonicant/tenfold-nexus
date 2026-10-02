@@ -74,6 +74,51 @@ async function main() {
 
   check("an unknown team is a 404", (await call("POST", "/teams/999999/activate")).status === 404);
 
+  // ---- The roster bar edits the WORKING lineup only; a saved team changes only when it's saved ----
+  const teamsNow = async () => (await call("GET", "/teams")).data.teams;
+  let t1 = (await teamsNow()).find((x) => x.active);
+  await call("POST", `/teams/${t1.id}/save-lineup`); // start from a saved, matching state
+  check("right after saving, the team isn't marked modified", (await teamsNow()).find((x) => x.id === t1.id).modified === false);
+  await call("POST", `/characters/${b.id}/activate`, { slotPosition: null }); // bench b with the roster bar
+  t1 = (await teamsNow()).find((x) => x.id === t1.id);
+  check("benching a fighter marks the active team modified, but its size is still the saved one", t1.modified === true && t1.size === 2, JSON.stringify(t1));
+  check("/me tells the roster bar which team the lineup came from and that it has drifted", (await call("GET", "/me")).data.activeTeam.modified === true);
+  const t2b = (await call("POST", "/teams")).data.teams.find((x) => !x.active);
+  await call("POST", `/teams/${t2b.id}/activate`);
+  await call("POST", `/teams/${t1.id}/activate`);
+  cs = await chars();
+  check("switching away and back restores the SAVED team: the roster bar's change never reached it", cs.find((c) => c.id === b.id).slot_position === 1 && (await teamsNow()).find((x) => x.id === t1.id).modified === false);
+  await call("POST", `/characters/${b.id}/activate`, { slotPosition: null });
+  await call("POST", `/teams/${t1.id}/revert`);
+  cs = await chars();
+  check("Revert reloads the saved lineup", cs.find((c) => c.id === b.id).slot_position === 1);
+  await call("POST", `/characters/${b.id}/activate`, { slotPosition: null });
+  await call("POST", `/teams/${t1.id}/save-lineup`);
+  await call("POST", `/teams/${t2b.id}/activate`);
+  await call("POST", `/teams/${t1.id}/activate`);
+  cs = await chars();
+  check("Save lineup is what changes a saved team", cs.find((c) => c.id === b.id).slot_position === null && (await teamsNow()).find((x) => x.id === t1.id).size === 1);
+  check("only the active team's lineup can be saved or reverted", (await call("POST", `/teams/${t2b.id}/save-lineup`)).status === 400 && (await call("POST", `/teams/${t2b.id}/revert`)).status === 400);
+  await call("POST", `/characters/${b.id}/activate`, { slotPosition: 1 });
+  await call("POST", `/teams/${t1.id}/save-lineup`);
+
+  // ---- A team saves each fighter's loadout (boots and moves) too ----
+  const loadoutOf = async (id) => { const c = (await chars()).find((x) => x.id === id); return `${c.boots}/${c.slot3}/${c.slot4}/${c.special}`; };
+  const before = await loadoutOf(a.id);
+  await call("POST", `/teams/${t1.id}/save-lineup`);
+  await call("POST", `/characters/${a.id}/loadout`, { boots: before.startsWith("Tank") ? "Fast" : "Tank" });
+  const changed = await loadoutOf(a.id);
+  check("a loadout change is a working-lineup change (the team is marked modified, not rewritten)", changed !== before && (await teamsNow()).find((x) => x.id === t1.id).modified === true);
+  await call("POST", `/teams/${t2b.id}/activate`);
+  await call("POST", `/teams/${t1.id}/activate`);
+  check("...and is dropped when you switch away without saving", (await loadoutOf(a.id)) === before);
+  await call("POST", `/characters/${a.id}/loadout`, { boots: before.startsWith("Tank") ? "Fast" : "Tank" });
+  await call("POST", `/teams/${t1.id}/save-lineup`);
+  await call("POST", `/teams/${t2b.id}/activate`);
+  check("a team that doesn't have the fighter's loadout saved leaves the live one alone", (await loadoutOf(a.id)) === changed);
+  await call("POST", `/teams/${t1.id}/activate`);
+  check("a saved team restores its own loadouts when activated", (await loadoutOf(a.id)) === changed);
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
 }

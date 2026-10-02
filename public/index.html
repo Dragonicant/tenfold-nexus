@@ -449,6 +449,7 @@
   .arena-validation-pass { border-color: rgba(52,211,153,0.5); background: rgba(52,211,153,0.08); color: #6ee7b7; }
   .arena-validation-fail { border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.08); color: #fca5a5; }
   .arena-fight-change { margin-left: 10px; font-weight: 600; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+  .lineup-note { color: var(--amber); margin: 0 0 8px; }
   .level-up-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .level-up-cap-note { color: var(--muted2); font-size: 0.76rem; line-height: 1.4; margin-top: 6px; }
   .level-target-field { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
@@ -4444,9 +4445,14 @@ function renderDashboard(user) {
   leftSidebar.insertBefore(leftControls.rail, leftSidebar.firstChild);
   leftSidebar.appendChild(leftControls.resizeHandle);
 
+  // Says when the roster bar's lineup differs from the saved team it came from. Text only: the bar never writes to a
+  // saved team (saving is done from the Tactics screen's team bar).
+  const lineupNote = el("div", { class: "hint lineup-note" });
+  lineupNote.style.display = "none";
   const rightSidebar = el("div", { class: "sidebar right" }, [
     el("div", { class: "sidebar-panel" }, [
       sectionLabel("users", STRINGS.roster.sectionLabel),
+      lineupNote,
       teamStrip,
       rosterBox,
       el("div", { class: "create-form" }, [createBtn]),
@@ -4837,6 +4843,7 @@ function renderDashboard(user) {
     if (me.refreshedToken) localStorage.setItem(TOKEN_KEY, me.refreshedToken); // a guest's renewed login
     const historyData = await api("/battles").catch(() => ({ battles: [] }));
     state = { user: me.user, roster: me.roster };
+    if (me.activeTeam && me.activeTeam.modified) { lineupNote.textContent = STRINGS.roster.lineupUnsaved(me.activeTeam.name); lineupNote.style.display = ""; } else lineupNote.style.display = "none";
     checkTutorials(state.user, state.roster, historyData.battles);
     updateTacticsNavLock();
     renderLadderCards();

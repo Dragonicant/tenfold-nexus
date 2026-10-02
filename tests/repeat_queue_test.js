@@ -281,10 +281,11 @@ async function main() {
     // A brand-new team starts EMPTY -- field one fighter into it (an empty team would just make
     // the step illegal via the ordinary MIN_TEAM_SIZE check, same as an empty team does today
     // outside the queue entirely; that's not what this is testing). Switching to team2, moving a
-    // fighter in, then switching back to team1 banks that into team2's own snapshot.
+    // fighter in, then saving it into team2's own snapshot, then switching back to team1.
     const chars = (await a.call("GET", "/characters")).data.characters;
     await a.call("POST", `/teams/${team2Id}/activate`, {});
     await a.call("POST", `/characters/${chars[0].id}/activate`, { slotPosition: 0 });
+    await a.call("POST", `/teams/${team2Id}/save-lineup`, {}); // the roster bar only changes the working lineup; saving is explicit
     const team1Id = (await a.call("GET", "/teams")).data.teams.find((t) => t.id !== team2Id).id;
     await a.call("POST", `/teams/${team1Id}/activate`, {});
 

@@ -70,11 +70,13 @@ async function main() {
   dbRun("UPDATE characters SET tactics_json = ? WHERE id = ?", [stallFor(mine2[1].id), mine2[0].id]);
   dbRun("UPDATE characters SET tactics_json = ? WHERE id = ?", [stallFor(mine2[0].id), mine2[1].id]);
   mine2.forEach((c, i) => dbRun("UPDATE characters SET slot_position = ? WHERE id = ?", [i, c.id]));
+  await a.call("POST", `/teams/${team.id}/save-lineup`); // the Arena takes the SAVED team, not the working lineup
   r = await a.call("PUT", "/arena/team", { teamId: team.id });
   check("a team that only switches is refused entry, with the reason", r.status === 400 && r.data.code === "arena_team_invalid" && r.data.problem === "cant_kill", JSON.stringify(r));
   r = await a.call("GET", "/arena");
   check("...it isn't entered, and the failed validation is on record", r.data.teamId === null && r.data.lastCheck && r.data.lastCheck.ok === false && r.data.lastCheck.problem === "cant_kill", JSON.stringify(r.data));
   dbRun("UPDATE characters SET tactics_json = NULL WHERE user_id = ?", [a.id]);
+  await a.call("POST", `/teams/${team.id}/save-lineup`);
   r = await a.call("PUT", "/arena/team", { teamId: team.id });
   check("fix the team and it validates and enters", r.status === 200 && r.data.teamId === team.id && r.data.lastCheck.ok === true, JSON.stringify(r));
   await a.call("DELETE", "/arena/team");
