@@ -2,7 +2,7 @@
 // the team check, the leaderboard, and reading one's own fights/replays. Needs a dev server:
 // BASE=http://localhost:3011 node tests/arena_routes_test.js
 const { testName } = require("./testNames.js");
-const { run: dbRun, get: dbGet } = require("../db.js");
+const { run: dbRun, get: dbGet, all: dbAll } = require("../db.js");
 const { runFight } = require("../game/pvpLeague.js");
 const { CURRENT_RULES } = require("../game/scenario.js");
 
@@ -59,6 +59,25 @@ async function main() {
   check("the check result is remembered for the screen", r.data.lastCheck && r.data.lastCheck.ok === true, JSON.stringify(r.data.lastCheck));
   r = await a.call("DELETE", "/arena/team");
   check("withdrawing clears the entry", r.status === 200 && r.data.teamId === null, JSON.stringify(r));
+
+  // ---- validation gates entry: a team that only switches back and forth is refused ----
+  dbRun("UPDATE users SET coin = 100000 WHERE id = ?", [a.id]);
+  await a.call("POST", "/characters", { cls: "Melee", aff: "Smash" });
+  const mine2 = dbAll("SELECT id FROM characters WHERE user_id = ? ORDER BY id", [a.id]);
+  // Each fighter swaps to its partner whenever it has mana to spare (always true at the start): a team that never attacks.
+  const stallFor = (partner) => JSON.stringify({ rules: [{ condition: { type: "self_mana_available" }, action: { type: "switch", targetCharacterId: partner } }], fallback: { type: "slot1" } });
+  dbRun("UPDATE characters SET level = 11 WHERE user_id = ?", [a.id]);
+  dbRun("UPDATE characters SET tactics_json = ? WHERE id = ?", [stallFor(mine2[1].id), mine2[0].id]);
+  dbRun("UPDATE characters SET tactics_json = ? WHERE id = ?", [stallFor(mine2[0].id), mine2[1].id]);
+  mine2.forEach((c, i) => dbRun("UPDATE characters SET slot_position = ? WHERE id = ?", [i, c.id]));
+  r = await a.call("PUT", "/arena/team", { teamId: team.id });
+  check("a team that only switches is refused entry, with the reason", r.status === 400 && r.data.code === "arena_team_invalid" && r.data.problem === "cant_kill", JSON.stringify(r));
+  r = await a.call("GET", "/arena");
+  check("...it isn't entered, and the failed validation is on record", r.data.teamId === null && r.data.lastCheck && r.data.lastCheck.ok === false && r.data.lastCheck.problem === "cant_kill", JSON.stringify(r.data));
+  dbRun("UPDATE characters SET tactics_json = NULL WHERE user_id = ?", [a.id]);
+  r = await a.call("PUT", "/arena/team", { teamId: team.id });
+  check("fix the team and it validates and enters", r.status === 200 && r.data.teamId === team.id && r.data.lastCheck.ok === true, JSON.stringify(r));
+  await a.call("DELETE", "/arena/team");
 
   // ---- fights and replays (written straight into the table: the day runner has its own tests) ----
   const setupA = [{ cls: "Melee", aff: "Slash", boots: null, slot3: null, slot4: null, special: null, level: 1 }];

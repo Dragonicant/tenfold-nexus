@@ -437,6 +437,13 @@
   .arena-up { color: #6ee7b7; }
   .arena-down { color: #fca5a5; }
   .arena-flat { color: var(--muted); }
+  button.secondary.arena-valid, button.secondary.arena-valid:hover:not(:disabled) { border-color: #34d399; background: rgba(52,211,153,0.15); color: #6ee7b7; }
+  button.secondary.arena-invalid, button.secondary.arena-invalid:hover:not(:disabled) { border-color: var(--red); background: rgba(239,68,68,0.15); color: #fca5a5; }
+  .arena-validation { margin: 10px 0 4px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.82rem; line-height: 1.45; }
+  .arena-validation strong { display: block; margin-bottom: 2px; }
+  .arena-validation-pending { border-color: rgba(224,164,88,0.5); background: rgba(224,164,88,0.08); color: var(--amber); }
+  .arena-validation-pass { border-color: rgba(52,211,153,0.5); background: rgba(52,211,153,0.08); color: #6ee7b7; }
+  .arena-validation-fail { border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.08); color: #fca5a5; }
   .arena-fight-change { margin-left: 10px; font-weight: 600; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
   .level-up-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .level-up-cap-note { color: var(--muted2); font-size: 0.76rem; line-height: 1.4; margin-top: 6px; }
@@ -2877,11 +2884,14 @@ function renderDashboard(user) {
       enterBtn.disabled = true;
       const next = await arenaAct("/arena/team", "PUT", { teamId: Number(select.value) });
       enterBtn.disabled = false;
-      if (next) refreshArena();
+      refreshArena(); // success, or a failed validation: either way the verdict below is now up to date
     });
     const row = [el("label", { class: "level-target-field" }, [STRINGS.arena.teamLabel, select]), enterBtn];
+    const last = data.lastCheck;
     if (data.teamId !== null) {
-      const checkBtn = el("button", { class: "secondary" }, STRINGS.arena.checkButton);
+      // The Validate button doubles as the verdict: neutral until checked, then green or red.
+      const checkBtn = el("button", { class: `secondary ${last ? (last.ok ? "arena-valid" : "arena-invalid") : ""}` },
+        last ? (last.ok ? STRINGS.arena.validatedButton : STRINGS.arena.failedButton) : STRINGS.arena.validateButton);
       checkBtn.addEventListener("click", async () => {
         checkBtn.disabled = true;
         const out = await arenaAct("/arena/check", "POST");
@@ -2895,14 +2905,15 @@ function renderDashboard(user) {
       row.push(el("span", { class: "hint" }, STRINGS.arena.noTeam));
     }
     arenaStatusBox.appendChild(el("div", { class: "level-up-row" }, row));
+    // The requirement, always on screen: validation is what lets a team into the Arena.
+    const state = !last ? "arena-validation-pending" : last.ok ? "arena-validation-pass" : "arena-validation-fail";
+    const banner = [el("strong", {}, !last ? STRINGS.arena.validationRequiredTitle : last.ok ? STRINGS.arena.validationPassTitle : STRINGS.arena.validationFailTitle)];
+    const lines = [];
+    if (last && last.day) lines.push(STRINGS.arena.checkLastDay(last.day));
+    lines.push(!last ? STRINGS.arena.validationRequiredBody : last.ok ? STRINGS.arena.validationPassBody : `${STRINGS.arena.checkFailed(last.problem)} ${STRINGS.arena.validationFailBody}`);
+    banner.push(el("div", {}, lines.join(" ")));
+    arenaStatusBox.appendChild(el("div", { class: `arena-validation ${state}` }, banner));
     if (data.teamId !== null) arenaStatusBox.appendChild(el("p", { class: "hint" }, STRINGS.arena.buttonsHint));
-    const last = data.lastCheck;
-    if (last) {
-      const lines = [];
-      if (last.day) lines.push(STRINGS.arena.checkLastDay(last.day));
-      lines.push(last.ok ? STRINGS.arena.checkPassed : STRINGS.arena.checkFailed(last.problem));
-      arenaStatusBox.appendChild(el("p", { class: "hint" }, lines.join(" ")));
-    }
   }
   const changeClass = (c) => (c === null || c === 0 ? "arena-flat" : c > 0 ? "arena-up" : "arena-down");
   function renderArenaFights(data) {

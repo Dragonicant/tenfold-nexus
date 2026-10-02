@@ -2851,6 +2851,9 @@ app.put("/arena/team", requireAuth, requireFullAccount, (req, res) => {
   if (!arenaGate(req, res)) return;
   const teamId = Number((req.body || {}).teamId);
   if (!Number.isInteger(teamId) || !get("SELECT id FROM teams WHERE id = ? AND user_id = ?", [teamId, req.userId])) return res.status(404).json({ error: "Team not found" });
+  // A team is only let in once it passes validation (the same check the daily lock-in makes).
+  const verdict = arena.checkTeam(req.userId, teamId);
+  if (!verdict.ok) return res.status(400).json({ error: "That team didn't pass validation, so it wasn't entered", code: "arena_team_invalid", problem: verdict.problem });
   run("INSERT INTO arena_entries (user_id, team_id) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET team_id = excluded.team_id", [req.userId, teamId]);
   res.json(arena.status(req.userId));
 });
