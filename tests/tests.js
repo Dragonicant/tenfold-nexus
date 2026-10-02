@@ -461,7 +461,7 @@ function test_toxin_is_stall_specific_not_hyperoffense_or_tempo() {
   // sharing Power boots with Tempo). Chip is ALSO a legitimate Toxin-favoring archetype by
   // design (its whole identity is attrition/DoT), so this now checks Stall+Chip vs
   // Hyperoffense+Tempo rather than "Stall vs everyone else."
-  function toxinRate(playstyleName, aff, trials = 200) {
+  function toxinRate(playstyleName, aff, trials = 3000) { // enough trials that the 0.25 line is ~7 standard deviations from the true rates (Stall ~0.31): not a coin flip
     let count = 0;
     for (let i = 0; i < trials; i++) {
       if (randomSetupSlotForAffWithPlaystyle(aff, PLAYSTYLES[playstyleName]).slot4 === "toxin") count++;

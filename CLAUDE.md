@@ -35,6 +35,9 @@ The standalone viewer (`public/battle-replay-viewer.html`) and the inline auto-r
 ```bash
 npm test              # the engine test suite (no server needed)
 npm run test:gateway  # the production gateway (no server needed)
+npm run test:pvp      # the daily Arena: scheduling/Elo, the DB-side day runner (in-memory DB, fake clock) and team validation (no server needed)
+npm run test:automation  # the automation-signal scoring and counters (no server needed)
+npm run test:auth     # login token lifetime/renewal (no server needed)
 npm run test:server   # EVERY suite that needs a live dev server, in one go (BASE=http://localhost:3011 for a throwaway one; ADMIN_TOKEN=<its admin token> also runs the admin-only checks)
 ```
 Run `test:server` before committing anything that touches the server or the page -- the fighter picker's Lock in crash shipped because the UI test that covers it was never run.
@@ -43,6 +46,14 @@ Suites that need a running **dev** server (default `:3001`; most take a BASE-sty
 The playbot (`tools/playbot.js`) plays the real game over HTTP against a dev server to measure pacing; it cleans up its own throwaway account.
 
 For UI checks without a browser login, load `public/index.html` in jsdom with a token created through the API (see `tests/test_login_ui.js` for the pattern).
+
+## Systems worth knowing before touching them
+
+- **Teams** (`game/teams.js`): a saved team is a snapshot (who's fielded where, each fighter's loadout and Tactics). Activating a team loads it into the characters as a *working lineup*; the roster bar and loadout edits change only that working lineup, never the saved team. A saved team changes only on an explicit "Save lineup" (`POST /teams/:id/save-lineup`), except Tactics saves, which go straight into the active team. The Arena and repeat-queue team steps read the *saved* team.
+- **The daily Arena** (`arena.js`, `game/pvpLeague.js`, `game/arenaValidation.js`, `arena_*` tables): teams are frozen at a fixed UTC snapshot hour, fixtures are fought in the background by a time-budgeted worker, ratings are Elo applied once per day, replays are kept 3 days, and the first-ever day waits for the next lock-in. Entry requires passing the team check (a stall-gauntlet). Fights run under Fair Fight (levels hidden in replays). Rewards are deliberately not built yet.
+- **Automation signals** (`automation.js`, `game/automationScore.js`): informational per-account activity counters and a score shown in the admin panel and health report. Never used to block or penalise anyone, and deliberately stores no IPs or browser strings (the privacy policy says IPs aren't logged).
+- **Login tokens** (`auth.js`): 30-day tokens that renew while the player is active, capped 180 days after the original sign-in; a password change revokes all sessions.
+- Deleting an account must clear every table that holds its data (`deleteAccountData` in `index.js`); `tests/account_deletion_test.js` checks the Arena and automation rows too -- add new per-user tables there.
 
 ## Quick checklist for a new feature
 
