@@ -45,6 +45,21 @@ async function main() {
   const caseDup = await req("POST", "/signup", { body: { username: acct.username.toUpperCase(), password: "password123" } });
   check("signup rejects a name that only differs by case", caseDup.status === 409, `${caseDup.status} ${JSON.stringify(caseDup.data)}`);
 
+  // ---- Logins renew while the player is active (this test signs with the same dev secret the server uses) ----
+  {
+    const auth = require("../auth.js");
+    const { get: dbGet } = require("../db.js");
+    const meId = dbGet("SELECT id, token_version FROM users WHERE username = ?", [acct.username]);
+    const DAY = 24 * 60 * 60 * 1000;
+    const fresh = await req("GET", "/me", { token: acct.token });
+    check("a brand-new login is not renewed on /me", fresh.status === 200 && !fresh.data.refreshedToken);
+    const aging = auth.signToken({ userId: meId.id, tv: meId.token_version, sat: Date.now() - 10 * DAY }, 20 * DAY); // 20 days left of 30
+    const renewed = await req("GET", "/me", { token: aging });
+    check("an aging login is renewed on /me with a fresh 30-day token", renewed.status === 200 && !!renewed.data.refreshedToken && auth.verifyToken(renewed.data.refreshedToken).exp - Date.now() > 29 * DAY);
+    const tooOld = auth.signToken({ userId: meId.id, tv: meId.token_version, sat: Date.now() - 200 * DAY }, 20 * DAY);
+    check("a login from over 180 days ago is refused even though the token hasn't expired", (await req("GET", "/me", { token: tooOld })).status === 401);
+  }
+
   // ---- Character creation can't smuggle in unchecked ability ids ----
   const badSlot = await req("POST", "/characters", { token: acct.token, body: { cls: "Magic", aff: "Fire", slot3: "not_a_real_ability" } });
   check("creating a character with an invalid slot3 is rejected", badSlot.status === 400, `${badSlot.status} ${JSON.stringify(badSlot.data)}`);

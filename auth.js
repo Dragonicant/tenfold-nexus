@@ -35,7 +35,16 @@ function localDevSecret() {
   return fresh;
 }
 const TOKEN_SECRET = process.env.TOKEN_SECRET || localDevSecret();
-const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const DAY_MS = 24 * 60 * 60 * 1000;
+// A login lasts 30 days and renews itself while the player is active: once less than 23 days remain (a week
+// into it), GET /me hands back a fresh 30-day token (see renewedToken), so anyone who plays at least once a
+// month never sees "login expired". Each token carries `sat`, when the sign-in originally happened, and
+// renewal stops 180 days after it -- the absolute cap that bounds how long a stolen token could keep working
+// (changing the password cuts it off sooner, via token_version).
+const TOKEN_TTL_MS = 30 * DAY_MS;
+const TOKEN_RENEW_BELOW_MS = 23 * DAY_MS;
+const SESSION_MAX_MS = 180 * DAY_MS;
+const LEGACY_TOKEN_TTL_MS = 7 * DAY_MS; // what logins lasted before they renewed (they carry no `sat`)
 
 async function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -53,12 +62,26 @@ async function verifyPassword(password, hash, salt) {
 // (unplayed guests are deleted after 30 days) and GET /me hands them a fresh one as they play.
 const GUEST_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-function signToken(payload, ttlMs = TOKEN_TTL_MS) {
-  const body = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + ttlMs })).toString("base64url");
+function signToken(payload, ttlMs = TOKEN_TTL_MS, nowMs = Date.now()) {
+  const body = Buffer.from(JSON.stringify({ ...payload, exp: nowMs + ttlMs })).toString("base64url");
   const sig = crypto.createHmac("sha256", TOKEN_SECRET).update(body).digest("base64url");
   return `${body}.${sig}`;
 }
-function verifyToken(token) {
+// A normal (password) login: remembers when the sign-in happened, for the absolute cap.
+function signLoginToken(userId, tv, nowMs = Date.now()) {
+  return signToken({ userId, tv, sat: nowMs }, TOKEN_TTL_MS, nowMs);
+}
+// The replacement token to hand back to a player who is still active, or null. `t`: the verified token's
+// { userId, tv, exp, sat } plus isGuest. Guests renew daily (their account is deleted when unplayed anyway);
+// everyone else renews once under RENEW_BELOW remains, until the 180-day cap since the original sign-in.
+function renewedToken(t, nowMs = Date.now()) {
+  if (t.isGuest) return t.exp - nowMs < GUEST_TOKEN_TTL_MS - DAY_MS ? signToken({ userId: t.userId, tv: t.tv }, GUEST_TOKEN_TTL_MS, nowMs) : null;
+  if (t.exp - nowMs >= TOKEN_RENEW_BELOW_MS) return null;
+  const started = typeof t.sat === "number" ? t.sat : t.exp - LEGACY_TOKEN_TTL_MS;
+  if (nowMs - started >= SESSION_MAX_MS) return null;
+  return signToken({ userId: t.userId, tv: t.tv, sat: started }, TOKEN_TTL_MS, nowMs);
+}
+function verifyToken(token, nowMs = Date.now()) {
   if (!token || typeof token !== "string" || !token.includes(".")) return null;
   const [body, sig] = token.split(".");
   const expectedSig = crypto.createHmac("sha256", TOKEN_SECRET).update(body).digest("base64url");
@@ -66,13 +89,14 @@ function verifyToken(token) {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   let payload;
   try { payload = JSON.parse(Buffer.from(body, "base64url").toString()); } catch { return null; }
-  if (!payload || typeof payload.exp !== "number" || payload.exp < Date.now()) return null;
+  if (!payload || typeof payload.exp !== "number" || payload.exp < nowMs) return null;
+  if (typeof payload.sat === "number" && nowMs - payload.sat > SESSION_MAX_MS) return null; // signed in too long ago: log in again
   return payload;
 }
 
 // Tokens carry the account's token_version (`tv`) at signing time. Bumping users.token_version
 // (a password change does) instantly invalidates every token signed before it -- otherwise a
-// stolen token would keep working for its full 7 days no matter what the owner did. Tokens from
+// stolen token would keep working for its whole lifetime no matter what the owner did. Tokens from
 // before this field existed have no `tv` and count as version 0, so nobody got logged out by it.
 // The lookup also rejects tokens for accounts that have since been deleted.
 function requireAuth(req, res, next) {
@@ -86,6 +110,7 @@ function requireAuth(req, res, next) {
   if (!user || user.token_version !== (payload.tv || 0)) return res.status(401).json({ error: "Not authenticated", code: "session_expired" });
   req.userId = payload.userId;
   req.tokenExp = payload.exp;
+  req.tokenSat = payload.sat;
   // Marks the player active (the offline limit counts from here -- see schema.sql's
   // users.last_active_at). An open tab's polling keeps it fresh; at most one write a minute.
   // NOT while rings are still overdue: this runs before the route's settleAccount, which has to
@@ -99,4 +124,4 @@ function requireAuth(req, res, next) {
   next();
 }
 
-module.exports = { hashPassword, verifyPassword, signToken, verifyToken, requireAuth, GUEST_TOKEN_TTL_MS };
+module.exports = { hashPassword, verifyPassword, signToken, signLoginToken, renewedToken, verifyToken, requireAuth, GUEST_TOKEN_TTL_MS, TOKEN_TTL_MS, TOKEN_RENEW_BELOW_MS, SESSION_MAX_MS };

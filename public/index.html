@@ -4847,7 +4847,7 @@ function renderDashboard(user) {
     // symptom, since the NEXT poll (or next live action) finally sees it. Awaiting /battles only
     // after settling has actually happened removes the race instead of just narrowing it.
     const [me, streakStatus] = await Promise.all([api("/me"), api("/ladder/streak/status").catch(() => null)]);
-    if (me.refreshedToken) localStorage.setItem(TOKEN_KEY, me.refreshedToken); // a guest's renewed login
+    if (me.refreshedToken) localStorage.setItem(TOKEN_KEY, me.refreshedToken); // a renewed login (see auth.js renewedToken)
     const historyData = await api("/battles").catch(() => ({ battles: [] }));
     state = { user: me.user, roster: me.roster };
     if (me.activeTeam && me.activeTeam.modified) { lineupNote.textContent = STRINGS.roster.lineupUnsaved(me.activeTeam.name); lineupNote.style.display = ""; } else lineupNote.style.display = "none";

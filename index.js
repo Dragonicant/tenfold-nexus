@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const { run, get, all, transaction, db, sqlClock, sqlStats, SLOW_SQL_MS, startBackgroundCheckpoints, checkpointStats } = require("./db.js");
-const { hashPassword, verifyPassword, signToken, verifyToken, requireAuth, GUEST_TOKEN_TTL_MS } = require("./auth.js");
+const { hashPassword, verifyPassword, signToken, signLoginToken, renewedToken, verifyToken, requireAuth, GUEST_TOKEN_TTL_MS } = require("./auth.js");
 const diag = require("./diagnostics.js"); // rolling health logs, disk/GC probes, daily gameplay totals
 const { runBattle, runBattleFromTeams, replayBattleFromLog, instantiateSide, mirrorBattleResult } = require("./game/battleEngine.js");
 const { generateCampaignLevelTeam, generateLadderTeam, generateStreakOpponent } = require("./game/rosterGenerator.js");
@@ -895,7 +895,7 @@ app.post("/signup", authLimiter, async (req, res) => {
   const { hash, salt } = await hashPassword(password);
   const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at) VALUES (?, ?, ?, ?)", [username, hash, salt, new Date().toISOString()]);
   const userId = Number(result.lastInsertRowid);
-  const token = signToken({ userId, tv: 0 });
+  const token = signLoginToken(userId, 0);
   diag.count("account.signup");
   res.status(201).json({ token, user: { id: userId, username, coin: 100, magic_tokens: 0, melee_tokens: 0, ranged_tokens: 0, tier: 1, level: 1 } });
 });
@@ -939,7 +939,7 @@ app.post("/account/claim", authLimiter, requireAuth, async (req, res) => {
   run("UPDATE users SET username = ?, password_hash = ?, password_salt = ?, is_guest = 0 WHERE id = ?", [username, hash, salt, req.userId]);
   // A normal-length login from here on, like any other account's.
   diag.count("account.guest_saved");
-  res.json({ token: signToken({ userId: req.userId, tv: user.token_version }), username });
+  res.json({ token: signLoginToken(req.userId, user.token_version), username });
 });
 
 // A forced rename (see /admin/players/:id/force-rename): the player picks their new name, under the
@@ -978,7 +978,7 @@ app.post("/login", authLimiter, async (req, res) => {
     return res.status(401).json({ error: "Invalid username or password" });
   }
   diag.count("login.ok");
-  const token = signToken({ userId: user.id, tv: user.token_version });
+  const token = signLoginToken(user.id, user.token_version);
   res.json({ token, user: { id: user.id, username: user.username, coin: user.coin, magic_tokens: user.magic_tokens, melee_tokens: user.melee_tokens, ranged_tokens: user.ranged_tokens, tier: user.tier, level: user.level } });
 });
 
@@ -986,11 +986,10 @@ app.get("/me", requireAuth, (req, res) => {
   settleAccount(req.userId, POLL_CATCHUP_STEPS);
   const user = get("SELECT id, username, is_guest, must_rename, coin, magic_tokens, melee_tokens, ranged_tokens, tier, level, campaign_levels_beaten, early_track_teammates_granted, cooldown_ends_at, queued_action_json, repeat_notice, tutorials_seen, ladder_tier FROM users WHERE id = ?", [req.userId]);
   if (!user) return res.status(404).json({ error: "User not found" });
-  // A guest's token is its only way in, so keep it from running out while they're still playing:
-  // once a day's worth has been used, hand back a fresh 30-day one (the page stores it).
-  const refreshedToken = user.is_guest && req.tokenExp - Date.now() < GUEST_TOKEN_TTL_MS - 24 * 60 * 60 * 1000
-    ? signToken({ userId: req.userId, tv: get("SELECT token_version FROM users WHERE id = ?", [req.userId]).token_version }, GUEST_TOKEN_TTL_MS)
-    : undefined;
+  // Keeps an active player logged in: when their token is getting old, hand back a fresh one (the page stores it).
+  // A guest's token is its only way in, so theirs renews daily; everyone else's lasts 30 days and renews once a
+  // week of it has been used, up to the 180-day cap (see auth.js).
+  const refreshedToken = renewedToken({ userId: req.userId, tv: get("SELECT token_version FROM users WHERE id = ?", [req.userId]).token_version, exp: req.tokenExp, sat: req.tokenSat, isGuest: !!user.is_guest }) || undefined;
   const roster = all("SELECT * FROM characters WHERE user_id = ? ORDER BY slot_position IS NULL, slot_position", [req.userId]);
   // Which saved team the roster bar's lineup came from, and whether it has drifted from it (the bar edits the working
   // lineup only; see game/teams.js). null until the account has a team.
@@ -2953,7 +2952,7 @@ app.post("/account/password", requireAuth, async (req, res) => {
   // token at the new version so the person changing it stays logged in.
   run("UPDATE users SET password_hash = ?, password_salt = ?, token_version = token_version + 1 WHERE id = ?", [hash, salt, req.userId]);
   const { token_version } = get("SELECT token_version FROM users WHERE id = ?", [req.userId]);
-  res.json({ ok: true, token: signToken({ userId: req.userId, tv: token_version }) });
+  res.json({ ok: true, token: signLoginToken(req.userId, token_version) });
 });
 
 // Right-to-erasure: fully deletes a user's own account and every row that's exclusively theirs.
