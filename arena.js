@@ -11,8 +11,19 @@
 // with a fake clock: createArena({ get, all, run, transaction, buildSetup }).
 const league = require("./game/pvpLeague.js");
 const { CURRENT_RULES } = require("./game/scenario.js");
+const { validateArenaTeam } = require("./game/arenaValidation.js");
 
-function createArena({ get, all, run, transaction, buildSetup, runner = league.runFight }) {
+// The same fight, seen from the other side: used to show a fight to its "R" player as theirs.
+const flip = (side) => (side === "L" ? "R" : side === "R" ? "L" : side);
+function mirrorLean(lean) {
+  return {
+    ...lean, title: `${lean.rightName} vs ${lean.leftName}`, leftName: lean.rightName, rightName: lean.leftName, winner: flip(lean.winner),
+    startTeamL: lean.startTeamR, startActiveL: lean.startActiveR, startTeamR: lean.startTeamL, startActiveR: lean.startActiveL,
+    actionLog: lean.actionLog.map((e) => ({ a: e.b, b: e.a, first: flip(e.first), switchL: e.switchR, switchR: e.switchL })),
+  };
+}
+
+function createArena({ get, all, run, transaction, buildSetup, runner = league.runFight, validate = validateArenaTeam }) {
   const ratingOf = (userId) => {
     const r = get("SELECT rating FROM arena_ratings WHERE user_id = ?", [userId]);
     return r ? r.rating : league.START_RATING;
@@ -28,13 +39,29 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
     return rows.filter((r) => ok.has(r.id));
   }
 
-  // Freezes teams and writes the day's fixtures. Entrants whose team is empty/missing are left out.
+  const recordCheck = (userId, day, result, nowMs) => run(
+    `INSERT INTO arena_checks (user_id, day, ok, problem, checked_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET day = excluded.day, ok = excluded.ok, problem = excluded.problem, checked_at = excluded.checked_at`,
+    [userId, day, result.ok ? 1 : 0, result.problem || null, new Date(nowMs).toISOString()]);
+
+  // A player's own "test my team": the same check the snapshot makes, on the team as it is right now.
+  function checkTeam(userId, teamId, nowMs = Date.now()) {
+    const setup = buildSetup(userId, teamId);
+    const result = validate(setup || []);
+    recordCheck(userId, null, result, nowMs);
+    return result;
+  }
+
+  // Freezes teams and writes the day's fixtures. An entrant whose team is empty/missing, or fails
+  // the team check, is left out of the day (and told why -- arena_checks).
   function startDay(day, nowMs) {
     transaction(() => {
       const entries = [];
       for (const r of eligibleEntrants(nowMs)) {
-        const setup = buildSetup(r.id, r.team_id);
-        if (!setup || !setup.length) continue;
+        const setup = buildSetup(r.id, r.team_id) || [];
+        const verdict = validate(setup);
+        recordCheck(r.id, day, verdict, nowMs);
+        if (!verdict.ok) continue;
         const rating = ratingOf(r.id);
         run("INSERT INTO arena_snapshots (day, user_id, rating, setup_json) VALUES (?, ?, ?, ?)", [day, r.id, rating, JSON.stringify(setup)]);
         entries.push({ id: r.id, rating });
@@ -85,9 +112,14 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
     transaction(() => {
       const snaps = all("SELECT user_id, rating FROM arena_snapshots WHERE day = ?", [day]);
       const start = new Map(snaps.map((s) => [s.user_id, s.rating]));
-      const fights = all("SELECT a_user_id, b_user_id, winner FROM arena_fights WHERE day = ? AND status = 'done'", [day]);
+      const fights = all("SELECT id, a_user_id, b_user_id, winner FROM arena_fights WHERE day = ? AND status = 'done'", [day]);
       const results = fights.map((f) => ({ a: f.a_user_id, b: f.b_user_id, winner: f.winner === "L" ? f.a_user_id : f.winner === "R" ? f.b_user_id : null }));
       const next = league.applyRatings(start, results);
+      for (const f of fights) {
+        const sa = f.winner === "L" ? 1 : f.winner === "R" ? 0 : 0.5;
+        const d = league.matchDelta(start.get(f.a_user_id), start.get(f.b_user_id), sa);
+        run("UPDATE arena_fights SET delta_a = ?, delta_b = ? WHERE id = ?", [d, -d, f.id]);
+      }
       const tally = league.tallyResults(new Map(), results);
       for (const [uid, rating] of next) {
         const t = tally.get(uid) || { wins: 0, losses: 0, draws: 0 };
@@ -130,7 +162,60 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
        JOIN users u ON u.id = r.user_id ORDER BY r.rating DESC, r.user_id LIMIT ?`, [limit]);
   }
 
-  return { tick, startDay, workDay, finishDay, prune, eligibleEntrants, standings };
+  // ---- what the player-facing screens read ----
+
+  // The ladder: top `limit` by rating, each with its rank; plus the viewer's own row (rank among
+  // everyone) when they have one, so a player outside the top still sees where they stand.
+  function leaderboard(viewerId, limit = 100) {
+    const rows = standings(limit).map((r, i) => ({ ...r, rank: i + 1 }));
+    let me = rows.find((r) => r.userId === viewerId) || null;
+    if (!me && viewerId != null) {
+      const mine = get("SELECT r.user_id AS userId, u.username, r.rating, r.wins, r.losses, r.draws FROM arena_ratings r JOIN users u ON u.id = r.user_id WHERE r.user_id = ?", [viewerId]);
+      if (mine) {
+        const ahead = get("SELECT COUNT(*) n FROM arena_ratings WHERE rating > ? OR (rating = ? AND user_id < ?)", [mine.rating, mine.rating, mine.userId]).n;
+        me = { ...mine, rank: ahead + 1 };
+      }
+    }
+    return { top: rows, me };
+  }
+
+  // Everything the Arena screen shows about one account.
+  function status(userId, nowMs = Date.now()) {
+    const entry = get("SELECT team_id FROM arena_entries WHERE user_id = ?", [userId]);
+    const check = get("SELECT day, ok, problem, checked_at FROM arena_checks WHERE user_id = ?", [userId]);
+    return {
+      teamId: entry ? entry.team_id : null,
+      nextSnapshotMs: league.nextSnapshotMs(nowMs),
+      standing: leaderboard(userId, 0).me,
+      lastCheck: check ? { day: check.day, ok: !!check.ok, problem: check.problem, checkedAt: check.checked_at } : null,
+    };
+  }
+
+  // A player's own arena fights, newest first, each with who it was against, the result from THEIR
+  // side and the rating change it was worth them. Rating change is null while the day is still open.
+  function history(userId, limit = 200) {
+    return all(
+      `SELECT f.id, f.day, f.winner, f.a_user_id, f.b_user_id, f.delta_a, f.delta_b, ua.username AS a_name, ub.username AS b_name
+       FROM arena_fights f JOIN users ua ON ua.id = f.a_user_id JOIN users ub ON ub.id = f.b_user_id
+       WHERE (f.a_user_id = ? OR f.b_user_id = ?) AND f.status = 'done' ORDER BY f.id DESC LIMIT ?`, [userId, userId, limit]
+    ).map((f) => {
+      const mineIsA = f.a_user_id === userId;
+      const won = f.winner === "draw" ? "draw" : (f.winner === "L") === mineIsA ? "win" : "loss";
+      const delta = mineIsA ? f.delta_a : f.delta_b;
+      return { id: f.id, day: f.day, opponent: mineIsA ? f.b_name : f.a_name, result: won, ratingChange: delta === null ? null : Math.round(delta * 10) / 10 };
+    });
+  }
+
+  // One stored fight as its lean record (battles.turn_log_json shape), oriented so the viewer is
+  // always "L" -- or null if it isn't theirs / was pruned.
+  function replayLean(userId, fightId) {
+    const f = get("SELECT a_user_id, b_user_id, turn_log_json FROM arena_fights WHERE id = ? AND status = 'done' AND (a_user_id = ? OR b_user_id = ?)", [fightId, userId, userId]);
+    if (!f || !f.turn_log_json) return null;
+    const lean = JSON.parse(f.turn_log_json);
+    return f.a_user_id === userId ? lean : mirrorLean(lean);
+  }
+
+  return { tick, startDay, workDay, finishDay, prune, eligibleEntrants, standings, checkTeam, leaderboard, status, history, replayLean };
 }
 
 module.exports = { createArena };

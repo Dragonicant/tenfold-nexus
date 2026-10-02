@@ -317,6 +317,15 @@ CREATE TABLE IF NOT EXISTS arena_days (
   started_at TEXT NOT NULL,
   finished_at TEXT
 );
+-- Result of the last team check an entrant went through (at snapshot time, or a player's own "test my
+-- team"): ok = 1 means it was put in the day's arena; otherwise `problem` says why not.
+CREATE TABLE IF NOT EXISTS arena_checks (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  day TEXT,
+  ok INTEGER NOT NULL,
+  problem TEXT,
+  checked_at TEXT NOT NULL
+);
 -- The frozen team + rating each entrant fights with all day, whatever they edit afterwards.
 CREATE TABLE IF NOT EXISTS arena_snapshots (
   day TEXT NOT NULL,
@@ -335,7 +344,10 @@ CREATE TABLE IF NOT EXISTS arena_fights (
   b_user_id INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',  -- 'pending' | 'done'
   winner TEXT,                             -- 'L' | 'R' | 'draw' once done
-  turn_log_json TEXT
+  turn_log_json TEXT,
+  -- Rating change this fight was worth to each side (set when the day closes).
+  delta_a REAL,
+  delta_b REAL
 );
 CREATE INDEX IF NOT EXISTS idx_arena_fights_day_status ON arena_fights(day, status);
 CREATE INDEX IF NOT EXISTS idx_arena_fights_a ON arena_fights(a_user_id);

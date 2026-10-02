@@ -35,6 +35,7 @@ const SUITES = [
   "tests/early_game_track_test.js",
   "tests/manual_battle_test.js",
   "tests/teams_test.js",
+  "tests/arena_routes_test.js",
   "tests/tick_economy_test.js",
   "tests/rename_test.js", // needs ADMIN_TOKEN (the test server's admin token); skips without it
   "tools/route_fuzz.js",

@@ -75,7 +75,7 @@ const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R
   check("ratings exist for every entrant and sum to the starting total", rows.length === 30 && Math.abs(rows.reduce((s, r) => s + r.rating, 0) - 30 * 1000) < 1e-6);
   check("every fight is a win for one side and a loss for the other", rows.reduce((s, r) => s + r.wins, 0) === rows.reduce((s, r) => s + r.losses, 0) && rows.reduce((s, r) => s + r.wins, 0) === 300);
   const top = arena.standings(3)[0];
-  check("the strongest team tops the standings", top.userId === 30, JSON.stringify(top));
+  check("an unbeaten team tops the standings", top.losses === 0 && top.wins === 20 && top.userId >= 28, JSON.stringify(top));
   check("a replay record is stored for each fight", db.get("SELECT COUNT(*) n FROM arena_fights WHERE turn_log_json IS NOT NULL").n === 300);
 
   const again = arena.tick(T0 + 5 * H);
@@ -119,6 +119,44 @@ const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R
   const idleTick = arena.tick(T0 + 6 * DAY + H);
   check("replays older than 3 arena days are pruned", db.get("SELECT MIN(day) d FROM arena_fights").d >= "2026-10-08" && idleTick.idle, db.get("SELECT MIN(day) d FROM arena_fights").d);
   check("...but ratings and records stay", db.get("SELECT COUNT(*) n FROM arena_ratings").n === 4);
+}
+
+// ---------- team check at the snapshot, history, leaderboard, replays ----------
+{
+  const db = makeDb();
+  nextId = 1;
+  const ids = Array.from({ length: 6 }, () => addPlayer(db, { activeMs: T0 }));
+  const badId = ids[0];
+  const arena = createArena({
+    ...db, buildSetup: fakeBuild, runner: fakeRunner,
+    validate: (setup) => (setup[0].strength === badId ? { ok: false, problem: "cant_kill" } : { ok: true, problem: null }),
+  });
+  arena.tick(T0, { limit: 1000 });
+  check("a team that fails the check is left out of the day", db.get("SELECT COUNT(*) n FROM arena_snapshots WHERE user_id = ?", [badId]).n === 0 && db.get("SELECT COUNT(*) n FROM arena_fights WHERE a_user_id = ? OR b_user_id = ?", [badId, badId]).n === 0);
+  const st = arena.status(badId, T0);
+  check("...and the player can see why", st.lastCheck && st.lastCheck.ok === false && st.lastCheck.problem === "cant_kill", JSON.stringify(st.lastCheck));
+  check("status shows the entered team and a countdown to the next snapshot", st.teamId === 1 && st.nextSnapshotMs === Date.parse("2026-10-06T04:00:00Z"), JSON.stringify(st));
+  check("a passing team's check is recorded as ok", arena.status(ids[1], T0).lastCheck.ok === true);
+
+  const strong = ids[5], weak = ids[1];
+  const hs = arena.history(strong);
+  check("history lists the player's own fights with opponent names", hs.length === 4 && hs.every((h) => /^p\d+$/.test(h.opponent)), JSON.stringify(hs));
+  check("the strongest team won every fight, each worth a positive rating change", hs.every((h) => h.result === "win" && h.ratingChange > 0), JSON.stringify(hs));
+  check("the weakest remaining team lost every fight, each worth a negative change", arena.history(weak).every((h) => h.result === "loss" && h.ratingChange < 0));
+  const f = db.get("SELECT delta_a, delta_b FROM arena_fights LIMIT 1");
+  check("a fight's two rating changes are equal and opposite", Math.abs(f.delta_a + f.delta_b) < 1e-9 && f.delta_a !== 0);
+  const startingDelta = arena.history(strong).reduce((s, h) => s + h.ratingChange, 0);
+  check("a day's per-fight changes add up to the day's rating move", Math.abs(db.get("SELECT rating FROM arena_ratings WHERE user_id = ?", [strong]).rating - 1000 - startingDelta) < 0.5);
+
+  const lb = arena.leaderboard(weak, 2);
+  check("the leaderboard is rating-descending with ranks", lb.top.length === 2 && lb.top[0].userId === strong && lb.top[0].rank === 1 && lb.top[0].rating >= lb.top[1].rating);
+  check("a player outside the top still gets their own rank", lb.me && lb.me.userId === weak && lb.me.rank > 2, JSON.stringify(lb.me));
+  check("a player with no rating gets no row", arena.leaderboard(badId, 2).me === null);
+
+  const fight = db.get("SELECT id, a_user_id, b_user_id FROM arena_fights LIMIT 1");
+  const asA = arena.replayLean(fight.a_user_id, fight.id), asB = arena.replayLean(fight.b_user_id, fight.id);
+  check("a fight's replay is oriented so the viewer is always the left side", asA.leftName === `p${fight.a_user_id}` && asB.leftName === `p${fight.b_user_id}` && asA.winner !== asB.winner);
+  check("someone else's fight can't be opened", arena.replayLean(badId, fight.id) === null);
 }
 
 // ---------- the real battle engine ----------

@@ -368,16 +368,17 @@ window.__replayViewer = { loadBattleData, goTo: (i) => goTo(i), getState: () => 
 // see this project's own "battle replay is one feature in two places" rule.
 (function loadFromQueryStringIfPresent() {
   const params = new URLSearchParams(location.search);
-  const battleId = params.get("battleId");
+  const arenaFightId = params.get("arenaFightId"); // a daily-Arena fight (GET /arena/fights/:id), not a battles row
+  const battleId = params.get("battleId") || arenaFightId;
   if (!battleId) return;
   const gmPlayerId = params.get("gmPlayerId");
-  const url = gmPlayerId ? `/admin/players/${gmPlayerId}/battles/${battleId}` : `/battles/${battleId}`;
+  const url = arenaFightId ? `/arena/fights/${arenaFightId}` : gmPlayerId ? `/admin/players/${gmPlayerId}/battles/${battleId}` : `/battles/${battleId}`;
   const token = gmPlayerId ? localStorage.getItem("pbbg_admin_token") : localStorage.getItem("pbbg_token");
   const authHeader = gmPlayerId ? "X-Admin-Token" : "Authorization";
   dropzone.querySelector("div").textContent = STRINGS.replay.loadingBattle(battleId);
   fetch(url, { headers: token ? { [authHeader]: gmPlayerId ? token : `Bearer ${token}` } : {} })
     .then((res) => res.json().then((data) => { if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`); return data; }))
-    .then((data) => loadBattleData(data.battle.record, { isPvp: data.battle.opponent_kind === "pvp_user" }))
+    .then((data) => loadBattleData(data.battle.record, { isPvp: !!arenaFightId || data.battle.opponent_kind === "pvp_user" }))
     .catch((err) => { dropzone.querySelector("div").textContent = STRINGS.replay.couldntLoadBattle(battleId, err.message); });
 })();
 

@@ -1436,6 +1436,10 @@ async function fetchAbilityOptions(cls, aff) {
 function replayLink(battleId) {
   return el("a", { class: "replay-link", href: `battle-replay-viewer.html?battleId=${battleId}` }, STRINGS.battle.watchReplay);
 }
+// A daily-Arena fight opens in the same standalone viewer, fed from /arena/fights/:id.
+function arenaReplayLink(fightId) {
+  return el("a", { class: "replay-link", href: `battle-replay-viewer.html?arenaFightId=${fightId}` }, STRINGS.battle.watchReplay);
+}
 // Flattens a stored battle record's turns into its finest-grained observable steps -- same logic
 // as battle-replay-viewer.html's own flattenToSteps (kept in sync by hand; both read the exact
 // same record shape saveBattle produces). A turn with a captured `half` (both sides took a real,
@@ -2756,13 +2760,30 @@ function renderDashboard(user) {
   // ---- Leaderboard: ranked by progression (tier, then level), coin as the tiebreaker --
   // matches exactly what the server itself ranks by. ----
   const leaderboardBox = el("div", { class: "roster-list" }, [el("div", { class: "history-row empty" }, STRINGS.leaderboard.loading)]);
+  // Two categories: campaign progress (the original) and Arena rating (top 100, plus the viewer's own
+  // row when they're outside it).
+  let leaderboardCategory = "progress";
+  const leaderboardCategories = { progress: STRINGS.leaderboard.categoryProgress, arena: STRINGS.leaderboard.categoryArena };
+  const leaderboardCategoryRow = el("div", { class: "slot-options" }, Object.entries(leaderboardCategories).map(([key, label]) => {
+    const chip = el("button", { type: "button", class: `slot-btn ${key === leaderboardCategory ? "selected" : ""}`, "data-category": key }, label);
+    chip.addEventListener("click", () => {
+      leaderboardCategory = key;
+      leaderboardCategoryRow.querySelectorAll(".slot-btn").forEach((b) => b.classList.toggle("selected", b.dataset.category === key));
+      leaderboardBox.innerHTML = "";
+      leaderboardBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.leaderboard.loading));
+      refreshLeaderboard();
+    });
+    return chip;
+  }));
   // A failed load used to leave "Loading leaderboard…" up forever (the error was swallowed by the
   // view switch) -- now it says so, with a retry.
   async function refreshLeaderboard() {
+    const category = leaderboardCategory;
     let data;
     try {
-      data = await api("/leaderboard");
+      data = await api(category === "arena" ? "/arena/leaderboard" : "/leaderboard");
     } catch (e) {
+      if (category !== leaderboardCategory) return;
       leaderboardBox.innerHTML = "";
       leaderboardBox.appendChild(loadFailedRow(STRINGS.leaderboard.loadFailed, () => {
         leaderboardBox.innerHTML = "";
@@ -2771,7 +2792,18 @@ function renderDashboard(user) {
       }));
       return;
     }
+    if (category !== leaderboardCategory) return; // the player switched category while this loaded
     leaderboardBox.innerHTML = "";
+    if (category === "arena") {
+      if (!data.top.length) { leaderboardBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.leaderboard.arenaEmpty)); return; }
+      const arenaRow = (e, mine) => el("div", { class: `history-row ${mine ? "leaderboard-mine" : ""}` }, [
+        el("span", {}, mine ? STRINGS.leaderboard.arenaYouLine(e.rank, e.username) : STRINGS.leaderboard.rankLine(e.rank, e.username)),
+        el("span", {}, STRINGS.leaderboard.arenaRatingLine(e.rating)),
+      ]);
+      for (const e of data.top) leaderboardBox.appendChild(arenaRow(e, data.me && e.userId === data.me.userId));
+      if (data.me && !data.top.some((e) => e.userId === data.me.userId)) leaderboardBox.appendChild(arenaRow(data.me, true));
+      return;
+    }
     if (!data.entries.length) { leaderboardBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.leaderboard.empty)); return; }
     for (const e of data.entries) {
       const mine = e.username === user.username;
@@ -2787,8 +2819,115 @@ function renderDashboard(user) {
     retry.addEventListener("click", onRetry);
     return el("div", { class: "history-row empty load-failed" }, [el("span", {}, message), retry]);
   }
-  const leaderboardPanel = el("div", { class: "panel panel-narrow" }, [sectionLabel("leaderboard", STRINGS.leaderboard.sectionLabel), leaderboardBox]);
+  const leaderboardPanel = el("div", { class: "panel panel-narrow" }, [sectionLabel("leaderboard", STRINGS.leaderboard.sectionLabel), leaderboardCategoryRow, leaderboardBox]);
   leaderboardPanel.style.display = "none";
+
+  // ---- Arena: enter one saved team, see the next lock-in, your rating, and your own fights. ----
+  const arenaStatusBox = el("div", {}, [el("div", { class: "history-row empty" }, STRINGS.arena.loading)]);
+  const arenaFightsBox = el("div", { class: "roster-list" });
+  const arenaError = el("div", { class: "error-box" });
+  let arenaData = null, arenaCountdownEl = null;
+  function arenaCountdownText(nextMs) {
+    const mins = Math.max(0, Math.ceil((nextMs - Date.now()) / 60000));
+    return STRINGS.arena.nextSnapshot(STRINGS.arena.inHoursMinutes(Math.floor(mins / 60), mins % 60));
+  }
+  setInterval(() => {
+    if (arenaCountdownEl && arenaData) arenaCountdownEl.textContent = arenaCountdownText(arenaData.nextSnapshotMs);
+  }, 30000);
+  async function arenaAct(path, method, body) {
+    arenaError.classList.remove("show");
+    try {
+      return await api(path, { method, body: body ? JSON.stringify(body) : undefined });
+    } catch (e) {
+      arenaError.textContent = e.message || STRINGS.arena.errorEnter;
+      arenaError.classList.add("show");
+      return null;
+    }
+  }
+  function renderArenaStatus(data) {
+    arenaData = data;
+    arenaStatusBox.innerHTML = "";
+    if (!data.unlocked) {
+      arenaStatusBox.appendChild(el("p", { class: "hint" }, STRINGS.arena.locked(data.minTier)));
+      arenaCountdownEl = null;
+      return;
+    }
+    arenaStatusBox.appendChild(el("p", { class: "hint" }, STRINGS.arena.intro(data.snapshotHourUtc)));
+    arenaCountdownEl = el("p", { class: "hint" }, arenaCountdownText(data.nextSnapshotMs));
+    arenaStatusBox.appendChild(arenaCountdownEl);
+    const st = data.standing;
+    arenaStatusBox.appendChild(el("p", {}, st ? STRINGS.arena.ratingLine(st.rating, st.rank) : STRINGS.arena.noRatingYet));
+
+    const select = el("select", {}, data.teams.map((t) => el("option", { value: String(t.id) }, STRINGS.arena.teamOption(t.name, t.size))));
+    if (data.teamId !== null && data.teams.some((t) => t.id === data.teamId)) select.value = String(data.teamId);
+    const enterBtn = el("button", {}, data.teamId === null ? STRINGS.arena.enterButton : STRINGS.arena.changeButton);
+    enterBtn.addEventListener("click", async () => {
+      enterBtn.disabled = true;
+      const next = await arenaAct("/arena/team", "PUT", { teamId: Number(select.value) });
+      enterBtn.disabled = false;
+      if (next) refreshArena();
+    });
+    const row = [el("label", { class: "level-target-field" }, [STRINGS.arena.teamLabel, select]), enterBtn];
+    if (data.teamId !== null) {
+      const checkBtn = el("button", { class: "secondary" }, STRINGS.arena.checkButton);
+      checkBtn.addEventListener("click", async () => {
+        checkBtn.disabled = true;
+        const out = await arenaAct("/arena/check", "POST");
+        checkBtn.disabled = false;
+        if (out) renderArenaStatus({ ...arenaData, lastCheck: { ...out.result, day: null } });
+      });
+      const withdrawBtn = el("button", { class: "secondary" }, STRINGS.arena.withdrawButton);
+      withdrawBtn.addEventListener("click", async () => { if (await arenaAct("/arena/team", "DELETE")) refreshArena(); });
+      row.push(checkBtn, withdrawBtn);
+    } else {
+      row.push(el("span", { class: "hint" }, STRINGS.arena.noTeam));
+    }
+    arenaStatusBox.appendChild(el("div", { class: "level-up-row" }, row));
+    const last = data.lastCheck;
+    if (last) {
+      const lines = [];
+      if (last.day) lines.push(STRINGS.arena.checkLastDay(last.day));
+      lines.push(last.ok ? STRINGS.arena.checkPassed : STRINGS.arena.checkFailed(last.problem));
+      arenaStatusBox.appendChild(el("p", { class: "hint" }, lines.join(" ")));
+    }
+  }
+  function renderArenaFights(data) {
+    arenaFightsBox.innerHTML = "";
+    if (!data.fights.length) { arenaFightsBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.arena.fightsEmpty)); return; }
+    const days = new Map();
+    for (const f of data.fights) { if (!days.has(f.day)) days.set(f.day, []); days.get(f.day).push(f); }
+    for (const [day, fights] of days) {
+      const wins = fights.filter((f) => f.result === "win").length, losses = fights.filter((f) => f.result === "loss").length, draws = fights.length - wins - losses;
+      const pending = fights.some((f) => f.ratingChange === null);
+      const change = pending ? null : fights.reduce((sum, f) => sum + f.ratingChange, 0);
+      arenaFightsBox.appendChild(el("div", { class: "hint arena-day-header" }, STRINGS.arena.dayHeader(day, wins, losses, draws, change)));
+      for (const f of fights) {
+        arenaFightsBox.appendChild(el("div", { class: "history-row battle-history-row" }, [
+          el("span", {}, [
+            STRINGS.arena.fightLine(f.opponent),
+            el("span", { class: `badge ${f.result === "win" ? "active" : ""}` }, STRINGS.arena[f.result]),
+            el("div", { class: "history-meta" }, STRINGS.arena.changeText(f.ratingChange)),
+          ]),
+          arenaReplayLink(f.id),
+        ]));
+      }
+    }
+    arenaFightsBox.appendChild(el("p", { class: "hint" }, STRINGS.arena.fightsKept(data.keepDays)));
+  }
+  async function refreshArena() {
+    let data;
+    try { data = await api("/arena"); } catch {
+      arenaStatusBox.innerHTML = "";
+      arenaStatusBox.appendChild(loadFailedRow(STRINGS.arena.loadFailed, () => { refreshArena(); }));
+      return;
+    }
+    renderArenaStatus(data);
+    if (!data.unlocked) { arenaFightsBox.innerHTML = ""; return; }
+    try { renderArenaFights(await api("/arena/fights")); } catch { /* the status is still useful without the list */ }
+  }
+  const arenaPanel = el("div", { class: "panel panel-narrow" }, [sectionLabel("ladder", STRINGS.arena.sectionLabel), arenaError, arenaStatusBox, sectionLabel("history", STRINGS.arena.fightsHeading), arenaFightsBox]);
+  arenaPanel.style.display = "none";
+
 
   // ---- Game guide: a table of contents drilling down into one topic at a time, rather than
   // one long scrolling wall of every section -- each topic gets its own detail view, since the
@@ -3656,6 +3795,7 @@ function renderDashboard(user) {
   const laddersNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("ladder", 15) }), STRINGS.ladders.navLabel]);
   const marketNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("market", 15) }), STRINGS.battle.navMarket]);
   const leaderboardNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("leaderboard", 15) }), STRINGS.battle.navLeaderboard]);
+  const arenaNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("duel", 15) }), STRINGS.battle.navArena]);
   const guideNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("guide", 15) }), STRINGS.battle.navGuide]);
   const tacticsNavBtn = el("button", { class: "nav-btn" }, [el("span", { html: icon("swords", 15) }), STRINGS.tactics.sectionLabel]);
   const settingsNavBtn = el("button", { class: "nav-btn settings-nav-btn" }, [el("span", { html: icon("settings", 15) }), STRINGS.battle.navSettings]);
@@ -4175,8 +4315,8 @@ function renderDashboard(user) {
   renderDuelCompose();
   renderDuelLists();
 
-  const CENTER_VIEWS = { activity: activityView, campaign: campaignPanel, ladders: laddersPanel, market: marketPanel, leaderboard: leaderboardPanel, guide: guidePanel, tactics: tacticsPanel, settings: settingsPanel, manual: manualPanel, streak: streakPanel, duel: duelPanel, duelBattle: duelBattlePanel };
-  const NAV_BUTTONS = { activity: homeNavBtn, campaign: campaignNavBtn, ladders: laddersNavBtn, market: marketNavBtn, leaderboard: leaderboardNavBtn, guide: guideNavBtn, tactics: tacticsNavBtn, settings: settingsNavBtn, duel: duelNavBtn };
+  const CENTER_VIEWS = { activity: activityView, campaign: campaignPanel, ladders: laddersPanel, market: marketPanel, leaderboard: leaderboardPanel, arena: arenaPanel, guide: guidePanel, tactics: tacticsPanel, settings: settingsPanel, manual: manualPanel, streak: streakPanel, duel: duelPanel, duelBattle: duelBattlePanel };
+  const NAV_BUTTONS = { activity: homeNavBtn, campaign: campaignNavBtn, ladders: laddersNavBtn, market: marketNavBtn, leaderboard: leaderboardNavBtn, arena: arenaNavBtn, guide: guideNavBtn, tactics: tacticsNavBtn, settings: settingsNavBtn, duel: duelNavBtn };
   let currentCenterView = "activity";
   function setCenterView(view) {
     if (currentCenterView === "streak" && view !== "streak") stopStreakTimers(); // no point polling a screen nobody's looking at
@@ -4186,6 +4326,7 @@ function renderDashboard(user) {
     if (view === "campaign") refreshCampaignPreview();
     if (view === "market") refreshMarket().catch(() => {});
     if (view === "leaderboard") refreshLeaderboard().catch(() => {});
+    if (view === "arena") refreshArena().catch(() => {});
     if (view === "ladders") refreshPolicies().catch(() => {});
     if (view === "tactics") tacticsScreen.refresh().catch(() => {});
     if (view === "duel") refreshDuels().catch(() => {});
@@ -4198,6 +4339,8 @@ function renderDashboard(user) {
   if (isGuest) { duelNavBtn.disabled = true; duelNavBtn.title = STRINGS.guest.duelLocked; }
   marketNavBtn.addEventListener("click", () => toggleCenterView("market"));
   leaderboardNavBtn.addEventListener("click", () => toggleCenterView("leaderboard"));
+  arenaNavBtn.addEventListener("click", () => toggleCenterView("arena"));
+  if (isGuest) { arenaNavBtn.disabled = true; arenaNavBtn.title = STRINGS.guest.duelLocked; }
   guideNavBtn.addEventListener("click", () => toggleCenterView("guide"));
   tacticsNavBtn.addEventListener("click", () => toggleCenterView("tactics"));
   // Tactics is locked until at least one owned fighter reaches level 11 (the same level the
@@ -4229,6 +4372,7 @@ function renderDashboard(user) {
         sectionLabel("coins", STRINGS.battle.browseSectionLabel),
         marketNavBtn,
         leaderboardNavBtn,
+        arenaNavBtn,
         guideNavBtn,
         tacticsNavBtn,
         duelNavBtn,
@@ -4294,6 +4438,7 @@ function renderDashboard(user) {
           laddersPanel,
           marketPanel,
           leaderboardPanel,
+          arenaPanel,
           guidePanel,
           tacticsPanel,
           settingsPanel,

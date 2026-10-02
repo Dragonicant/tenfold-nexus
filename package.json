@@ -17,7 +17,7 @@
     "test:meta": "node tests/meta_sim_test.js",
     "test:early_track": "node tests/early_game_track_test.js",
     "test:levelup": "node tests/character_level_test.js",
-    "test:pvp": "node tests/pvp_league_test.js && node tests/arena_test.js",
+    "test:pvp": "node tests/pvp_league_test.js && node tests/arena_test.js && node tests/arena_validation_test.js",
     "test:streak": "node tests/ladder_streak_test.js",
     "test:ticks": "node tests/tick_economy_test.js",
     "test:tactics": "node tests/tactics_test.js",

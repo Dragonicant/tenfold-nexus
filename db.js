@@ -36,6 +36,13 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
 // database needs this explicitly). SQLite can't ALTER a column's NOT NULL directly -- the
 // standard approach is recreate-and-copy. Idempotent: does nothing once already migrated, so
 // it's safe to leave running on every startup rather than needing to be remembered and removed.
+// arena_fights gained per-fight rating deltas after the table first shipped to dev databases.
+(function migrateArenaFightDeltas() {
+  const cols = db.prepare("PRAGMA table_info(arena_fights)").all();
+  if (!cols.length || cols.some((c) => c.name === "delta_a")) return;
+  db.exec("ALTER TABLE arena_fights ADD COLUMN delta_a REAL; ALTER TABLE arena_fights ADD COLUMN delta_b REAL;");
+})();
+
 (function migrateMarketTradesNullableForeignKeys() {
   const cols = db.prepare("PRAGMA table_info(market_trades)").all();
   const buyerCol = cols.find((c) => c.name === "buyer_id");

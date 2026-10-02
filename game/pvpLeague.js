@@ -72,6 +72,9 @@ function expectedScore(ra, rb) {
   return 1 / (1 + Math.pow(10, (rb - ra) / 400));
 }
 
+function matchDelta(ra, rb, scoreA, k = ELO_K) {
+  return k * (scoreA - expectedScore(ra, rb));
+}
 // Applies a whole day's results at once. `results`: [{ a, b, winner }] with winner = a | b | null
 // (null = draw). All expected scores use the START-of-day ratings, so the outcome doesn't depend
 // on the order fights are listed in. Returns a new Map(id -> rating); `ratings` is not mutated.
@@ -79,10 +82,9 @@ function applyRatings(ratings, results, { k = ELO_K } = {}) {
   const delta = new Map();
   const add = (id, v) => delta.set(id, (delta.get(id) || 0) + v);
   for (const { a, b, winner } of results) {
-    const sa = winner === null ? 0.5 : winner === a ? 1 : 0;
-    const ea = expectedScore(ratings.get(a), ratings.get(b));
-    add(a, k * (sa - ea));
-    add(b, k * ((1 - sa) - (1 - ea)));
+    const d = matchDelta(ratings.get(a), ratings.get(b), winner === null ? 0.5 : winner === a ? 1 : 0, k);
+    add(a, d);
+    add(b, -d);
   }
   const next = new Map();
   for (const [id, r] of ratings) next.set(id, r + (delta.get(id) || 0));
@@ -135,9 +137,9 @@ function replayCutoffDay(nowMs, hour = SNAPSHOT_HOUR_UTC, keepDays = REPLAY_KEEP
 // The real fight: two team setups (instantiateSide's input shape) through the battle engine.
 // Returns "L" | "R" | "draw".
 // runFight returns the engine's full result (the arena stores its lean replay record).
-function runFight(setupL, setupR) {
+function runFight(setupL, setupR, maxTurns = MAX_TURNS) {
   const { teamL, teamR } = instantiateTeams(withFairFight(setupL), withFairFight(setupR));
-  return runBattleFromTeams(teamL, 0, teamR, 0, MAX_TURNS);
+  return runBattleFromTeams(teamL, 0, teamR, 0, maxTurns);
 }
 function defaultRunner(setupL, setupR) {
   return runFight(setupL, setupR).winner;
@@ -184,4 +186,4 @@ function runDay(entries, { degree, played, rng = Math.random, runner = defaultRu
   return { results, ratings, short };
 }
 
-module.exports = { runFight, ARENA_MIN_TIER, withFairFight, arenaDayOf, snapshotMsOf, nextSnapshotMs, daysDue, replayCutoffDay, SNAPSHOT_HOUR_UTC, REPLAY_KEEP_DAYS, eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, DEFAULT_DEGREE, START_RATING, ELO_K };
+module.exports = { matchDelta, runFight, ARENA_MIN_TIER, withFairFight, arenaDayOf, snapshotMsOf, nextSnapshotMs, daysDue, replayCutoffDay, SNAPSHOT_HOUR_UTC, REPLAY_KEEP_DAYS, eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, DEFAULT_DEGREE, START_RATING, ELO_K };

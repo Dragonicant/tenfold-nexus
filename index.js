@@ -19,6 +19,7 @@ const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS,
 const duelChallenges = require("./duelChallenges.js");
 const duelBattles = require("./duelBattles.js");
 const { createArena } = require("./arena.js");
+const { ARENA_MIN_TIER, SNAPSHOT_HOUR_UTC, REPLAY_KEEP_DAYS: ARENA_REPLAY_KEEP_DAYS } = require("./game/pvpLeague.js");
 const { bossTeamFor } = require("./game/bosses.js");
 const { CURRENT_RULES } = require("./game/scenario.js");
 const { AI_PRESETS } = require("./game/ai_presets.js");
@@ -2827,6 +2828,47 @@ app.get("/leaderboard", requireAuth, (req, res) => {
   const rows = all("SELECT username, tier, level FROM users WHERE is_guest = 0 ORDER BY tier DESC, level DESC, COALESCE(progress_reached_at, replace(created_at, ' ', 'T') || 'Z') ASC, coin DESC LIMIT 50");
   const entries = rows.map((row, i) => ({ rank: i + 1, username: row.username, tier: row.tier, level: row.level }));
   res.json({ entries });
+});
+
+// ---- The daily arena (arena.js, game/pvpLeague.js): enter one saved Team, get a standing, read your own
+// fights. Entering is open from ARENA_MIN_TIER (Tier 4's boss beaten). Teams are only judged when the
+// day's snapshot is taken (or when the player runs the same check themselves with POST /arena/check). ----
+const arenaCheckLimiter = rateLimiter({ name: "arena_check", windowMs: 60_000, max: 6, message: "Too many team checks -- wait a minute" });
+function arenaGate(req, res) {
+  const user = get("SELECT tier FROM users WHERE id = ?", [req.userId]);
+  if (!user || user.tier < ARENA_MIN_TIER) { res.status(403).json({ error: `The Arena opens at Tier ${ARENA_MIN_TIER}`, code: "arena_locked" }); return false; }
+  return true;
+}
+app.get("/arena", requireAuth, requireFullAccount, (req, res) => {
+  const user = get("SELECT tier FROM users WHERE id = ?", [req.userId]);
+  syncActiveTeam(req.userId);
+  const teams = all("SELECT * FROM teams WHERE user_id = ? ORDER BY id", [req.userId]).map((t) => describeTeam(t, parseMembers(t.members_json)));
+  res.json({ unlocked: user.tier >= ARENA_MIN_TIER, minTier: ARENA_MIN_TIER, snapshotHourUtc: SNAPSHOT_HOUR_UTC, teams, ...arena.status(req.userId) });
+});
+app.put("/arena/team", requireAuth, requireFullAccount, (req, res) => {
+  if (!arenaGate(req, res)) return;
+  const teamId = Number((req.body || {}).teamId);
+  if (!Number.isInteger(teamId) || !get("SELECT id FROM teams WHERE id = ? AND user_id = ?", [teamId, req.userId])) return res.status(404).json({ error: "Team not found" });
+  run("INSERT INTO arena_entries (user_id, team_id) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET team_id = excluded.team_id", [req.userId, teamId]);
+  res.json(arena.status(req.userId));
+});
+app.delete("/arena/team", requireAuth, requireFullAccount, (req, res) => {
+  run("DELETE FROM arena_entries WHERE user_id = ?", [req.userId]);
+  res.json(arena.status(req.userId));
+});
+// The same check the snapshot makes, on the arena team as it stands right now.
+app.post("/arena/check", requireAuth, requireFullAccount, arenaCheckLimiter, (req, res) => {
+  if (!arenaGate(req, res)) return;
+  const entry = get("SELECT team_id FROM arena_entries WHERE user_id = ?", [req.userId]);
+  if (!entry) return res.status(400).json({ error: "Pick an arena team first" });
+  res.json({ result: arena.checkTeam(req.userId, entry.team_id) });
+});
+app.get("/arena/leaderboard", requireAuth, (req, res) => res.json(arena.leaderboard(req.userId, 100)));
+app.get("/arena/fights", requireAuth, requireFullAccount, (req, res) => res.json({ fights: arena.history(req.userId), keepDays: ARENA_REPLAY_KEEP_DAYS }));
+app.get("/arena/fights/:id", requireAuth, requireFullAccount, (req, res) => {
+  const lean = arena.replayLean(req.userId, Number(req.params.id));
+  if (!lean) return res.status(404).json({ error: "That fight isn't available (it may have been cleared)" });
+  res.json({ battle: { record: expandLeanRecord(lean) } });
 });
 
 // ---- Account settings: password change only for now -- verifies the current password before
