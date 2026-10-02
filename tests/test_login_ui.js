@@ -246,6 +246,20 @@ async function testBootErrorKeepsLogin() {
   dom.window.close();
 }
 
+// An expired login (a 401 session_expired) lands on the login screen with its notice INSIDE the centered stack -- a loose
+// sibling in #root used to push the card off to the left.
+async function testExpiredLoginLayout() {
+  const stub = (url) => Promise.resolve(new Response(JSON.stringify({ error: "Not authenticated", code: "session_expired" }), { status: 401, headers: { "Content-Type": "application/json" } }));
+  const dom = newPage({ pbbg_token: "an-expired-token" }, stub);
+  const { document } = dom.window;
+  const shown = await waitFor(() => document.querySelector(".auth-notice"));
+  const root = document.getElementById("root");
+  check("an expired login shows the login screen with its notice", !!shown && !!document.getElementById("username") && /expired/i.test(document.querySelector(".auth-notice").textContent));
+  check("...the notice sits inside the centered stack, so the card stays centered", root.children.length === 1 && root.firstElementChild.classList.contains("auth-stack") && root.firstElementChild.contains(document.querySelector(".auth-notice")) && root.firstElementChild.contains(document.querySelector(".card")));
+  check("...and the expired token is cleared", dom.window.localStorage.getItem("pbbg_token") === null);
+  dom.window.close();
+}
+
 async function testWarkFirstPickAndRecruit() {
   const api = (p, token, body) => fetch(new URL(p, BASE), { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.json());
   const signup = await api("/signup", null, { username: testName("warkpick"), password: "hunter22" });
@@ -296,6 +310,7 @@ async function main() {
   await testModeToggleBetweenLoginAndSignup();
   await testSessionRestoresOnFreshPageLoad(uniqueName);
   await testBootErrorKeepsLogin();
+  await testExpiredLoginLayout();
   await testWarkFirstPickAndRecruit();
 
   console.log(`\n${passed} passed, ${failed} failed`);

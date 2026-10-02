@@ -150,6 +150,8 @@
     transition: transform 0.6s ease-in-out;
   }
   .auth-stack.landing-pending { transform: translateY(100vh); }
+  .auth-notice { width: 100%; box-sizing: border-box; margin: 0; text-align: center; }
+  .auth-notice p { margin: 0 0 10px; }
   .auth-wordmark { width: 240px; height: auto; display: block; }
   body:not(.app-mode) .card {
     background: var(--panel); border-color: var(--border); border-radius: 16px; padding: 32px;
@@ -1175,8 +1177,7 @@ function handleSessionExpired() {
   if (sessionExpiredHandled) return;
   sessionExpiredHandled = true;
   localStorage.removeItem(TOKEN_KEY);
-  renderAuthScreen("login");
-  document.getElementById("root").prepend(el("div", { class: "notice-box" }, STRINGS.auth.sessionExpired));
+  renderAuthScreen("login", { notice: STRINGS.auth.sessionExpired });
 }
 
 // ---------------- Auth screen (login/signup toggle) ----------------
@@ -1236,7 +1237,9 @@ function landingHero(authStack, focusOnJoin) {
   return hero;
 }
 
-function renderAuthScreen(mode = "login", { landing = false } = {}) {
+// `notice`: a message shown inside the centered stack, above the card (e.g. "your login expired"). It has to live in the
+// stack: a loose sibling in #root becomes a flex item beside it and pushes the card off-center.
+function renderAuthScreen(mode = "login", { landing = false, notice = null } = {}) {
   document.body.classList.remove("app-mode");
   if (window.__pbbgChatPoll) { clearInterval(window.__pbbgChatPoll); window.__pbbgChatPoll = null; }
   // Every other dashboard timer too -- left running after a logout they kept polling with no
@@ -1357,6 +1360,7 @@ function renderAuthScreen(mode = "login", { landing = false } = {}) {
   ]);
   const stack = el("div", { class: "auth-stack" }, [
     el("img", { class: "auth-wordmark", src: LOGO_SRC, alt: STRINGS.landing.wordmarkAlt }),
+    notice ? el("div", { class: "notice-box auth-notice", role: "status" }, notice) : null,
     card,
   ]);
   root.appendChild(stack);
@@ -5020,12 +5024,15 @@ async function boot() {
     // Only a real 401 means the login is gone (api() has already shown the "expired" notice for it).
     // Anything else -- a rate limit, a server hiccup, no connection -- says nothing about the login, so
     // it stays saved and the player gets a retry instead of being signed out.
-    if (e.status === 401) { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); return; }
+    if (e.status === 401) { if (!sessionExpiredHandled) { localStorage.removeItem(TOKEN_KEY); renderAuthScreen("login"); } return; } // an expired login already showed its own notice
     const root = document.getElementById("root");
     root.innerHTML = "";
     const retry = el("button", {}, STRINGS.dashboard.restoreRetry);
     retry.addEventListener("click", () => { root.innerHTML = ""; boot(); });
-    root.appendChild(el("div", { class: "notice-box" }, [el("p", {}, STRINGS.dashboard.restoreFailed), retry]));
+    root.appendChild(el("div", { class: "auth-stack" }, [
+      el("img", { class: "auth-wordmark", src: LOGO_SRC, alt: STRINGS.landing.wordmarkAlt }),
+      el("div", { class: "notice-box auth-notice", role: "status" }, [el("p", {}, STRINGS.dashboard.restoreFailed), retry]),
+    ]));
   }
 }
 
