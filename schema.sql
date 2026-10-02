@@ -379,3 +379,9 @@ CREATE TABLE IF NOT EXISTS automation_days (
   cats_json TEXT NOT NULL DEFAULT '{}',
   PRIMARY KEY (user_id, day)
 );
+
+-- The latest finished Arena day a player has looked at (drives the "new results" notification).
+CREATE TABLE IF NOT EXISTS arena_seen (
+  user_id INTEGER PRIMARY KEY,
+  day TEXT NOT NULL
+);

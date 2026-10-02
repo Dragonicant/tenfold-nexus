@@ -159,6 +159,30 @@ const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R
   check("someone else's fight can't be opened", arena.replayLean(badId, fight.id) === null);
 }
 
+// ---------- a time budget clears a big day in one tick; opponent detail; results notification ----------
+{
+  const db = makeDb();
+  nextId = 1;
+  const ids = Array.from({ length: 24 }, () => addPlayer(db, { activeMs: T0 }));
+  const arena = createArena({ ...db, waitForFirstSnapshot: false, buildSetup: fakeBuild, runner: fakeRunner });
+  const one = arena.tick(T0, { budgetMs: 1000 });
+  check("with a time budget, a whole day (240 fights) is cleared in a single tick", one.finished === true && one.fought >= 240, JSON.stringify(one));
+
+  const strong = ids[ids.length - 1];
+  const h = arena.history(strong)[0];
+  check("a fight in the list carries the opponent's rating (as the day began) and both teams", h.opponentRating === 1000 && h.yourTeam.join() === "Slash" && h.opponentTeam.join() === "Slash", JSON.stringify(h));
+
+  const res = arena.resultsFor(strong);
+  check("a player in a finished day has results to look at: record and rating change", res && res.day === "2026-10-05" && res.wins === 20 && res.losses === 0 && res.ratingChange > 0, JSON.stringify(res));
+  check("someone who wasn't in the day has none", arena.resultsFor(999) === null);
+  arena.markSeen(strong, "2026-10-05");
+  check("looking at them clears the notification", arena.resultsFor(strong) === null);
+  arena.markSeen(strong, "2026-10-01");
+  check("an older 'seen' day never un-sees a newer one", db.get("SELECT day FROM arena_seen WHERE user_id = ?", [strong]).day === "2026-10-05");
+  arena.tick(T0 + DAY, { budgetMs: 1000 });
+  check("the next finished day is new results again", arena.resultsFor(strong) && arena.resultsFor(strong).day === "2026-10-06");
+}
+
 // ---------- the very first run waits for the next lock-in ----------
 {
   const db = makeDb();

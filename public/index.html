@@ -451,6 +451,7 @@
   .arena-validation-pass { border-color: rgba(52,211,153,0.5); background: rgba(52,211,153,0.08); color: #6ee7b7; }
   .arena-validation-fail { border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.08); color: #fca5a5; }
   .arena-fight-change { margin-left: 10px; font-weight: 600; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+  button.nav-btn.has-news::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--amber); vertical-align: middle; }
   .lineup-note { color: var(--amber); margin: 0 0 8px; }
   .level-up-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .level-up-cap-note { color: var(--muted2); font-size: 0.76rem; line-height: 1.4; margin-top: 6px; }
@@ -2962,15 +2963,43 @@ function renderDashboard(user) {
       for (const f of fights) {
         arenaFightsBox.appendChild(el("div", { class: "history-row battle-history-row" }, [
           el("span", {}, [
-            STRINGS.arena.fightLine(f.opponent),
+            STRINGS.arena.fightLine(f.opponent, f.opponentRating),
             el("span", { class: `badge ${f.result === "win" ? "active" : ""}` }, STRINGS.arena[f.result]),
             el("span", { class: `arena-fight-change ${changeClass(f.ratingChange)}` }, STRINGS.arena.changeText(f.ratingChange)),
           ]),
+          teamsSummaryTag(f.yourTeam || [], f.opponentTeam || []),
           arenaReplayLink(f.id),
         ]));
       }
     }
     arenaFightsBox.appendChild(el("p", { class: "hint" }, STRINGS.arena.fightsKept(data.keepDays)));
+  }
+  // The "new results" notification: a dot on the Arena button and a one-time toast per finished day. Opening the
+  // Arena marks that day as seen on the server, which clears both.
+  let arenaResultsNow = null, arenaToastShownFor = null;
+  function markArenaResultsSeen() {
+    if (!arenaResultsNow) return;
+    const day = arenaResultsNow.day;
+    arenaResultsNow = null;
+    arenaNavBtn.classList.remove("has-news"); arenaNavBtn.removeAttribute("title");
+    api("/arena/seen", { method: "POST", body: JSON.stringify({ day }) }).catch(() => {});
+  }
+  function showArenaResults(results) {
+    arenaResultsNow = results;
+    arenaNavBtn.classList.toggle("has-news", !!results);
+    if (results) arenaNavBtn.title = STRINGS.arena.resultsBadgeTitle; else arenaNavBtn.removeAttribute("title");
+    if (!results || arenaToastShownFor === results.day || currentCenterView === "arena") return;
+    arenaToastShownFor = results.day;
+    const stack = el("div", { class: "duel-toast-stack" });
+    const view = el("button", { class: "primary" }, STRINGS.arena.resultsToastView);
+    const close = () => stack.remove();
+    view.addEventListener("click", () => { close(); setCenterView("arena"); });
+    stack.appendChild(el("div", { class: "duel-toast" }, [
+      el("div", { class: "duel-toast-text" }, STRINGS.arena.resultsToast(results.day, results.wins, results.losses, results.draws, results.ratingChange)),
+      el("div", { class: "duel-toast-actions" }, [view]),
+    ]));
+    document.body.appendChild(stack);
+    setTimeout(close, 20000);
   }
   async function refreshArena() {
     let data;
@@ -2981,6 +3010,7 @@ function renderDashboard(user) {
     }
     renderArenaStatus(data);
     if (!data.unlocked) { arenaFightsBox.innerHTML = ""; return; }
+    markArenaResultsSeen();
     try { renderArenaFights(await api("/arena/fights")); } catch { /* the status is still useful without the list */ }
   }
   const arenaPanel = el("div", { class: "panel panel-narrow" }, [sectionLabel("ladder", STRINGS.arena.sectionLabel), arenaError, arenaStatusBox, sectionLabel("history", STRINGS.arena.fightsHeading), arenaFightsBox]);
@@ -4850,6 +4880,7 @@ function renderDashboard(user) {
     if (me.refreshedToken) localStorage.setItem(TOKEN_KEY, me.refreshedToken); // a renewed login (see auth.js renewedToken)
     const historyData = await api("/battles").catch(() => ({ battles: [] }));
     state = { user: me.user, roster: me.roster };
+    showArenaResults(me.arenaResults || null);
     if (me.activeTeam && me.activeTeam.modified) { lineupNote.textContent = STRINGS.roster.lineupUnsaved(me.activeTeam.name); lineupNote.style.display = ""; } else lineupNote.style.display = "none";
     checkTutorials(state.user, state.roster, historyData.battles);
     updateTacticsNavLock();

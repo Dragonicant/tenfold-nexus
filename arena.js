@@ -93,33 +93,41 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
 
   // Fights up to `limit` pending fixtures. A fight that throws is marked 'error' (left out of the
   // ratings) so one bad record can never wedge the day.
-  function workDay(day, limit) {
-    const pending = all("SELECT id, a_user_id, b_user_id FROM arena_fights WHERE day = ? AND status = 'pending' ORDER BY id LIMIT ?", [day, limit]);
+  function workDay(day, limit, budgetMs = null) {
     const setups = new Map();
     const setupOf = (uid) => {
       if (!setups.has(uid)) setups.set(uid, JSON.parse(get("SELECT setup_json FROM arena_snapshots WHERE day = ? AND user_id = ?", [day, uid]).setup_json));
       return setups.get(uid);
     };
     const nameOf = (uid) => (get("SELECT username FROM users WHERE id = ?", [uid]) || {}).username || `Player ${uid}`;
-    let errors = 0;
-    for (const f of pending) {
-      try {
-        const result = runner(setupOf(f.a_user_id), setupOf(f.b_user_id));
-        const leftName = nameOf(f.a_user_id), rightName = nameOf(f.b_user_id);
-        const lean = {
-          title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner,
-          startTeamL: result.startTeamL, startActiveL: result.startActiveL,
-          startTeamR: result.startTeamR, startActiveR: result.startActiveR,
-          actionLog: result.actionLog, rules: CURRENT_RULES,
-        };
-        run("UPDATE arena_fights SET status = 'done', winner = ?, turn_log_json = ? WHERE id = ?", [result.winner, JSON.stringify(lean), f.id]);
-      } catch (e) {
-        errors++;
-        console.error("[arena] fight failed:", e);
-        run("UPDATE arena_fights SET status = 'error' WHERE id = ?", [f.id]);
+    const started = Date.now();
+    let fought = 0, errors = 0;
+    // `limit` caps the number of fights; `budgetMs`, when given, instead keeps going in small batches until that much
+    // time has been spent (a real fight takes a fraction of a millisecond, so a short budget clears hundreds of fights
+    // per tick without ever holding up the server for long).
+    while (fought < limit && (budgetMs === null || Date.now() - started < budgetMs)) {
+      const pending = all("SELECT id, a_user_id, b_user_id FROM arena_fights WHERE day = ? AND status = 'pending' ORDER BY id LIMIT ?", [day, Math.min(25, limit - fought)]);
+      if (!pending.length) break;
+      for (const f of pending) {
+        fought++;
+        try {
+          const result = runner(setupOf(f.a_user_id), setupOf(f.b_user_id));
+          const leftName = nameOf(f.a_user_id), rightName = nameOf(f.b_user_id);
+          const lean = {
+            title: `${leftName} vs ${rightName}`, leftName, rightName, winner: result.winner,
+            startTeamL: result.startTeamL, startActiveL: result.startActiveL,
+            startTeamR: result.startTeamR, startActiveR: result.startActiveR,
+            actionLog: result.actionLog, rules: CURRENT_RULES,
+          };
+          run("UPDATE arena_fights SET status = 'done', winner = ?, turn_log_json = ? WHERE id = ?", [result.winner, JSON.stringify(lean), f.id]);
+        } catch (e) {
+          errors++;
+          console.error("[arena] fight failed:", e);
+          run("UPDATE arena_fights SET status = 'error' WHERE id = ?", [f.id]);
+        }
       }
     }
-    return { fought: pending.length, errors };
+    return { fought, errors };
   }
 
   // Applies the day's ratings and records, all from the frozen start-of-day ratings.
@@ -155,7 +163,7 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
   }
 
   // One slice of work. Call it from a timer; it does at most `limit` fights. Returns what happened.
-  function tick(nowMs = Date.now(), { limit = 25 } = {}) {
+  function tick(nowMs = Date.now(), { limit = 25, budgetMs = null } = {}) {
     let open = get("SELECT day FROM arena_days WHERE status = 'running' ORDER BY day LIMIT 1");
     if (!open) {
       const last = get("SELECT MAX(day) AS day FROM arena_days").day;
@@ -170,7 +178,7 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
       startDay(due[0], nowMs);
       open = { day: due[0] };
     }
-    const worked = workDay(open.day, limit);
+    const worked = workDay(open.day, budgetMs === null ? limit : Infinity, budgetMs);
     const left = get("SELECT COUNT(*) n FROM arena_fights WHERE day = ? AND status = 'pending'", [open.day]).n;
     if (left === 0) finishDay(open.day, nowMs);
     return { day: open.day, ...worked, left, finished: left === 0 };
@@ -215,16 +223,48 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
   // A player's own arena fights, newest first, each with who it was against, the result from THEIR
   // side and the rating change it was worth them. Rating change is null while the day is still open.
   function history(userId, limit = 200) {
+    const sides = (json) => { try { return JSON.parse(json).map((f) => f.aff); } catch { return []; } };
     return all(
-      `SELECT f.id, f.day, f.winner, f.a_user_id, f.b_user_id, f.delta_a, f.delta_b, ua.username AS a_name, ub.username AS b_name
+      `SELECT f.id, f.day, f.winner, f.a_user_id, f.b_user_id, f.delta_a, f.delta_b, ua.username AS a_name, ub.username AS b_name,
+              sa.rating AS a_rating, sa.setup_json AS a_setup, sb.rating AS b_rating, sb.setup_json AS b_setup
        FROM arena_fights f JOIN users ua ON ua.id = f.a_user_id JOIN users ub ON ub.id = f.b_user_id
+       LEFT JOIN arena_snapshots sa ON sa.day = f.day AND sa.user_id = f.a_user_id
+       LEFT JOIN arena_snapshots sb ON sb.day = f.day AND sb.user_id = f.b_user_id
        WHERE (f.a_user_id = ? OR f.b_user_id = ?) AND f.status = 'done' ORDER BY f.id DESC LIMIT ?`, [userId, userId, limit]
     ).map((f) => {
       const mineIsA = f.a_user_id === userId;
       const won = f.winner === "draw" ? "draw" : (f.winner === "L") === mineIsA ? "win" : "loss";
       const delta = mineIsA ? f.delta_a : f.delta_b;
-      return { id: f.id, day: f.day, opponent: mineIsA ? f.b_name : f.a_name, result: won, ratingChange: delta === null ? null : Math.round(delta * 10) / 10 };
+      const oppRating = mineIsA ? f.b_rating : f.a_rating;
+      return {
+        id: f.id, day: f.day, opponent: mineIsA ? f.b_name : f.a_name, result: won, ratingChange: delta === null ? null : Math.round(delta * 10) / 10,
+        // The opponent's rating when the day began, and both teams as lists of affinities (the frozen teams: levels
+        // play no part in the Arena, so they aren't listed).
+        opponentRating: oppRating === null || oppRating === undefined ? null : Math.round(oppRating),
+        yourTeam: sides(mineIsA ? f.a_setup : f.b_setup), opponentTeam: sides(mineIsA ? f.b_setup : f.a_setup),
+      };
     });
+  }
+
+  // ---- results notification: has a day finished that this player was in, that they haven't looked at yet? ----
+  function resultsFor(userId) {
+    const day = (get("SELECT day FROM arena_days WHERE status = 'done' ORDER BY day DESC LIMIT 1") || {}).day;
+    if (!day) return null;
+    if (!get("SELECT 1 AS ok FROM arena_snapshots WHERE day = ? AND user_id = ?", [day, userId])) return null;
+    const seen = get("SELECT day FROM arena_seen WHERE user_id = ?", [userId]);
+    if (seen && seen.day >= day) return null;
+    const fights = all("SELECT winner, a_user_id, delta_a, delta_b FROM arena_fights WHERE day = ? AND status = 'done' AND (a_user_id = ? OR b_user_id = ?)", [day, userId, userId]);
+    let wins = 0, losses = 0, draws = 0, change = 0;
+    for (const f of fights) {
+      const mineIsA = f.a_user_id === userId;
+      if (f.winner === "draw") draws++; else if ((f.winner === "L") === mineIsA) wins++; else losses++;
+      change += (mineIsA ? f.delta_a : f.delta_b) || 0;
+    }
+    return { day, wins, losses, draws, ratingChange: Math.round(change * 10) / 10 };
+  }
+  // The player has opened their results up to and including `day`.
+  function markSeen(userId, day) {
+    run("INSERT INTO arena_seen (user_id, day) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET day = MAX(day, excluded.day)", [userId, day]);
   }
 
   // One stored fight as its lean record (battles.turn_log_json shape), oriented so the viewer is
@@ -265,7 +305,7 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
     };
   }
 
-  return { adminReport, tick, startDay, workDay, finishDay, prune, eligibleEntrants, standings, checkTeam, leaderboard, status, history, replayLean };
+  return { resultsFor, markSeen, adminReport, tick, startDay, workDay, finishDay, prune, eligibleEntrants, standings, checkTeam, leaderboard, status, history, replayLean };
 }
 
 module.exports = { createArena };

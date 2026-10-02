@@ -37,6 +37,12 @@ async function main() {
     }
   };
 
+  // ---- results notification plumbing ----
+  check("marking results seen needs a real date", (await a.call("POST", "/arena/seen", { day: "yesterday" })).status === 400);
+  check("marking a day seen works", (await a.call("POST", "/arena/seen", { day: "2026-10-05" })).status === 200);
+  check("/me carries the (empty) results field for a player with nothing new", (await a.call("GET", "/me")).data.arenaResults === null);
+  dbRun("DELETE FROM arena_seen WHERE user_id = ?", [a.id]);
+
   // ---- gate ----
   let r = await a.call("GET", "/arena");
   check("the arena screen reports itself locked below Tier 5, and when the next snapshot is", r.status === 200 && r.data.unlocked === false && r.data.minTier === 5 && r.data.nextSnapshotMs > Date.now(), JSON.stringify(r.data));

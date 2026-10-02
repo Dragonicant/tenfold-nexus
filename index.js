@@ -995,7 +995,9 @@ app.get("/me", requireAuth, (req, res) => {
   // lineup only; see game/teams.js). null until the account has a team.
   const activeRow = get("SELECT id, name, members_json FROM teams WHERE user_id = ? AND active = 1", [req.userId]);
   const activeTeam = activeRow ? { id: activeRow.id, name: activeRow.name, modified: lineupDiffers(snapshotMembers(roster), parseMembers(activeRow.members_json)) } : null;
-  res.json({ user: { ...user, ladderTier: ladderTierFor(user), tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: devToolsAllowed(req) }, roster, activeTeam, refreshedToken });
+  // A finished Arena day this player was in and hasn't looked at yet (a few indexed lookups; null for everyone else).
+  const arenaResults = !user.is_guest && user.tier >= ARENA_MIN_TIER ? arena.resultsFor(req.userId) : null;
+  res.json({ user: { ...user, ladderTier: ladderTierFor(user), tutorials_seen: JSON.parse(user.tutorials_seen || "[]"), cooldown: describeCooldown(req.userId, user), devToolsEnabled: devToolsAllowed(req) }, roster, activeTeam, arenaResults, refreshedToken });
 });
 
 // Marks one tutorial-popup key as permanently shown for this account (see STRINGS.tutorial and
@@ -1982,9 +1984,11 @@ const arena = createArena({ get, all, run, transaction, buildSetup: arenaTeamSet
 automation = createAutomation({ run, get, all, transaction });
 setInterval(() => { try { automation.flush(); } catch (e) { console.error("[automation]", e); } }, 60_000).unref();
 setInterval(() => { try { automation.prune(); } catch (e) { console.error("[automation]", e); } }, 6 * 60 * 60_000).unref();
-const ARENA_FIGHTS_PER_TICK = 10;
+// Fights are run in small batches until this much time is spent (a fight is a fraction of a millisecond), so a big day
+// clears in minutes without holding up requests.
+const ARENA_TICK_BUDGET_MS = 40;
 setInterval(() => {
-  try { arena.tick(Date.now(), { limit: ARENA_FIGHTS_PER_TICK }); }
+  try { arena.tick(Date.now(), { budgetMs: ARENA_TICK_BUDGET_MS }); }
   catch (e) { console.error("[arena]", e); recordError(e, { method: "TIMER", path: "arena" }); }
 }, 20_000).unref();
 
@@ -2916,6 +2920,13 @@ app.put("/arena/team", requireAuth, requireFullAccount, (req, res) => {
   run("INSERT INTO arena_entries (user_id, team_id) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET team_id = excluded.team_id", [req.userId, teamId]);
   res.json(arena.status(req.userId));
 });
+// The player has opened their results for `day` (clears the "new results" notification).
+app.post("/arena/seen", requireAuth, requireFullAccount, (req, res) => {
+  const day = (req.body || {}).day;
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.status(400).json({ error: "day must be a date like 2026-10-05" });
+  arena.markSeen(req.userId, day);
+  res.json({ ok: true });
+});
 app.delete("/arena/team", requireAuth, requireFullAccount, (req, res) => {
   run("DELETE FROM arena_entries WHERE user_id = ?", [req.userId]);
   res.json(arena.status(req.userId));
@@ -2984,6 +2995,7 @@ function deleteAccountData(userId) {
     run("DELETE FROM arena_entries WHERE user_id = ?", [userId]);
     run("DELETE FROM arena_ratings WHERE user_id = ?", [userId]);
     run("DELETE FROM arena_checks WHERE user_id = ?", [userId]);
+    run("DELETE FROM arena_seen WHERE user_id = ?", [userId]);
     run("DELETE FROM arena_snapshots WHERE user_id = ?", [userId]);
     run("DELETE FROM arena_fights WHERE a_user_id = ? OR b_user_id = ?", [userId, userId]);
     run("DELETE FROM automation_days WHERE user_id = ?", [userId]);

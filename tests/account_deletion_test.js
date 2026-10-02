@@ -78,6 +78,7 @@ async function main() {
   run("INSERT INTO arena_snapshots (day, user_id, rating, setup_json) VALUES ('2026-10-01', ?, 1000, '[]')", [userA.id]);
   run("INSERT INTO arena_fights (day, a_user_id, b_user_id, status, winner, turn_log_json) VALUES ('2026-10-01', ?, ?, 'done', 'L', '{}')", [userA.id, userB.id]);
   run("INSERT INTO automation_days (user_id, day, hours, actions) VALUES (?, '2026-10-01', 3, 5)", [userA.id]);
+  run("INSERT INTO arena_seen (user_id, day) VALUES (?, '2026-10-01')", [userA.id]);
 
   // --- Wrong password is rejected, and nothing is touched ---
   const wrongPw = await api(tokenA, "/account/delete", { method: "POST", body: JSON.stringify({ password: "not the real password" }) });
@@ -97,7 +98,7 @@ async function main() {
   check("User A's market orders are gone", all("SELECT * FROM market_orders WHERE user_id = ?", [userA.id]).length === 0);
 
   check("User A's Arena entry, rating, check, frozen team and fights are gone",
-    ["arena_entries", "arena_ratings", "arena_checks", "arena_snapshots"].every((t) => all(`SELECT 1 FROM ${t} WHERE user_id = ?`, [userA.id]).length === 0)
+    ["arena_entries", "arena_ratings", "arena_checks", "arena_snapshots", "arena_seen"].every((t) => all(`SELECT 1 FROM ${t} WHERE user_id = ?`, [userA.id]).length === 0)
     && all("SELECT 1 FROM arena_fights WHERE a_user_id = ? OR b_user_id = ?", [userA.id, userA.id]).length === 0);
   check("User A's automation counters are gone", all("SELECT 1 FROM automation_days WHERE user_id = ?", [userA.id]).length === 0);
   check("B's own Arena rating survives A's deletion", all("SELECT 1 FROM arena_ratings WHERE user_id = ?", [userB.id]).length === 1);
