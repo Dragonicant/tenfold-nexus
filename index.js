@@ -540,6 +540,9 @@ const PLAYER_DETAIL_FIELDS = PLAYER_LIST_FIELDS + ", queued_action_json, repeat_
 app.get("/admin/automation", requireAdmin, (req, res) => {
   res.json(automation.report(Date.now(), (id) => (get("SELECT username FROM users WHERE id = ?", [id]) || {}).username || null));
 });
+// The daily Arena for the admin: first-run state, recent days (fights done/pending/failed, who was left out and why),
+// current entries and the shape of the ratings.
+app.get("/admin/arena", requireAdmin, (req, res) => res.json(arena.adminReport()));
 app.get("/admin/players", requireAdmin, (req, res) => {
   const q = `%${(req.query.q || "").trim()}%`;
   const rows = all(

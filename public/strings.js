@@ -705,6 +705,12 @@ const STRINGS = {
       crashes: "This team couldn't be run through the check.",
       cant_kill: "This team didn't deal enough damage to a team that only switches back and forth.",
     }[problem] || "This team didn't pass the check."),
+    skippedTitle: "Not entered at the last lock-in",
+    skipped: (problem, day) => ({
+      idle: `You weren't entered on ${day}: you'd been away longer than the offline timer. Your team is entered at the next lock-in if you've been active since.`,
+      tier: `You weren't entered on ${day}: the Arena opens at Tier 5.`,
+      guest: `You weren't entered on ${day}: guest accounts can't enter the Arena.`,
+    }[problem] || ""),
     checkFailedAtLockIn: "Not entered today: ",
     fightsHeading: "Your Arena fights",
     fightsEmpty: "No Arena fights yet.",

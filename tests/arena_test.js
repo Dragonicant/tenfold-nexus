@@ -43,7 +43,7 @@ const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R
   const guest = addPlayer(db, { guest: 1 });
   const idle = addPlayer(db, { activeMs: T0 - 27 * H });
   const notEntered = addPlayer(db, { enter: false });
-  const arena = createArena({ ...db, buildSetup: fakeBuild, runner: fakeRunner });
+  const arena = createArena({ ...db, waitForFirstSnapshot: false, buildSetup: fakeBuild, runner: fakeRunner });
   const ids = arena.eligibleEntrants(T0).map((r) => r.id);
   check("only an entered, tier-5+, non-guest, recently-active account is eligible", ids.join() === String(good), ids.join());
   void lowTier; void guest; void idle; void notEntered;
@@ -55,7 +55,7 @@ const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R
   nextId = 1;
   const ids = Array.from({ length: 30 }, () => addPlayer(db));
   let build = fakeBuild;
-  const arena = createArena({ ...db, buildSetup: (u, t) => build(u, t), runner: fakeRunner });
+  const arena = createArena({ ...db, waitForFirstSnapshot: false, buildSetup: (u, t) => build(u, t), runner: fakeRunner });
 
   const first = arena.tick(T0, { limit: 40 });
   check("the first tick opens today's day and starts fighting", first.day === "2026-10-05" && first.fought === 40, JSON.stringify(first));
@@ -94,7 +94,7 @@ const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R
   const db = makeDb();
   nextId = 1;
   for (let i = 0; i < 6; i++) addPlayer(db, { activeMs: T0 + 3 * DAY }); // active "now" (the server is back at T0+3d)
-  const arena = createArena({ ...db, buildSetup: fakeBuild, runner: fakeRunner });
+  const arena = createArena({ ...db, waitForFirstSnapshot: false, buildSetup: fakeBuild, runner: fakeRunner });
   arena.tick(T0 - 2 * DAY, { limit: 1000 }); // day 2026-10-03 runs, then the server goes down
   const seen = [];
   for (let i = 0; i < 20; i++) { const r = arena.tick(T0 + 3 * DAY, { limit: 1000 }); if (r.idle) break; seen.push(r.day); }
@@ -107,7 +107,7 @@ const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R
   nextId = 1;
   for (let i = 0; i < 4; i++) addPlayer(db, { activeMs: T0 + 10 * DAY });
   let blow = false;
-  const arena = createArena({ ...db, buildSetup: fakeBuild, runner: (a, b) => { if (blow) throw new Error("boom"); return fakeRunner(a, b); } });
+  const arena = createArena({ ...db, waitForFirstSnapshot: false, buildSetup: fakeBuild, runner: (a, b) => { if (blow) throw new Error("boom"); return fakeRunner(a, b); } });
   const errSpy = console.error; console.error = () => {};
   arena.tick(T0, { limit: 1000 });
   blow = true;
@@ -128,7 +128,7 @@ const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R
   const ids = Array.from({ length: 6 }, () => addPlayer(db, { activeMs: T0 }));
   const badId = ids[0];
   const arena = createArena({
-    ...db, buildSetup: fakeBuild, runner: fakeRunner,
+    ...db, waitForFirstSnapshot: false, buildSetup: fakeBuild, runner: fakeRunner,
     validate: (setup) => (setup[0].strength === badId ? { ok: false, problem: "cant_kill" } : { ok: true, problem: null }),
   });
   arena.tick(T0, { limit: 1000 });
@@ -159,6 +159,42 @@ const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R
   check("someone else's fight can't be opened", arena.replayLean(badId, fight.id) === null);
 }
 
+// ---------- the very first run waits for the next lock-in ----------
+{
+  const db = makeDb();
+  nextId = 1;
+  for (let i = 0; i < 4; i++) addPlayer(db, { activeMs: T0 + 3 * DAY });
+  const arena = createArena({ ...db, buildSetup: fakeBuild, runner: fakeRunner }); // default: wait for the first snapshot
+  const first = arena.tick(T0, { limit: 1000 });
+  check("the first tick ever only records when the Arena was first seen, and runs nothing", first.idle && first.waiting && db.get("SELECT COUNT(*) n FROM arena_days").n === 0 && !!db.get("SELECT value FROM arena_meta WHERE key = 'launch_ms'"));
+  check("later the same arena day it is still waiting (that day's lock-in had already passed)", arena.tick(T0 + 10 * H, { limit: 1000 }).waiting === true && db.get("SELECT COUNT(*) n FROM arena_days").n === 0);
+  const rep0 = arena.adminReport(T0 + 10 * H);
+  check("the admin report says it's waiting, and when its first day will run", rep0.firstRun.waiting && rep0.firstRun.firstDayAt === "2026-10-06T04:00:00.000Z" && rep0.firstRun.launchedAt === new Date(T0).toISOString(), JSON.stringify(rep0.firstRun));
+  const ran = arena.tick(T0 + DAY, { limit: 1000 });
+  check("at the next lock-in the first day starts", ran.day === "2026-10-06" && ran.finished, JSON.stringify(ran));
+  const again = arena.tick(T0 + DAY + H);
+  check("from then on it is an ordinary arena (nothing more to run the same day)", again.idle && !again.waiting);
+}
+
+// ---------- players who miss out are told why, and the admin sees the counts ----------
+{
+  const db = makeDb();
+  nextId = 1;
+  const ok1 = addPlayer(db, { activeMs: T0 }), ok2 = addPlayer(db, { activeMs: T0 });
+  const idle = addPlayer(db, { activeMs: T0 - 40 * H });
+  const arena = createArena({ ...db, waitForFirstSnapshot: false, buildSetup: fakeBuild, runner: fakeRunner,
+    validate: (setup) => (setup[0].strength === ok2 ? { ok: false, problem: "cant_kill" } : { ok: true, problem: null }) });
+  arena.tick(T0, { limit: 1000 });
+  const st = arena.status(idle, T0);
+  check("an entered player who was away too long is recorded as skipped for that day, with the reason", st.lastCheck.ok === false && st.lastCheck.problem === "idle" && st.lastCheck.day === "2026-10-05", JSON.stringify(st.lastCheck));
+  check("a player whose team failed validation is recorded with that reason", arena.status(ok2, T0).lastCheck.problem === "cant_kill");
+  check("the one eligible, valid player was entered (nobody to fight, but entered)", arena.status(ok1, T0).lastCheck.ok === true);
+  const rep = arena.adminReport(T0);
+  const d = rep.days[0];
+  check("the admin report counts who was left out, by reason", d.entrants === 1 && d.skipped.idle === 1 && d.skipped.cant_kill === 1, JSON.stringify(d));
+  check("...and shows entries, eligible-now and a rating summary", rep.entries === 3 && typeof rep.eligibleNow === "number" && rep.ratings.count >= 0 && rep.nextSnapshotAt === "2026-10-06T04:00:00.000Z");
+}
+
 // ---------- the real battle engine ----------
 {
   const db = makeDb();
@@ -166,7 +202,7 @@ const fakeRunner = (a, b) => ({ winner: a[0].strength > b[0].strength ? "L" : "R
   const CLASSES = [["Magic", "Water"], ["Melee", "Slash"], ["Ranged", "Bow"], ["Melee", "Smash"]];
   for (let i = 0; i < 6; i++) addPlayer(db);
   const real = (uid) => { const [cls, aff] = CLASSES[uid % CLASSES.length]; return [{ cls, aff, boots: "Fast", slot3: null, slot4: null, special: null, level: 10 + uid }]; };
-  const arena = createArena({ ...db, buildSetup: real });
+  const arena = createArena({ ...db, waitForFirstSnapshot: false, buildSetup: real });
   const r = arena.tick(T0, { limit: 1000 });
   check("a day of REAL fights finishes with no errors", r.finished && r.errors === 0, JSON.stringify(r));
   const row = db.get("SELECT turn_log_json FROM arena_fights WHERE status = 'done' LIMIT 1");

@@ -184,6 +184,8 @@ CREATE TABLE IF NOT EXISTS battles (
 -- this table grows without bound (a row per fight, forever), so this is the index that matters
 -- most as the playerbase and its play history grow.
 CREATE INDEX IF NOT EXISTS idx_battles_user ON battles(user_id);
+-- Deleting an account unlinks the other side of its duels (WHERE opponent_user_id = ?); without this that is a full scan of battles.
+CREATE INDEX IF NOT EXISTS idx_battles_opponent ON battles(opponent_user_id);
 
 -- At most one active PvE ladder streak per account (user_id is the PK, not just a foreign key) --
 -- its existence at all IS "a bank/push decision is currently pending" (see index.js's
@@ -315,7 +317,14 @@ CREATE TABLE IF NOT EXISTS arena_days (
   status TEXT NOT NULL,
   entrants INTEGER NOT NULL DEFAULT 0,
   started_at TEXT NOT NULL,
-  finished_at TEXT
+  finished_at TEXT,
+  skipped_json TEXT  -- {"idle": 3, "cant_kill": 1, ...}: entered accounts left out of the day, by reason
+);
+-- Small facts the Arena keeps about itself. 'launch_ms': when its first tick ever ran (the first day waits for the
+-- next lock-in after it).
+CREATE TABLE IF NOT EXISTS arena_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
 );
 -- Result of the last team check an entrant went through (at snapshot time, or a player's own "test my
 -- team"): ok = 1 means it was put in the day's arena; otherwise `problem` says why not.

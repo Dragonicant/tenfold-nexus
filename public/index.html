@@ -2910,10 +2910,13 @@ function renderDashboard(user) {
     });
     const row = [el("label", { class: "level-target-field" }, [STRINGS.arena.teamLabel, select]), enterBtn];
     const last = data.lastCheck;
+    // A check that left the player out for a reason other than their team (away too long, below the tier...) is
+    // a notice, not a validation result: the Validate button stays neutral and the banner says what happened.
+    const skippedWhy = last && !last.ok && last.day && ["idle", "tier", "guest"].includes(last.problem) ? last : null;
     if (data.teamId !== null) {
       // The Validate button doubles as the verdict: neutral until checked, then green or red.
-      const checkBtn = el("button", { class: `secondary ${last ? (last.ok ? "arena-valid" : "arena-invalid") : ""}` },
-        last ? (last.ok ? STRINGS.arena.validatedButton : STRINGS.arena.failedButton) : STRINGS.arena.validateButton);
+      const checkBtn = el("button", { class: `secondary ${last && !skippedWhy ? (last.ok ? "arena-valid" : "arena-invalid") : ""}` },
+        last && !skippedWhy ? (last.ok ? STRINGS.arena.validatedButton : STRINGS.arena.failedButton) : STRINGS.arena.validateButton);
       checkBtn.addEventListener("click", async () => {
         checkBtn.disabled = true;
         const out = await arenaAct("/arena/check", "POST");
@@ -2928,11 +2931,11 @@ function renderDashboard(user) {
     }
     arenaStatusBox.appendChild(el("div", { class: "level-up-row" }, row));
     // The requirement, always on screen: validation is what lets a team into the Arena.
-    const state = !last ? "arena-validation-pending" : last.ok ? "arena-validation-pass" : "arena-validation-fail";
-    const banner = [el("strong", {}, !last ? STRINGS.arena.validationRequiredTitle : last.ok ? STRINGS.arena.validationPassTitle : STRINGS.arena.validationFailTitle)];
+    const state = !last || skippedWhy ? "arena-validation-pending" : last.ok ? "arena-validation-pass" : "arena-validation-fail";
+    const banner = [el("strong", {}, skippedWhy ? STRINGS.arena.skippedTitle : !last ? STRINGS.arena.validationRequiredTitle : last.ok ? STRINGS.arena.validationPassTitle : STRINGS.arena.validationFailTitle)];
     const lines = [];
-    if (last && last.day) lines.push(STRINGS.arena.checkLastDay(last.day));
-    lines.push(!last ? STRINGS.arena.validationRequiredBody : last.ok ? STRINGS.arena.validationPassBody : `${STRINGS.arena.checkFailed(last.problem)} ${STRINGS.arena.validationFailBody}`);
+    if (last && last.day && !skippedWhy) lines.push(STRINGS.arena.checkLastDay(last.day));
+    lines.push(skippedWhy ? STRINGS.arena.skipped(skippedWhy.problem, skippedWhy.day) : !last ? STRINGS.arena.validationRequiredBody : last.ok ? STRINGS.arena.validationPassBody : `${STRINGS.arena.checkFailed(last.problem)} ${STRINGS.arena.validationFailBody}`);
     banner.push(el("div", {}, lines.join(" ")));
     arenaStatusBox.appendChild(el("div", { class: `arena-validation ${state}` }, banner));
     if (data.teamId !== null) arenaStatusBox.appendChild(el("p", { class: "hint" }, STRINGS.arena.buttonsHint));

@@ -43,6 +43,13 @@ db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   db.exec("ALTER TABLE arena_fights ADD COLUMN delta_a REAL; ALTER TABLE arena_fights ADD COLUMN delta_b REAL;");
 })();
 
+// arena_days gained skipped_json after the table first shipped to dev databases.
+(function migrateArenaDaySkipped() {
+  const cols = db.prepare("PRAGMA table_info(arena_days)").all();
+  if (!cols.length || cols.some((c) => c.name === "skipped_json")) return;
+  db.exec("ALTER TABLE arena_days ADD COLUMN skipped_json TEXT");
+})();
+
 (function migrateMarketTradesNullableForeignKeys() {
   const cols = db.prepare("PRAGMA table_info(market_trades)").all();
   const buyerCol = cols.find((c) => c.name === "buyer_id");

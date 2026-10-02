@@ -23,7 +23,10 @@ function mirrorLean(lean) {
   };
 }
 
-function createArena({ get, all, run, transaction, buildSetup, runner = league.runFight, validate = validateArenaTeam }) {
+// waitForFirstSnapshot: the very first time the Arena ever runs, hold off until the next lock-in after it was first seen
+// (recorded in arena_meta), rather than starting a day the moment the server comes up. Nothing is hardcoded: the
+// launch moment is simply whenever the first tick happened. Tests that want a day to start at once turn it off.
+function createArena({ get, all, run, transaction, buildSetup, runner = league.runFight, validate = validateArenaTeam, waitForFirstSnapshot = true }) {
   const ratingOf = (userId) => {
     const r = get("SELECT rating FROM arena_ratings WHERE user_id = ?", [userId]);
     return r ? r.rating : league.START_RATING;
@@ -52,16 +55,28 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
     return result;
   }
 
-  // Freezes teams and writes the day's fixtures. An entrant whose team is empty/missing, or fails
-  // the team check, is left out of the day (and told why -- arena_checks).
+  // Why an entered account isn't in today's arena, or null if it is eligible: 'guest', 'tier', or 'idle' (out of offline time).
+  function ineligibleReason(r, nowMs) {
+    if (r.is_guest) return "guest";
+    if (r.tier < league.ARENA_MIN_TIER) return "tier";
+    return league.eligibleIds([{ id: r.id, lastActiveMs: r.last_active_at ? Date.parse(r.last_active_at) : null, hasTeam: true }], nowMs).length ? null : "idle";
+  }
+
+  // Freezes teams and writes the day's fixtures. An entrant that is ineligible (away too long), or whose team is
+  // empty/missing or fails the team check, is left out of the day -- and told why (arena_checks), with the day's
+  // counts per reason kept for the admin panel.
   function startDay(day, nowMs) {
     transaction(() => {
       const entries = [];
-      for (const r of eligibleEntrants(nowMs)) {
+      const skipped = {};
+      const skip = (userId, problem) => { recordCheck(userId, day, { ok: false, problem }, nowMs); skipped[problem] = (skipped[problem] || 0) + 1; };
+      for (const r of all("SELECT u.id, u.last_active_at, u.tier, u.is_guest, e.team_id FROM arena_entries e JOIN users u ON u.id = e.user_id ORDER BY u.id")) {
+        const why = ineligibleReason(r, nowMs);
+        if (why) { skip(r.id, why); continue; }
         const setup = buildSetup(r.id, r.team_id) || [];
         const verdict = validate(setup);
+        if (!verdict.ok) { skip(r.id, verdict.problem); continue; }
         recordCheck(r.id, day, verdict, nowMs);
-        if (!verdict.ok) continue;
         const rating = ratingOf(r.id);
         run("INSERT INTO arena_snapshots (day, user_id, rating, setup_json) VALUES (?, ?, ?, ?)", [day, r.id, rating, JSON.stringify(setup)]);
         entries.push({ id: r.id, rating });
@@ -72,7 +87,7 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
         const [a, b] = Math.random() < 0.5 ? [x, y] : [y, x];
         run("INSERT INTO arena_fights (day, a_user_id, b_user_id) VALUES (?, ?, ?)", [day, a, b]);
       }
-      run("INSERT INTO arena_days (day, status, entrants, started_at) VALUES (?, 'running', ?, ?)", [day, entries.length, new Date(nowMs).toISOString()]);
+      run("INSERT INTO arena_days (day, status, entrants, started_at, skipped_json) VALUES (?, 'running', ?, ?, ?)", [day, entries.length, new Date(nowMs).toISOString(), JSON.stringify(skipped)]);
     });
   }
 
@@ -144,6 +159,12 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
     let open = get("SELECT day FROM arena_days WHERE status = 'running' ORDER BY day LIMIT 1");
     if (!open) {
       const last = get("SELECT MAX(day) AS day FROM arena_days").day;
+      if (!last && waitForFirstSnapshot) {
+        const launch = get("SELECT value FROM arena_meta WHERE key = 'launch_ms'");
+        if (!launch) { run("INSERT INTO arena_meta (key, value) VALUES ('launch_ms', ?)", [String(nowMs)]); return { idle: true, waiting: true }; }
+        // The most recent lock-in already happened before the Arena was first seen: wait for the next one.
+        if (league.snapshotMsOf(league.arenaDayOf(nowMs)) < Number(launch.value)) return { idle: true, waiting: true };
+      }
       const due = league.daysDue(last, nowMs);
       if (!due.length) { prune(nowMs); return { idle: true }; }
       startDay(due[0], nowMs);
@@ -215,7 +236,36 @@ function createArena({ get, all, run, transaction, buildSetup, runner = league.r
     return f.a_user_id === userId ? lean : mirrorLean(lean);
   }
 
-  return { tick, startDay, workDay, finishDay, prune, eligibleEntrants, standings, checkTeam, leaderboard, status, history, replayLean };
+  // What the admin panel shows: the first-run state, recent days with their fight counts and who was left out
+  // (and why), current entries, and the shape of the ratings. Names appear here, in the admin panel only.
+  function adminReport(nowMs = Date.now()) {
+    const launch = get("SELECT value FROM arena_meta WHERE key = 'launch_ms'");
+    const days = all("SELECT * FROM arena_days ORDER BY day DESC LIMIT 7").map((d) => {
+      const counts = Object.fromEntries(all("SELECT status, COUNT(*) AS n FROM arena_fights WHERE day = ? GROUP BY status", [d.day]).map((r) => [r.status, r.n]));
+      const total = (counts.done || 0) + (counts.pending || 0) + (counts.error || 0);
+      return {
+        day: d.day, status: d.status, entrants: d.entrants, startedAt: d.started_at, finishedAt: d.finished_at,
+        skipped: JSON.parse(d.skipped_json || "{}"),
+        fights: total ? { done: counts.done || 0, pending: counts.pending || 0, error: counts.error || 0 } : null, // null once the replays are pruned
+      };
+    });
+    const ratings = all("SELECT r.user_id AS userId, u.username, r.rating, r.wins, r.losses, r.draws FROM arena_ratings r JOIN users u ON u.id = r.user_id ORDER BY r.rating DESC, r.user_id");
+    const sorted = ratings.map((r) => r.rating);
+    const median = sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : null;
+    const lastDone = days.find((d) => d.status === "done" && d.fights);
+    const drawRate = lastDone ? (() => { const r = get("SELECT SUM(winner = 'draw') AS d, COUNT(*) AS n FROM arena_fights WHERE day = ? AND status = 'done'", [lastDone.day]); return r.n ? Math.round((r.d / r.n) * 1000) / 10 : null; })() : null;
+    return {
+      firstRun: { launchedAt: launch ? new Date(Number(launch.value)).toISOString() : null, waiting: !days.length, firstDayAt: launch && !days.length ? new Date(league.nextSnapshotMs(Number(launch.value))).toISOString() : null },
+      nextSnapshotAt: new Date(league.nextSnapshotMs(nowMs)).toISOString(),
+      entries: get("SELECT COUNT(*) AS n FROM arena_entries").n,
+      eligibleNow: eligibleEntrants(nowMs).length,
+      days,
+      ratings: { count: ratings.length, max: sorted[0] ?? null, median, min: sorted[sorted.length - 1] ?? null, top: ratings.slice(0, 5) },
+      drawRatePct: drawRate,
+    };
+  }
+
+  return { adminReport, tick, startDay, workDay, finishDay, prune, eligibleEntrants, standings, checkTeam, leaderboard, status, history, replayLean };
 }
 
 module.exports = { createArena };

@@ -104,6 +104,7 @@
     <button id="tab-btn-players">Players</button>
     <button id="tab-btn-chat">Chat</button>
     <button id="tab-btn-automation">Automation</button>
+    <button id="tab-btn-arena">Arena</button>
   </nav>
   <main>
 
@@ -177,6 +178,22 @@
       </div>
     </div>
 
+    <div id="tab-arena" class="tab-panel">
+      <div class="panel">
+        <h3>Arena status</h3>
+        <p class="meta" id="arena-meta">Loading&hellip;</p>
+        <div class="cards" id="arena-cards"></div>
+      </div>
+      <div class="panel" style="margin-top:14px">
+        <h3>Recent days</h3>
+        <div class="scroll-list" id="arena-days"></div>
+      </div>
+      <div class="panel" style="margin-top:14px">
+        <h3>Top ratings</h3>
+        <div class="scroll-list" id="arena-top"></div>
+      </div>
+    </div>
+
     <div id="tab-automation" class="tab-panel">
       <div class="panel">
         <h3>Possible automation (last 7 days)</h3>
@@ -245,6 +262,7 @@ const tabs = {
   players: { btn: document.getElementById("tab-btn-players"), panel: document.getElementById("tab-players") },
   chat: { btn: document.getElementById("tab-btn-chat"), panel: document.getElementById("tab-chat") },
   automation: { btn: document.getElementById("tab-btn-automation"), panel: document.getElementById("tab-automation") },
+  arena: { btn: document.getElementById("tab-btn-arena"), panel: document.getElementById("tab-arena") },
 };
 function showTab(name) {
   for (const key in tabs) {
@@ -254,11 +272,39 @@ function showTab(name) {
   if (name === "players" && !playersLoadedOnce) loadPlayers();
   if (name === "chat") loadChat();
   if (name === "automation") loadAutomation();
+  if (name === "arena") loadArena();
 }
 tabs.health.btn.onclick = () => showTab("health");
 tabs.players.btn.onclick = () => showTab("players");
 tabs.chat.btn.onclick = () => showTab("chat");
 tabs.automation.btn.onclick = () => showTab("automation");
+tabs.arena.btn.onclick = () => showTab("arena");
+
+// ==================== Arena tab ====================
+async function loadArena() {
+  const meta = document.getElementById("arena-meta"), cards = document.getElementById("arena-cards"), daysBox = document.getElementById("arena-days"), topBox = document.getElementById("arena-top");
+  try {
+    const res = await authedFetch("/admin/arena");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const r = await res.json();
+    const when = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
+    meta.textContent = r.firstRun.waiting
+      ? `The Arena hasn't run a day yet. It first saw the server at ${when(r.firstRun.launchedAt)} and starts its first day at the lock-in on ${when(r.firstRun.firstDayAt)}. Next lock-in: ${when(r.nextSnapshotAt)}.`
+      : `Next lock-in: ${when(r.nextSnapshotAt)}.`;
+    const card = (label, value) => `<div class="card"><div class="label">${label}</div><div class="value">${value}</div></div>`;
+    cards.innerHTML = card("Entered teams", r.entries) + card("Eligible right now", r.eligibleNow) + card("Rated players", r.ratings.count)
+      + card("Rating median", r.ratings.median === null ? "—" : Math.round(r.ratings.median)) + card("Rating range", r.ratings.max === null ? "—" : `${Math.round(r.ratings.min)}–${Math.round(r.ratings.max)}`)
+      + card("Draw rate (last day)", r.drawRatePct === null ? "—" : r.drawRatePct + "%");
+    const skipText = (s) => Object.entries(s || {}).map(([k, n]) => `${n} ${k}`).join(", ") || "—";
+    daysBox.innerHTML = r.days.length ? `<table><thead><tr><th>Day</th><th>Status</th><th>Entrants</th><th>Fights (done / pending / failed)</th><th>Left out</th><th>Started</th><th>Finished</th></tr></thead><tbody>${r.days.map((d) => `<tr>
+      <td>${esc(d.day)}</td><td>${esc(d.status)}</td><td>${d.entrants}</td>
+      <td>${d.fights ? `${d.fights.done} / ${d.fights.pending} / <span style="${d.fights.error ? "color:#f87171" : ""}">${d.fights.error}</span>` : "cleared"}</td>
+      <td>${esc(skipText(d.skipped))}</td><td>${when(d.startedAt)}</td><td>${when(d.finishedAt)}</td></tr>`).join("")}</tbody></table>` : '<div class="empty">No days yet.</div>';
+    topBox.innerHTML = r.ratings.top.length ? `<table><thead><tr><th>#</th><th>Player</th><th>Rating</th><th>W–L–D</th></tr></thead><tbody>${r.ratings.top.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.username)} <span class="meta">#${p.userId}</span></td><td>${Math.round(p.rating)}</td><td>${p.wins}–${p.losses}–${p.draws}</td></tr>`).join("")}</tbody></table>` : '<div class="empty">No ratings yet.</div>';
+  } catch (e) {
+    meta.textContent = `Couldn't load the Arena (${e.message}).`;
+  }
+}
 
 // ==================== Automation tab: informational signals only ====================
 async function loadAutomation() {
