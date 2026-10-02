@@ -5,7 +5,7 @@
 // -- there's no live player input mid-battle yet); this is the exact decision-making pattern
 // already proven correct in capture_battle.js, just returning a plain result object instead of
 // writing a JSON file.
-const { makeFighter, abilityOptions, scoreAiCandidates } = require("./harness.js");
+const { makeFighter, abilityOptions, scoreAiCandidates, fighterDisplayName } = require("./harness.js");
 const { resolveTeamTurn, resolveActionId, CURRENT_RULES } = require("./scenario.js");
 const { chooseTacticsAction } = require("./tactics.js");
 const { kitLocked } = require("./tiers.js");
@@ -46,6 +46,10 @@ const STATUS_FLAGS = [
 function statusTagsFor(fighter) {
   return STATUS_FLAGS.filter(({ key }) => fighter[key]).map(({ label }) => label);
 }
+// The log line for a fainted fighter's replacement coming in ("L sends in Fire Mage."). Written into the turn's
+// log by both runBattleFromTeams and replayBattleFromLog, so a saved battle's replay says who came in.
+const sentInLine = (side, fighter) => `${side} sends in ${fighterDisplayName(fighter.aff, fighter.cls)}.`;
+
 function snapshotSide(team, activeIdx) {
   const active = team[activeIdx];
   // Under Fair Fight levels play no part in the fight, so they're left out of what a replay shows
@@ -220,19 +224,23 @@ function runBattleFromTeams(teamL, activeL, teamR, activeR, maxTurns = 60) {
     fullLog.push(...result.turnLog);
     teamL = result.teamL; teamR = result.teamR; activeL = result.activeL; activeR = result.activeR;
     if (result.winner) return finish(result.winner, turn, { log: result.turnLog, half });
+    const sentIn = []; // who replaced a fighter that fainted this turn
     if (teamL[activeL].hp <= 0 && teamL.some((f) => f.hp > 0)) {
       const t = chooseForcedSwitch(teamL);
       if (t === null) return finish("R", turn, { log: result.turnLog, half });
       activeL = t;
       entry.switchL = t;
+      sentIn.push(sentInLine("L", teamL[t]));
     }
     if (teamR[activeR].hp <= 0 && teamR.some((f) => f.hp > 0)) {
       const t = chooseForcedSwitch(teamR);
       if (t === null) return finish("L", turn, { log: result.turnLog, half });
       activeR = t;
       entry.switchR = t;
+      sentIn.push(sentInLine("R", teamR[t]));
     }
-    turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+    fullLog.push(...sentIn);
+    turnRecords.push({ turnNum: turn, log: sentIn.length ? [...result.turnLog, ...sentIn] : result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
   }
   return { winner: "draw", turns: maxTurns, log: fullLog, initial, turnRecords, actionLog, startTeamL, startActiveL, startTeamR, startActiveR, finalTeamL: teamL, finalActiveL: activeL, finalTeamR: teamR, finalActiveR: activeR };
 }
@@ -278,6 +286,7 @@ function replayBattleFromLog(teamL, activeL, teamR, activeR, actionLog, rules = 
       turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
       return finish(result.winner);
     }
+    const sentIn = []; // who replaced a fighter that fainted this turn (same lines runBattleFromTeams writes)
     if (teamL[activeL].hp <= 0 && teamL.some((f) => f.hp > 0)) {
       // Prefer the recorded index over chooseForcedSwitch's "first alive" default -- for a
       // manual battle this is the actual living teammate the PLAYER chose, which can differ from
@@ -289,6 +298,7 @@ function replayBattleFromLog(teamL, activeL, teamR, activeR, actionLog, rules = 
         return finish("R");
       }
       activeL = t;
+      sentIn.push(sentInLine("L", teamL[t]));
     }
     if (teamR[activeR].hp <= 0 && teamR.some((f) => f.hp > 0)) {
       const t = switchR != null ? switchR : chooseForcedSwitch(teamR);
@@ -297,8 +307,10 @@ function replayBattleFromLog(teamL, activeL, teamR, activeR, actionLog, rules = 
         return finish("L");
       }
       activeR = t;
+      sentIn.push(sentInLine("R", teamR[t]));
     }
-    turnRecords.push({ turnNum: turn, log: result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
+    fullLog.push(...sentIn);
+    turnRecords.push({ turnNum: turn, log: sentIn.length ? [...result.turnLog, ...sentIn] : result.turnLog, half, left: snapshotSide(teamL, activeL), right: snapshotSide(teamR, activeR) });
   }
   return finish("draw");
 }

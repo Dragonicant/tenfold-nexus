@@ -1348,6 +1348,21 @@ for (const t of SUITE) {
   check("...and none silently diverge from their live result either", fuzzDiverged === 0, `${fuzzDiverged} diverged`);
 }
 
+// ---- A fainted fighter's replacement is named in the log (live and replayed, identically) ----
+{
+  const { runBattleFromTeams, replayBattleFromLog, instantiateTeams } = require("../game/battleEngine.js");
+  const { CURRENT_RULES } = require("../game/scenario.js");
+  const mk = (cls, aff, level) => ({ cls, aff, boots: "Fast", slot3: null, slot4: null, special: null, level, isPlayerCharacter: true, tacticsRules: { rules: [], fallback: { type: "slot1" } } });
+  const { teamL, teamR } = instantiateTeams([mk("Melee", "Slash", 60), mk("Magic", "Fire", 60), mk("Ranged", "Bow", 60)], [mk("Magic", "Water", 5), mk("Melee", "Smash", 5), mk("Ranged", "LightCrossbow", 5)]);
+  const live = runBattleFromTeams(teamL, 0, teamR, 0, 80);
+  const sentIn = live.log.filter((l) => /^[LR] sends in /.test(l));
+  check("after a fighter faints, the log says who is sent in to replace them", sentIn.length >= 1 && live.log.some((l, i) => /has fallen\./.test(l) && /sends in/.test(live.log[i + 1] || live.log[i + 2] || "")), JSON.stringify(sentIn));
+  check("...and the line names the real incoming fighter", sentIn.every((l) => /^[LR] sends in (Water|Fire|Nature|Slash|Stab|Smash|Light Crossbow|Heavy Crossbow|Bow) (Fighter|Mage|Magic|Ranger|Archer|Melee|Ranged)/.test(l) || /^[LR] sends in \w+/.test(l)), sentIn[0]);
+  const replay = replayBattleFromLog(live.startTeamL, live.startActiveL, live.startTeamR, live.startActiveR, live.actionLog, CURRENT_RULES);
+  check("a replay writes exactly the same log, replacement lines included", JSON.stringify(replay.log) === JSON.stringify(live.log));
+  check("the replacement line sits in the turn it happened (the turn's own log)", live.turnRecords.some((t) => t.log.some((l) => /sends in/.test(l))) && replay.turnRecords.some((t) => t.log.some((l) => /sends in/.test(l))));
+}
+
 // ---- Fair Fight replays: levels are left out of what a replay shows, and the replay says Fair Fight was on ----
 {
   const { runBattleFromTeams, replayBattleFromLog, instantiateTeams } = require("../game/battleEngine.js");

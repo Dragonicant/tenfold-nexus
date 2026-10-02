@@ -22,6 +22,7 @@ const {
   instantiateTeams, snapshotSide, computeSwitchTargets, chooseAction, chooseForcedSwitch, resolveSubmittedActionId,
 } = require("./game/battleEngine.js");
 const { resolveTeamTurn } = require("./game/scenario.js");
+const { fighterDisplayName } = require("./game/harness.js");
 const { buildLegalActions, redactedOpponentSnapshot } = require("./game/manualBattle.js");
 
 const TURN_MS = 60 * 1000;
@@ -136,7 +137,7 @@ function applyReplacements(d, at) {
     // Recorded onto the turn that caused the faint, exactly like manualBattle.js does for its one
     // human side -- replayBattleFromLog prefers these over its "first alive" default.
     if (side === "L") entry.switchL = idx; else entry.switchR = idx;
-    d.lastTurn.log.push(`${d.names[side]} sends in ${team[idx].aff} ${team[idx].cls}.`);
+    d.lastTurn.log.push(`${d.names[side]} sends in ${fighterDisplayName(team[idx].aff, team[idx].cls)}.`);
   }
   d.phase = "choose";
   d.needsReplacement = { L: false, R: false };

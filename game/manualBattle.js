@@ -17,7 +17,7 @@ const {
   computeSwitchTargets, chooseAction, chooseForcedSwitch, resolveSubmittedActionId,
 } = require("./battleEngine.js");
 const { resolveTeamTurn } = require("./scenario.js");
-const { canAfford } = require("./harness.js");
+const { canAfford, fighterDisplayName } = require("./harness.js");
 const { moveInfo } = require("./moveCatalog.js");
 
 const sessions = new Map();
@@ -127,7 +127,7 @@ function submitAction(userId, actionId) {
     session.activeL = match.targetIndex;
     session.teamL[match.targetIndex].revealed = true;
     session.awaitingForcedSwitch = null;
-    session.lastTurn = { log: [`You send in ${session.teamL[match.targetIndex].aff} ${session.teamL[match.targetIndex].cls}.`], half: null };
+    session.lastTurn = { log: [`You send in ${fighterDisplayName(session.teamL[match.targetIndex].aff, session.teamL[match.targetIndex].cls)}.`], half: null };
     // This is the PLAYER's own choice of which living teammate to send in, which can differ from
     // chooseForcedSwitch's "first alive" default an AI/replay would otherwise assume -- recorded
     // onto the actionLog entry for the turn that caused the faint (the one just pushed below,
@@ -189,6 +189,8 @@ function submitAction(userId, actionId) {
     session.activeR = t;
     session.teamR[t].revealed = true;
     actionEntry.switchR = t;
+    // The opponent's replacement is announced too (the player's own pick has its own line above).
+    session.lastTurn.log = [...session.lastTurn.log, `Opponent sends in ${fighterDisplayName(session.teamR[t].aff, session.teamR[t].cls)}.`];
   }
   session.turnNum += 1;
   return { finished: false, state: describeState(session) };

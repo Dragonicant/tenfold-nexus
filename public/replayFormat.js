@@ -103,7 +103,7 @@ function buildFormulaHtml(parsed) {
 function sideLabel(side, names) { return (names && names[side]) || side; }
 function nameSides(text, names) {
   if (!names) return text;
-  return text.replace(/^([LR]): /, (_, s) => `${sideLabel(s, names)}: `).replace(/\b([LR])'s\b/g, (_, s) => `${sideLabel(s, names)}'s`);
+  return text.replace(/^([LR]): /, (_, s) => `${sideLabel(s, names)}: `).replace(/^([LR]) (?=switches to|sends in)/, (_, s) => `${sideLabel(s, names)} `).replace(/\b([LR])'s\b/g, (_, s) => `${sideLabel(s, names)}'s`);
 }
 function formatLogLine(line, names) {
   const parsed = parseDamageLine(line);
