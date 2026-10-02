@@ -35,6 +35,9 @@
     margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
   }
   .matchup-header .names { font-size: 1rem; font-weight: 500; }
+  .header-tags { display: flex; align-items: center; gap: 8px; }
+  .fair-fight-chip { border: 1px solid var(--amber); color: var(--amber); background: rgba(251,191,36,0.12); border-radius: 999px;
+    font-size: 0.7rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 9px; white-space: nowrap; }
   .matchup-header .winner-tag {
     font-size: 0.8rem; padding: 3px 10px; border-radius: 4px; border: 1px solid var(--amber); color: var(--amber);
   }
@@ -179,9 +182,11 @@
   <div id="viewer">
     <div class="matchup-header">
       <div class="names" id="matchup-names"></div>
-      <div class="winner-tag" id="winner-tag"></div>
+      <div class="header-tags">
+        <span class="fair-fight-chip" id="fair-fight-chip" style="display:none"></span>
+        <div class="winner-tag" id="winner-tag"></div>
+      </div>
     </div>
-    <div class="hint" id="fair-fight-note" style="display:none"></div>
 
     <div class="fighters-grid">
       <div class="side-panel left" id="panel-left"></div>
@@ -463,9 +468,10 @@ function renderSide(side, panelId, isRight, prevSide) {
 function render() {
   const step = steps[currentIndex];
   document.getElementById("matchup-names").textContent = battleData.title;
-  const fairBanner = document.getElementById("fair-fight-note");
-  fairBanner.textContent = STRINGS.replay.fairFightNote;
-  fairBanner.style.display = battleData.initial && battleData.initial.left && battleData.initial.left.fairFight ? "" : "none";
+  const fairChip = document.getElementById("fair-fight-chip");
+  fairChip.textContent = STRINGS.replay.fairFightChip;
+  fairChip.title = STRINGS.replay.fairFightNote;
+  fairChip.style.display = battleData.initial && battleData.initial.left && battleData.initial.left.fairFight ? "inline-block" : "none";
   const isLastStep = currentIndex === steps.length - 1;
   const winnerTag = document.getElementById("winner-tag");
   if (isLastStep) {

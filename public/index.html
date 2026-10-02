@@ -427,6 +427,10 @@
     border: 1px solid rgba(251,191,36,0.35); border-radius: 999px; padding: 1px 7px;
   }
   /* One band per Arena day: date on the left, record in the middle, the day's rating move on the right. */
+  .replay-intro-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .replay-intro-row .hint { margin: 4px 0; }
+  .fair-fight-chip { border: 1px solid var(--amber); color: var(--amber); background: rgba(251,191,36,0.12); border-radius: 999px;
+    font-size: 0.7rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 9px; white-space: nowrap; }
   .arena-day-header {
     display: flex; align-items: baseline; gap: 12px; margin: 18px 0 4px; padding: 8px 12px;
     background: var(--amber-dim); border-left: 3px solid var(--amber); border-radius: 0 6px 6px 0;
@@ -3378,8 +3382,12 @@ function renderDashboard(user) {
       resultContainer = battleResult;
     }
 
-    resultContainer.appendChild(el("p", { class: "hint" }, intro));
-    if (record.initial && record.initial.left && record.initial.left.fairFight) resultContainer.appendChild(el("p", { class: "hint" }, STRINGS.replay.fairFightNote));
+    // "Fair Fight" chip at the top right when levels were switched off for this fight (same chip as the standalone viewer's).
+    const fairFightOn = !!(record.initial && record.initial.left && record.initial.left.fairFight);
+    resultContainer.appendChild(el("div", { class: "replay-intro-row" }, [
+      el("p", { class: "hint" }, intro),
+      fairFightOn ? el("span", { class: "fair-fight-chip", title: STRINGS.replay.fairFightNote }, STRINGS.replay.fairFightChip) : null,
+    ]));
     const turnCounterEl = el("p", { class: "hint" }, "");
     const fightersBox = el("div", { class: "manual-fighters" });
     const logBox = el("div", { class: "manual-log" });
