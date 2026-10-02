@@ -246,13 +246,22 @@
       }
     }
 
-    async function save() {
-      const d = draft();
-      if (d.rules.some((r) => !r.condition || !r.action)) { message = { text: S.incompleteRules, error: true }; render(); return; }
-      try {
-        await api(`/characters/${selectedId}/tactics`, { method: "PUT", body: JSON.stringify({ rules: d.rules, fallback: d.fallback }) });
-        d.dirty = false; message = { text: S.savedNote, error: false };
-      } catch (e) { message = { text: S.saveRulesFailed(e.message), error: true }; }
+    // Saves every fighter with unsaved edits (not just the one on screen): each is validated and saved on
+    // its own, so one fighter's problem never blocks the others, and whatever failed is named.
+    async function saveAll() {
+      const dirty = [...drafts.entries()].filter(([, d]) => d.dirty);
+      const problems = [];
+      let saved = 0;
+      for (const [id, d] of dirty) {
+        const c = roster().find((x) => x.id === id);
+        const who = c ? STRINGS.roster.characterName(c) : String(id);
+        if (d.rules.some((r) => !r.condition || !r.action)) { problems.push(S.saveFighterFailed(who, S.incompleteRules)); continue; }
+        try {
+          await api(`/characters/${id}/tactics`, { method: "PUT", body: JSON.stringify({ rules: d.rules, fallback: d.fallback }) });
+          d.dirty = false; saved++;
+        } catch (e) { problems.push(S.saveFighterFailed(who, e.message)); }
+      }
+      message = problems.length ? { text: problems.join(" "), error: true } : { text: S.savedNote, error: false };
       render();
     }
 
@@ -620,12 +629,13 @@
       ]));
       if (fbEditing) wrap.appendChild(editorStrip("fallback", 0));
 
-      const saveBtn = el("button", { class: "tx-btn primary", type: "button" }, S.saveRulesButton);
-      saveBtn.disabled = !d.dirty;
-      saveBtn.addEventListener("click", () => { saveBtn.disabled = true; save(); });
+      const dirtyCount = [...drafts.values()].filter((x) => x.dirty).length;
+      const saveBtn = el("button", { class: "tx-btn primary", type: "button" }, S.saveAllButton);
+      saveBtn.disabled = dirtyCount === 0;
+      saveBtn.addEventListener("click", () => { saveBtn.disabled = true; saveAll(); });
       wrap.appendChild(el("div", { class: "tx-savebar" }, [
         saveBtn,
-        d.dirty ? el("span", { class: "tx-note" }, S.unsavedNote) : null,
+        dirtyCount ? el("span", { class: "tx-note" }, S.unsavedNote(dirtyCount)) : null,
         message ? el("span", { class: message.error ? "tx-error" : "tx-ok", role: "status" }, message.text) : null,
       ]));
       return wrap;
