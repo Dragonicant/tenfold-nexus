@@ -426,7 +426,18 @@
     font-size: 0.66rem; font-weight: 600; color: var(--amber); background: var(--amber-dim);
     border: 1px solid rgba(251,191,36,0.35); border-radius: 999px; padding: 1px 7px;
   }
-  .arena-day-header { font-size: 0.85rem; font-weight: 700; color: var(--text); margin: 16px 0 4px; }
+  /* One band per Arena day: date on the left, record in the middle, the day's rating move on the right. */
+  .arena-day-header {
+    display: flex; align-items: baseline; gap: 12px; margin: 18px 0 4px; padding: 8px 12px;
+    background: var(--amber-dim); border-left: 3px solid var(--amber); border-radius: 0 6px 6px 0;
+  }
+  .arena-day-date { font-size: 1rem; font-weight: 700; color: var(--text); letter-spacing: 0.02em; }
+  .arena-day-record { font-size: 0.8rem; color: var(--muted); }
+  .arena-day-change { margin-left: auto; font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .arena-up { color: #6ee7b7; }
+  .arena-down { color: #fca5a5; }
+  .arena-flat { color: var(--muted); }
+  .arena-fight-change { margin-left: 10px; font-weight: 600; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
   .level-up-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .level-up-cap-note { color: var(--muted2); font-size: 0.76rem; line-height: 1.4; margin-top: 6px; }
   .level-target-field { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
@@ -2893,6 +2904,7 @@ function renderDashboard(user) {
       arenaStatusBox.appendChild(el("p", { class: "hint" }, lines.join(" ")));
     }
   }
+  const changeClass = (c) => (c === null || c === 0 ? "arena-flat" : c > 0 ? "arena-up" : "arena-down");
   function renderArenaFights(data) {
     arenaFightsBox.innerHTML = "";
     if (!data.fights.length) { arenaFightsBox.appendChild(el("div", { class: "history-row empty" }, STRINGS.arena.fightsEmpty)); return; }
@@ -2902,13 +2914,17 @@ function renderDashboard(user) {
       const wins = fights.filter((f) => f.result === "win").length, losses = fights.filter((f) => f.result === "loss").length, draws = fights.length - wins - losses;
       const pending = fights.some((f) => f.ratingChange === null);
       const change = pending ? null : fights.reduce((sum, f) => sum + f.ratingChange, 0);
-      arenaFightsBox.appendChild(el("div", { class: "hint arena-day-header" }, STRINGS.arena.dayHeader(day, wins, losses, draws, change)));
+      arenaFightsBox.appendChild(el("div", { class: "arena-day-header" }, [
+        el("span", { class: "arena-day-date" }, day),
+        el("span", { class: "arena-day-record" }, STRINGS.arena.dayRecord(wins, losses, draws)),
+        el("span", { class: `arena-day-change ${changeClass(change)}` }, STRINGS.arena.changeText(change)),
+      ]));
       for (const f of fights) {
         arenaFightsBox.appendChild(el("div", { class: "history-row battle-history-row" }, [
           el("span", {}, [
             STRINGS.arena.fightLine(f.opponent),
             el("span", { class: `badge ${f.result === "win" ? "active" : ""}` }, STRINGS.arena[f.result]),
-            el("div", { class: "history-meta" }, STRINGS.arena.changeText(f.ratingChange)),
+            el("span", { class: `arena-fight-change ${changeClass(f.ratingChange)}` }, STRINGS.arena.changeText(f.ratingChange)),
           ]),
           arenaReplayLink(f.id),
         ]));

@@ -693,7 +693,7 @@ const STRINGS = {
     fightsHeading: "Your Arena fights",
     fightsEmpty: "No Arena fights yet.",
     fightsKept: (days) => `Replays are kept for ${days} days.`,
-    dayHeader: (day, wins, losses, draws, change) => `${day} — ${wins}W ${losses}L${draws ? ` ${draws}D` : ""}, ${change === null ? "rating pending" : `${change >= 0 ? "+" : ""}${change.toFixed(1)} rating`}`,
+    dayRecord: (wins, losses, draws) => `${wins}W · ${losses}L${draws ? ` · ${draws}D` : ""}`,
     fightLine: (opponent) => `vs ${opponent}`,
     win: "Won",
     loss: "Lost",
