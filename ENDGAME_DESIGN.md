@@ -42,7 +42,9 @@ Constraints carried over from earlier decisions:
   the reference (see "Frontier-style facilities").
 - **Breeding: players love all of it** -- the chase for a best-in-slot fighter most of all, plus collecting, trading and the
   social side of breeding together.
-- **Post-100 growth spends coin, tokens and something new** (a new endgame resource). Its rental-team, random-draw idea should be drawn on, not built as
+- **Post-100 growth spends coin, tokens and something new** (a new endgame resource).
+- **Of the Frontier facilities, only the Dome and the Tower appeal** for now (Palace, Arena, Pike, Pyramid: not currently).
+  The owner is still ruminating -- keep presenting options rather than locking a plan. Its rental-team, random-draw idea should be drawn on, not built as
   the centrepiece.
 - **"Raid" adds nothing over "World Boss"** -- it's just a label. Dropped; the World Boss stays as described.
 - **The World Boss has its own saved team**, not the Arena team, and locks in at the shared daily reset.
