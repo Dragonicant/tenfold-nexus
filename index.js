@@ -15,7 +15,7 @@ const { containsLink } = require("./game/linkGuard.js");
 const { MAX_TEAMS, lineupDiffers, snapshotMembers, loadMembers, parseMembers, nextTeamName, describeTeam } = require("./game/teams.js");
 const { isValidSlotPosition, creationLoadoutError, tutorialKeyError } = require("./game/inputRules.js");
 const { moveCatalog } = require("./game/moveCatalog.js");
-const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ASCENSION_TIER, ladderEnemyLevel, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
+const { MAX_CHARACTER_LEVEL, MIN_TEAM_SIZE, campaignLevelsBeatenAt, NEW_FIGHTER_COST, KIT_UNLOCK_LEVELS, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ASCENSION_TIER, ladderEnemyLevel, newFighterIllegality, levelUpCost } = require("./game/tiers.js");
 const duelChallenges = require("./duelChallenges.js");
 const duelBattles = require("./duelBattles.js");
 const { createArena } = require("./arena.js");
@@ -618,6 +618,23 @@ app.post("/admin/players/:id/reset-password", requireAdmin, async (req, res) => 
 // Force a player to rename (e.g. a name impersonating someone): the account is renamed at once to a
 // placeholder Guest-NNNNNN name -- so the offending name disappears everywhere, chat history
 // included -- and the player must choose a new name the next time they load the game.
+// Sets a player's campaign position directly (e.g. to boost someone to Tier 5 so they can join the Arena). Moves tier, level and
+// the lifetime levels-beaten counter together (that counter caps how high fighters can be levelled), and the leaderboard
+// tiebreak time. It deliberately does NOT record boss clears or count as "reaching" a tier in the gameplay stats, and pays no
+// rewards: the stats should describe how players actually progressed, not boosts.
+app.post("/admin/players/:id/set-progress", requireAdmin, (req, res) => {
+  const user = get("SELECT id, username, tier, level, campaign_levels_beaten FROM users WHERE id = ?", [parseInt(req.params.id, 10)]);
+  if (!user) return res.status(404).json({ error: "Player not found" });
+  const { tier, level } = req.body || {};
+  if (!Number.isInteger(tier) || tier < 1 || tier > ASCENSION_TIER) return res.status(400).json({ error: `Tier must be a whole number from 1 to ${ASCENSION_TIER} (${ASCENSION_TIER} is the Ascension)` });
+  const maxLevel = tier >= ASCENSION_TIER ? 100000 : 10;
+  if (!Number.isInteger(level) || level < 1 || level > maxLevel) return res.status(400).json({ error: `Level must be a whole number from 1 to ${maxLevel} for this tier` });
+  const beaten = campaignLevelsBeatenAt(tier, level);
+  run("UPDATE users SET tier = ?, level = ?, campaign_levels_beaten = ?, progress_reached_at = ? WHERE id = ?", [tier, level, beaten, new Date().toISOString(), user.id]);
+  diag.event("admin", { action: "set-progress", playerId: user.id, from: { tier: user.tier, level: user.level, beaten: user.campaign_levels_beaten }, to: { tier, level, beaten } });
+  res.json({ username: user.username, from: { tier: user.tier, level: user.level, beaten: user.campaign_levels_beaten }, to: { tier, level, beaten } });
+});
+
 app.post("/admin/players/:id/force-rename", requireAdmin, (req, res) => {
   const user = get("SELECT id, username, previous_username, must_rename FROM users WHERE id = ?", [parseInt(req.params.id, 10)]);
   if (!user) return res.status(404).json({ error: "Player not found" });

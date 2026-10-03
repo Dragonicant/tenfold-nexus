@@ -1384,6 +1384,18 @@ for (const t of SUITE) {
   check("the replacement line sits in the turn it happened (the turn's own log)", live.turnRecords.some((t) => t.log.some((l) => /sends in/.test(l))) && replay.turnRecords.some((t) => t.log.some((l) => /sends in/.test(l))));
 }
 
+// ---- Campaign position -> levels beaten (admin boosts): consistent with how campaign wins advance a player ----
+{
+  const { campaignLevelsBeatenAt, advanceCampaign, ASCENSION_TIER } = require("../game/tiers.js");
+  check("Tier 1 Level 1 has beaten nothing, Tier 5 Level 1 has beaten 40", campaignLevelsBeatenAt(1, 1) === 0 && campaignLevelsBeatenAt(5, 1) === 40);
+  check("a tier's boss level counts the 9 levels before it", campaignLevelsBeatenAt(4, 10) === 39);
+  check("the Ascension counts from 100", campaignLevelsBeatenAt(ASCENSION_TIER, 1) === 100 && campaignLevelsBeatenAt(ASCENSION_TIER, 25) === 124);
+  // Walking the campaign one win at a time must land on the same number the helper gives for each position.
+  let pos = { tier: 1, level: 1 }, beaten = 0, consistent = true;
+  for (let i = 0; i < 130; i++) { if (campaignLevelsBeatenAt(pos.tier, pos.level) !== beaten) { consistent = false; break; } pos = advanceCampaign(pos.tier, pos.level); beaten++; }
+  check("after N wins from the start the helper agrees with the win counter at every step (130 steps, Ascension included)", consistent);
+}
+
 // ---- A deliberate switch is logged with the fighter's real name ("Fire Mage"), not a bare affinity id ----
 {
   const { runBattleFromTeams, instantiateTeams } = require("../game/battleEngine.js");

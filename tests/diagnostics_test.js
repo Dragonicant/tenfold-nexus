@@ -81,6 +81,23 @@ async function main() {
     const arenaRes = await fetch(`${BASE}/admin/arena`, { headers: A });
     const arenaAdmin = await arenaRes.json();
     check("...and with it reports first-run state, entries, recent days and ratings", arenaRes.status === 200 && arenaAdmin.firstRun && typeof arenaAdmin.entries === "number" && Array.isArray(arenaAdmin.days) && arenaAdmin.ratings && "count" in arenaAdmin.ratings, JSON.stringify(arenaAdmin).slice(0, 200));
+    // ---- admin: set a player's campaign progress (e.g. boost someone into the Arena) ----
+    const setP = (body, headers = A) => fetch(`${BASE}/admin/players/${userId}/set-progress`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+    check("setting progress needs the admin token", (await setP({ tier: 5, level: 1 }, {})).status === 403);
+    check("a tier outside 1-11 is refused", (await setP({ tier: 0, level: 1 })).status === 400 && (await setP({ tier: 12, level: 1 })).status === 400);
+    check("a level outside 1-10 is refused for a normal tier", (await setP({ tier: 3, level: 11 })).status === 400 && (await setP({ tier: 3, level: 0 })).status === 400);
+    check("non-whole numbers are refused", (await setP({ tier: 5.5, level: 1 })).status === 400 && (await setP({ tier: "5", level: 1 })).status === 400);
+    check("an unknown player is a 404", (await fetch(`${BASE}/admin/players/999999999/set-progress`, { method: "POST", headers: { "Content-Type": "application/json", ...A }, body: JSON.stringify({ tier: 5, level: 1 }) })).status === 404);
+    const bossBefore = dbGet("SELECT COUNT(*) n FROM boss_clears WHERE user_id = ?", [userId]).n;
+    const setOk = await setP({ tier: 5, level: 1 });
+    const setBody = await setOk.json();
+    check("setting Tier 5 Level 1 works and reports from/to", setOk.status === 200 && setBody.to.tier === 5 && setBody.to.level === 1 && setBody.to.beaten === 40, JSON.stringify(setBody));
+    const afterMe = await (await fetch(`${BASE}/me`, { headers: H })).json();
+    check("the player really is Tier 5 Level 1 with 40 levels beaten (so fighters can be levelled to 41)", afterMe.user.tier === 5 && afterMe.user.level === 1 && afterMe.user.campaign_levels_beaten === 40, JSON.stringify(afterMe.user));
+    check("a boost records no boss clears", dbGet("SELECT COUNT(*) n FROM boss_clears WHERE user_id = ?", [userId]).n === bossBefore);
+    check("the Ascension counts levels beaten from 100", (await (await setP({ tier: 11, level: 7 })).json()).to.beaten === 106);
+    await setP({ tier: 1, level: 1 });
+    check("progress can also be lowered", dbGet("SELECT tier, level, campaign_levels_beaten AS b FROM users WHERE id = ?", [userId]).b === 0);
     check("the report has persisted and gameplay sections", report.persisted && report.gameplay, Object.keys(report).join());
     check("persisted browser errors include this run's", report.persisted.clientErrors.some((e) => e.message === `${marker} anon`));
     check("the server's start is in the persisted log", report.persisted.serverStartsAndStops.some((e) => e.type === "server-start"));

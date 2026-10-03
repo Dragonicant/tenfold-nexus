@@ -221,7 +221,7 @@ function showApp() { gate.style.display = "none"; app.style.display = "block"; }
 function showGate(msg) { gate.style.display = "flex"; app.style.display = "none"; document.getElementById("gate-error").textContent = msg || ""; }
 function esc(s) { return String(s == null ? "" : s).replace(/</g, "&lt;"); }
 function authedFetch(path) { return fetch(path, { headers: { "X-Admin-Token": token } }); }
-function authedPost(path) { return fetch(path, { method: "POST", headers: { "X-Admin-Token": token } }); }
+function authedPost(path, body) { return fetch(path, { method: "POST", headers: { "X-Admin-Token": token, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
 
 // Saves /admin/health-report as a .json file: metrics, slow requests, per-route timings, event-loop
 // stalls and slow SQL -- for sharing when the server's been slow. No usernames or chat in it.
@@ -611,6 +611,15 @@ function renderPlayerDetail(data) {
       <button class="gm-btn danger" id="gm-reset-password">Reset password</button>
       <button class="gm-btn danger" id="gm-force-rename">Force rename</button>
       ${openOrders.length ? `<button class="gm-btn danger" id="gm-cancel-orders">Cancel all open orders (${openOrders.length})</button>` : ""}
+      <div style="margin-top:14px">
+        <b style="font-size:12px;color:var(--muted)">Set campaign progress</b>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+          <label class="meta">Tier <input id="gm-tier" type="number" min="1" max="11" value="${user.tier}" style="width:64px"></label>
+          <label class="meta">Level <input id="gm-level" type="number" min="1" value="${user.level}" style="width:72px"></label>
+          <button class="gm-btn danger" id="gm-set-progress">Set progress</button>
+        </div>
+        <div class="meta" style="margin-top:4px">Tier 1&ndash;10 have levels 1&ndash;10; tier 11 is the Ascension. The Arena opens at Tier 5 (levels beaten = 40). Fighter level caps follow from it. No boss clears or rewards are recorded.</div>
+      </div>
       ${user.must_rename ? `<span class="badge">rename pending${user.previous_username ? " -- was " + esc(user.previous_username) : ""}</span>` : ""}
       <div id="gm-reset-result"></div>
     </div>
@@ -645,6 +654,17 @@ function renderPlayerDetail(data) {
   // password is shown once, here; the player is signed out everywhere and should change it in Settings.
   // Renames the player to a placeholder Guest-NNNNNN name right away (chat history included) and
   // makes them choose a new name next time they load the game.
+  document.getElementById("gm-set-progress").onclick = async (e) => {
+    const tier = Number(document.getElementById("gm-tier").value), level = Number(document.getElementById("gm-level").value);
+    const lowering = tier < user.tier || (tier === user.tier && level < user.level);
+    if (!confirm(`Set ${user.username} to Tier ${tier}, Level ${level}? (now Tier ${user.tier}, Level ${user.level})${lowering ? "\n\nThis LOWERS their progress." : ""}`)) return;
+    e.target.disabled = true;
+    const out = document.getElementById("gm-reset-result");
+    const res = await authedPost(`/admin/players/${user.id}/set-progress`, { tier, level });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) await refreshPlayerDetail(user.id, `<div class="gm-result"><b>${esc(data.username)}</b> is now Tier ${data.to.tier}, Level ${data.to.level} (${data.to.beaten} levels beaten, was Tier ${data.from.tier}, Level ${data.from.level}).</div>`);
+    else { e.target.disabled = false; out.innerHTML = `<div class="gm-result">Couldn't set progress: ${esc(data.error || res.status)}</div>`; }
+  };
   document.getElementById("gm-force-rename").onclick = async (e) => {
     if (!confirm(`Force ${user.username} to pick a new username? Their name changes to a placeholder right away.`)) return;
     e.target.disabled = true;

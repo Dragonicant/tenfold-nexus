@@ -27,6 +27,13 @@ const duelFormat = (tierA, tierB) => {
   return { tier, teamSize: teamSizeForTier(tier) };
 };
 
+// How many campaign levels a player standing at (tier, level) has beaten, counting the levels before that position (the
+// level they are ON isn't beaten yet): Tier 1 Level 1 = 0, Tier 5 Level 1 = 40, the Ascension's step N = 100 + N - 1.
+// Used when an admin sets someone's position directly, so the lifetime counter (which caps fighter levels) stays consistent.
+function campaignLevelsBeatenAt(tier, level) {
+  return tier >= ASCENSION_TIER ? LAST_CURVE_TIER * 10 + (level - 1) : (tier - 1) * 10 + (level - 1);
+}
+
 // Where a campaign WIN moves you. Levels 1-9 step forward, 9 opens the level-10 boss, beating the boss
 // opens the next tier -- and beating the Tier 10 boss opens the Ascension, where every win is one step.
 function advanceCampaign(tier, level) {
@@ -96,4 +103,4 @@ function levelUpCost(cls, level) {
   return cls === "Wark" ? Math.ceil(level / 3) : level;
 }
 
-module.exports = { LAST_CURVE_TIER, ASCENSION_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, kitLocked, levelUpCost };
+module.exports = { campaignLevelsBeatenAt, LAST_CURVE_TIER, ASCENSION_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, kitLocked, levelUpCost };
