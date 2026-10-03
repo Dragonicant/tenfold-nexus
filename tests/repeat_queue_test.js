@@ -95,23 +95,20 @@ async function main() {
     check("...and every one of those fights was actually campaign", kinds.split(",").every((k) => k === "campaign"), kinds);
   }
 
-  // ---------- a threshold hands off after N losses IN A ROW, and wraps back to step 0 ----------
+  // ---------- a threshold finishes a step after N losses IN A ROW; a finished step is removed ----------
   {
     const a = await account("threshold", 1); // level 1 vs Tier 2 Level 4 enemies -- a sure loss
     dbRun("UPDATE users SET magic_tokens = 50, melee_tokens = 50, ranged_tokens = 50 WHERE id = ?", [a.id]);
     clearRing(a);
     await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", stopAfterLosses: 3 }, { kind: "ladder", cls: "Ranged" }] });
     let seenAdvance = false;
-    for (let i = 0; i < 2 && !seenAdvance; i++) { await tickOnce(a); if (queueRow(a).current === 1) seenAdvance = true; }
-    check("hands off to the ladder step after 3 straight campaign losses", seenAdvance, JSON.stringify(queueRow(a)));
+    for (let i = 0; i < 2 && !seenAdvance; i++) { await tickOnce(a); const q = queueRow(a); if (q.steps.length === 1 && q.steps[0].kind === "ladder") seenAdvance = true; }
+    check("after 3 straight campaign losses the campaign step is removed and the ladder step is on top", seenAdvance, JSON.stringify(queueRow(a)));
     check("the loss streak resets once it hands off", queueRow(a).lossStreak === 0, JSON.stringify(queueRow(a)));
     const recentKinds = dbGet("SELECT GROUP_CONCAT(opponent_kind) k FROM (SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 4)", [a.id]).k.split(",");
     check("exactly 3 campaign losses were fought before the handoff", recentKinds.filter((k) => k === "campaign").length === 3, recentKinds.join(","));
     await tickOnce(a);
-    check("it keeps running the ladder step afterward (not stuck back on campaign)", queueRow(a).current === 1);
-    // now force it around the loop back to step 0
-    dbRun("UPDATE characters SET level = 150 WHERE user_id = ?", [a.id]); // stop losing so it doesn't matter if it wraps back through campaign
-    for (let i = 0; i < 3; i++) await tickOnce(a);
+    check("it keeps running the ladder step afterward (the finished campaign step doesn't come back)", queueRow(a).steps.length === 1 && queueRow(a).steps[0].kind === "ladder" && dbGet("SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 1", [a.id]).opponent_kind.startsWith("ladder_"));
   }
 
   // ---------- a WIN resets the loss streak (no premature handoff) ----------
@@ -120,17 +117,17 @@ async function main() {
     clearRing(a);
     await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", stopAfterLosses: 2 }, { kind: "ladder", cls: "Ranged" }] });
     for (let i = 0; i < 6; i++) await tickOnce(a);
-    check("a winning campaign step never hands off, however many times it fires", queueRow(a).current === 0 && queueRow(a).lossStreak === 0, JSON.stringify(queueRow(a)));
+    check("a winning campaign step never finishes, however many times it fires", queueRow(a).steps.length === 2 && queueRow(a).steps[0].kind === "campaign" && queueRow(a).lossStreak === 0, JSON.stringify(queueRow(a)));
   }
 
-  // ---------- an illegal step is skipped in favor of the next legal one ----------
+  // ---------- an illegal top step: the next legal one stands in (the top step stays active) ----------
   // (token ladders cost nothing to enter -- only coin runs do, so those are what "illegal" means here)
   {
     const a = await account("skip", 150, { Ranged: 0, Melee: 20 }); // no Ranged tokens: Breaker (costs Ranged) can't fire
     clearRing(a);
     const r = await a.call("POST", "/repeat/queue", { steps: [{ kind: "coin", cls: "Breaker" }, { kind: "coin", cls: "Stall" }] });
     check("the illegal first step is skipped and the second one fires instead", r.data.fired === true, JSON.stringify(r.data));
-    check("...and `current` moved to the step that actually fired", queueRow(a).current === 1, JSON.stringify(queueRow(a)));
+    check("...but the stuck top step stays on top as the active one (a stand-in doesn't move the queue)", queueRow(a).current === 0 && queueRow(a).steps[0].cls === "Breaker" && queueRow(a).steps.length === 2, JSON.stringify(queueRow(a)));
     const last = dbGet("SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 1", [a.id]).opponent_kind;
     check("...which was really the Stall coin run", last === "coin_stall", last);
   }
@@ -157,7 +154,7 @@ async function main() {
     // Add a third step, telling the server the SAME position (index 1, the ladder step) is still current.
     const r = await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign" }, { kind: "ladder", cls: "Ranged" }, { kind: "coin", cls: "Stall" }], current: 1, lossStreak: 2 });
     check("current/lossStreak passed to POST /repeat/queue are kept, not reset to 0", r.status === 200);
-    check("...reflected in the stored queue", queueRow(a).current === 1 && queueRow(a).lossStreak === 2 && queueRow(a).steps.length === 3, JSON.stringify(queueRow(a)));
+    check("...an old-style position further down is rotated to the top, keeping its progress", queueRow(a).current === 0 && queueRow(a).steps[0].kind === "ladder" && queueRow(a).lossStreak === 2 && queueRow(a).steps.length === 3, JSON.stringify(queueRow(a)));
 
     // Reordering so the SAME step (now identified by its new index) is still current, as a real
     // reorder-then-save would send: the running ladder step moves from index 1 to index 0.
@@ -265,9 +262,9 @@ async function main() {
     }
     await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", repeatCount: 3 }, { kind: "ladder", cls: "Ranged" }] });
     let seenAdvance = false;
-    for (let i = 0; i < 4 && !seenAdvance; i++) { await tickOnce(a); if (queueRow(a).current === 1) seenAdvance = true; }
-    check("hands off to the next step after exactly 3 runs, win or lose", seenAdvance, JSON.stringify(queueRow(a)));
-    check("runCount resets once it hands off", queueRow(a).runCount === 0, JSON.stringify(queueRow(a)));
+    for (let i = 0; i < 4 && !seenAdvance; i++) { await tickOnce(a); const q = queueRow(a); if (q.steps.length === 1 && q.steps[0].kind === "ladder") seenAdvance = true; }
+    check("after exactly 3 runs the campaign step is finished and removed, win or lose", seenAdvance, JSON.stringify(queueRow(a)));
+    check("runCount starts over for the new top step", queueRow(a).runCount <= 1, JSON.stringify(queueRow(a)));
     const recentKinds = dbGet("SELECT GROUP_CONCAT(opponent_kind) k FROM (SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 4)", [a.id]).k.split(",");
     check("exactly 3 campaign runs were fought before the handoff (all wins)", recentKinds.filter((k) => k === "campaign").length === 3, recentKinds.join(","));
 
@@ -276,7 +273,7 @@ async function main() {
     clearRing(b);
     await b.call("POST", "/repeat/queue", { steps: [{ kind: "campaign" }, { kind: "ladder", cls: "Ranged" }] });
     for (let i = 0; i < 5; i++) await tickOnce(b);
-    check("with no repeatCount, 5 more runs never advance off step 0", queueRow(b).current === 0, JSON.stringify(queueRow(b)));
+    check("with no repeatCount, 5 more runs never finish the top step", queueRow(b).steps.length === 2 && queueRow(b).steps[0].kind === "campaign", JSON.stringify(queueRow(b)));
 
     // repeatCount and stopAfterLosses on the SAME campaign step: whichever fires first wins. A sure
     // loser with stopAfterLosses 2 and repeatCount 10 hands off after 2 losses, well short of 10 runs.
@@ -285,8 +282,23 @@ async function main() {
     clearRing(c);
     await c.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", stopAfterLosses: 2, repeatCount: 10 }, { kind: "ladder", cls: "Ranged" }] });
     let seenAdvance2 = false;
-    for (let i = 0; i < 3 && !seenAdvance2; i++) { await tickOnce(c); if (queueRow(c).current === 1) seenAdvance2 = true; }
-    check("stopAfterLosses hands off well before repeatCount would", seenAdvance2, JSON.stringify(queueRow(c)));
+    for (let i = 0; i < 3 && !seenAdvance2; i++) { await tickOnce(c); const q = queueRow(c); if (q.steps.length === 1 && q.steps[0].kind === "ladder") seenAdvance2 = true; }
+    check("stopAfterLosses finishes the step well before repeatCount would", seenAdvance2, JSON.stringify(queueRow(c)));
+
+    // The LAST step finishing ends the queue (with a notice), unless a fallback is set, which then keeps running.
+    const d = await account("queueDone", 150);
+    clearRing(d);
+    await d.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", repeatCount: 2 }] });
+    await tickOnce(d);
+    const du = dbGet("SELECT queued_action_json, repeat_notice FROM users WHERE id = ?", [d.id]);
+    check("when the last step finishes and there's no fallback, the queue is done, with a notice", du.queued_action_json === null && JSON.parse(du.repeat_notice || "{}").reason === "queue_done", JSON.stringify(du));
+    const e = await account("queueDoneFallback", 150);
+    clearRing(e);
+    await e.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", repeatCount: 1 }], fallback: { kind: "ladder", cls: "Ranged" } });
+    const eq = queueRow(e);
+    check("with a fallback, a finished queue keeps running the fallback", eq && eq.steps.length === 0 && eq.fallback && eq.fallback.kind === "ladder", JSON.stringify(eq));
+    await tickOnce(e);
+    check("...and the fallback really fires on the next tick", dbGet("SELECT opponent_kind FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 1", [e.id]).opponent_kind.startsWith("ladder_ranged"));
   }
 
   // ---------- teamId: switches the active team before a step fires or is checked for legality ----------

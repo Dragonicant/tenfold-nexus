@@ -389,6 +389,7 @@ const STRINGS = {
     // Inline, per-row equivalents of the same three fields, once a step's already in the list.
     teamInlineLabel: "Team",
     tierLabel: "Tier",
+    queueFinished: "Your repeat queue finished its last step.",
     tierDefaultOption: "Ladder tier setting",
     tierOption: (t) => `Tier ${t}`,
     repeatCountInlineLabel: "Runs",

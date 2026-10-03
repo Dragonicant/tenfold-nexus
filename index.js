@@ -1702,8 +1702,16 @@ function normalizeQueue(raw) {
     .map((s) => normalizeStep(s, true))
     .filter(Boolean)
     .slice(0, MAX_QUEUE_STEPS);
-  if (!steps.length) return null;
-  const current = Number.isInteger(raw.current) && raw.current >= 0 && raw.current < steps.length ? raw.current : 0;
+  const fallback0 = normalizeStep(raw.fallback, false);
+  // A queue whose last step has finished keeps running its fallback (if it has one): an unattended account keeps doing
+  // something instead of going idle. With no steps and no fallback there is nothing left to do.
+  if (!steps.length) return fallback0 ? { steps: [], current: 0, lossStreak: 0, runCount: 0, fallback: fallback0, repeat: true } : null;
+  // The queue is worked from the TOP: the first step is the active one, and a finished step is removed (see
+  // fireCurrentQueueStep). A queue saved before that (with `current` pointing further down) is rotated once so its
+  // active step is on top; lossStreak/runCount always describe the top step.
+  const at = Number.isInteger(raw.current) && raw.current >= 0 && raw.current < steps.length ? raw.current : 0;
+  if (at > 0) steps.push(...steps.splice(0, at));
+  const current = 0;
   const lossStreak = Number.isInteger(raw.lossStreak) && raw.lossStreak >= 0 ? raw.lossStreak : 0;
   const runCount = Number.isInteger(raw.runCount) && raw.runCount >= 0 ? raw.runCount : 0;
   // The fallback: fires in place of the current step, any tick the WHOLE queue has nothing legal
@@ -1711,7 +1719,7 @@ function normalizeQueue(raw) {
   // sitting idle because something it depended on ran out, or a step's own precondition was never
   // going to hold. It does NOT advance current/lossStreak when it fires -- the real queue picks
   // back up on its own, from wherever it was stuck, the moment it's legal again.
-  const fallback = normalizeStep(raw.fallback, false);
+  const fallback = fallback0;
   return { steps, current, lossStreak, runCount, fallback, repeat: true };
 }
 // A step's teamId switches the active team before it fires or is checked for legality -- so
@@ -1753,7 +1761,7 @@ function fireStep(userId, user, step, atMs) {
 function firstLegalQueueStep(userId, user, queued) {
   const n = queued.steps.length;
   for (let i = 0; i < n; i++) {
-    const index = (queued.current + i) % n;
+    const index = i; // always from the top: the first step is the active one
     const step = queued.steps[index];
     activateTeamForStep(userId, step);
     if (stepIsLegal(userId, user, step)) return { index, step };
@@ -1778,47 +1786,50 @@ function queueStepIllegalNotice(userId, user, step) {
 function fireCurrentQueueStep(userId, user, queued, atMs) {
   const found = firstLegalQueueStep(userId, user, queued);
   if (!found) {
-    // Nothing in the real queue can fire -- the fallback, if one's set, stands in for it THIS tick
-    // only. current/lossStreak are deliberately left untouched: the queue isn't advancing, it's
-    // stuck, and the moment it's legal again (tokens replenish, roster's back) the very next tick
-    // resumes it right where it left off -- fireStep's own startCooldown call re-persists
-    // queued_action_json verbatim (unchanged) since repeat is still true, so there's nothing more
-    // to write here.
+    // Nothing in the real queue can fire -- the fallback, if one's set, stands in for it THIS tick only. The queue
+    // itself doesn't move: the moment its top step is legal again the next tick resumes it. (fireStep's own
+    // startCooldown call re-persists queued_action_json verbatim, so there's nothing more to write here.)
     if (queued.fallback) {
       activateTeamForStep(userId, queued.fallback);
       if (stepIsLegal(userId, user, queued.fallback)) return fireStep(userId, user, queued.fallback, atMs);
     }
-    const notice = queueStepIllegalNotice(userId, user, queued.steps[queued.current]);
+    const notice = queued.steps.length ? queueStepIllegalNotice(userId, user, queued.steps[0]) : { reason: "illegal" };
     run("UPDATE users SET cooldown_ends_at = NULL, queued_action_json = NULL, repeat_notice = ? WHERE id = ?", [JSON.stringify(notice), userId]);
     return null;
   }
   const { index, step } = found;
-  const continuing = index === queued.current;
   const result = fireStep(userId, user, step, atMs);
-
-  // Where the NEXT tick should pick up: same step by default, reset to a fresh loss streak/run
-  // count if we just skipped onto a different one than last tick's `current`. A campaign step with
-  // a loss threshold hands off to the next step once it's lost that many in a row; a repeatCount
-  // (any step kind) hands off once it's run that many times, win or lose, independent of that.
-  let nextIndex = index;
-  let nextLossStreak = continuing ? queued.lossStreak : 0;
-  let nextRunCount = (continuing ? queued.runCount : 0) + 1;
-  let advance = false;
-  if (step.kind === "campaign" && step.stopAfterLosses > 0) {
-    nextLossStreak = result.winner === "L" ? 0 : nextLossStreak + 1;
-    if (nextLossStreak >= step.stopAfterLosses) advance = true;
-  } else {
-    nextLossStreak = 0;
-  }
-  if (step.repeatCount > 0 && nextRunCount >= step.repeatCount) advance = true;
-  if (advance) { nextIndex = (index + 1) % queued.steps.length; nextLossStreak = 0; nextRunCount = 0; }
-  // Overwrites whatever the fireStep call above just had startCooldown persist (it re-saves
-  // queued_action_json verbatim since repeat is still true) -- runs after, not before, since the
-  // advance decision above needed this fight's real win/loss, which only exists once it's fought.
-  run(
+  const save = (steps, lossStreak, runCount) => run(
     "UPDATE users SET queued_action_json = ? WHERE id = ?",
-    [JSON.stringify({ steps: queued.steps, current: nextIndex, lossStreak: nextLossStreak, runCount: nextRunCount, fallback: queued.fallback, repeat: true }), userId]
+    [JSON.stringify({ steps, current: 0, lossStreak, runCount, fallback: queued.fallback, repeat: true }), userId]
   );
+
+  // The TOP step is the active one. A step further down only fires as a stand-in while the top one can't (e.g. a coin
+  // ladder out of tokens), like the fallback: it doesn't count toward anything, and the top step resumes as soon as
+  // it can.
+  if (index !== 0) { save(queued.steps, queued.lossStreak, queued.runCount); return result; }
+
+  // A campaign step with a loss threshold is finished once it's lost that many in a row; a repeatCount (any step kind)
+  // once it's run that many times, win or lose. A finished step is removed, so the next one becomes the top.
+  let lossStreak = queued.lossStreak;
+  const runCount = queued.runCount + 1;
+  let finished = false;
+  if (step.kind === "campaign" && step.stopAfterLosses > 0) {
+    lossStreak = result.winner === "L" ? 0 : lossStreak + 1;
+    if (lossStreak >= step.stopAfterLosses) finished = true;
+  } else {
+    lossStreak = 0;
+  }
+  if (step.repeatCount > 0 && runCount >= step.repeatCount) finished = true;
+  if (!finished) { save(queued.steps, lossStreak, runCount); return result; }
+
+  const rest = queued.steps.slice(1);
+  if (!rest.length && !queued.fallback) {
+    // The last step just finished and there's no fallback: the queue is done. (This fight's cooldown still runs.)
+    run("UPDATE users SET queued_action_json = NULL, repeat_notice = ? WHERE id = ?", [JSON.stringify({ reason: "queue_done" }), userId]);
+    return result;
+  }
+  save(rest, 0, 0);
   return result;
 }
 // The one thing shown near the header ring (see index.html) regardless of WHICH kind of cooldown

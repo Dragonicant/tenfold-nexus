@@ -2124,7 +2124,8 @@ function renderDashboard(user) {
         try { await api("/repeat/stop", { method: "POST" }); } catch { /* nothing was running */ }
         queueCurrentId = null; queueLossStreak = 0; queueRunCount = 0;
       } else {
-        const current = queueSteps.findIndex((s) => s._id === queueCurrentId);
+        // The top step is the active one; its progress carries over only if it's still the same step on top.
+        const current = queueSteps.length && queueSteps[0]._id === queueCurrentId ? 0 : -1;
         const body = {
           steps: queueSteps.map((s) => ({
             kind: s.kind, cls: s.cls || undefined,
@@ -2133,7 +2134,7 @@ function renderDashboard(user) {
             stopAfterLosses: s.stopAfterLosses || undefined,
             repeatCount: s.repeatCount || undefined,
           })),
-          current: current === -1 ? 0 : current,
+          current: 0,
           lossStreak: current === -1 ? 0 : queueLossStreak,
           runCount: current === -1 ? 0 : queueRunCount,
           fallback: queueFallback ? { kind: queueFallback.kind, cls: queueFallback.cls || undefined, teamId: queueFallback.teamId || undefined } : undefined,
@@ -2170,7 +2171,7 @@ function renderDashboard(user) {
         repeatCount: s.repeatCount || 0,
       };
     });
-    queueCurrentId = repeat && queueSteps[repeat.current] ? queueSteps[repeat.current]._id : null;
+    queueCurrentId = repeat && queueSteps[0] ? queueSteps[0]._id : null; // the top step is always the active one
     queueLossStreak = repeat ? repeat.lossStreak : 0;
     queueRunCount = repeat ? repeat.runCount : 0;
     queueFallback = repeat && repeat.fallback ? { kind: repeat.fallback.kind, cls: repeat.fallback.cls, teamId: repeat.fallback.teamId || null } : null;
@@ -2297,6 +2298,7 @@ function renderDashboard(user) {
     repeatNoticeBox.textContent = notice.reason === "tokens"
       ? STRINGS.coinLadders.repeatStoppedTokens(notice.role, notice.need, notice.token, notice.have)
       : notice.reason === "offline_limit" ? STRINGS.coinLadders.repeatStoppedOfflineLimit
+      : notice.reason === "queue_done" ? STRINGS.repeatQueue.queueFinished
       : notice.reason === "coin_refund" ? STRINGS.coinLadders.manualRunRefunded(notice.amount, notice.token)
       : STRINGS.coinLadders.repeatStoppedOther;
     repeatNoticeBox.style.display = "";
