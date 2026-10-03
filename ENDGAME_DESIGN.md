@@ -44,7 +44,19 @@ Constraints carried over from earlier decisions:
   social side of breeding together.
 - **Post-100 growth spends coin, tokens and something new** (a new endgame resource).
 - **Of the Frontier facilities, only the Dome and the Tower appeal** for now (Palace, Arena, Pike, Pyramid: not currently).
-  The owner is still ruminating -- keep presenting options rather than locking a plan. Its rental-team, random-draw idea should be drawn on, not built as
+  The owner is still ruminating -- keep presenting options rather than locking a plan.
+- **The Arena stays Fair Fight:** bred traits and post-100 growth do not count there. A future guild PvP mode could let them
+  count.
+- **Dome: register 5, field 3 per round**, with a Tactics-style rule system for choosing who plays each round. **The
+  champion's throne is a keeper.**
+- **Tower:** "a little unexciting but fine".
+- **Breeding is Palworld-style traits, not hidden potential.** Hidden stat rolls can't really stay hidden (players work them
+  out), so instead fighters carry **traits** drawn from a list, and the full list of possible traits is not shown -- players
+  discover it.
+- **Breeding: two parents, no daily egg** (hatching is not tied to the daily reset). The rare cosmetic variant could be a
+  **special name font**.
+- **Breeding socially:** borrowing a guildmate's fighter as a parent -- yes. Trading fighters/eggs on the market -- yes. A
+  hall of fame -- no. Its rental-team, random-draw idea should be drawn on, not built as
   the centrepiece.
 - **"Raid" adds nothing over "World Boss"** -- it's just a label. Dropped; the World Boss stays as described.
 - **The World Boss has its own saved team**, not the Arena team, and locks in at the shared daily reset.
