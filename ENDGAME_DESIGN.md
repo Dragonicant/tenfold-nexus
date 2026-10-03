@@ -30,6 +30,11 @@ Constraints carried over from earlier decisions:
   Arena-only things later).
 - **Renown and Mastery reset with the wipe.**
 - **Mastery buys PvE stats only** (damage/HP against non-player teams): pure number-go-up that never touches the Arena.
+- **The World Boss has its own saved team**, not the Arena team.
+- **Guilds start as 10-player groups**, and creating one costs some coin (a coin sink).
+- **Arena seasons: undecided** -- not part of the plan until the owner wants them.
+- **Identity check:** Tenfold is a synergy of PBBG mechanics and monster-battler mechanics. Most ideas so far lean PBBG
+  (account levels, guilds, daily ticks); the monster-battler side needs equal weight -- see "Monster-battler ideas" below.
 
 ## Why there's no endgame today
 
@@ -57,13 +62,13 @@ Constraints carried over from earlier decisions:
 
 ### 1b. Arena progression -- Arena-only
 
-- Arena ranks (named tiers from rating), seasons with a soft rating reset, and season titles shown on the leaderboard and in
-  chat. Possibly Arena-only cosmetics or an Arena-only currency later. Nothing that changes PvE power, nothing PvP-mandatory.
+- Arena ranks (named tiers from rating) and titles shown on the leaderboard and in chat; seasons only if the owner decides to.
+  Possibly Arena-only cosmetics or an Arena-only currency later. Nothing that changes PvE power, nothing PvP-mandatory.
 
 ### 2. The World Boss -- daily, social, competitive
 
-- One boss for the whole server with a huge shared HP pool. Once a day, at the same lock-in as the Arena, every entered player's
-  saved team fights it automatically and the damage is added up.
+- One boss for the whole server with a huge shared HP pool. Once a day every entered player's chosen **World Boss team** (its own
+  saved team, separate from the Arena team) fights it automatically and the damage is added up.
 - **Server-wide number go up:** when it falls, the next one is a level higher. Everyone sees "World Boss 37" climb together.
 - **Competitive:** a daily damage leaderboard. **Social:** the whole server works on one goal.
 - Damage dealt earns Renown, so it feeds the spine.
@@ -73,7 +78,7 @@ Constraints carried over from earlier decisions:
 
 ### 3. Guilds -- the social layer (after 1 and 2)
 
-- Small groups (around 10). A guild's weekly score is its members' Renown gains, Arena results and World Boss damage.
+- Groups of up to 10 players; creating one costs coin. A guild's weekly score is its members' Renown gains, Arena results and World Boss damage.
 - **Guild level** goes up permanently with that score (another shared number), with guild cosmetics (name colour, banner) and a
   guild chat channel. A weekly guild leaderboard gives the competitive edge.
 - Kept for third because it needs 1 and 2 to have something to add up.
@@ -93,9 +98,23 @@ Constraints carried over from earlier decisions:
 Before building phase 1: a **pacing simulator** calibrated on the real health-report numbers (time to reach each tier, daily
 fights), so Renown curves and Mastery values are chosen by simulation, not guessed.
 
+## Monster-battler ideas (to balance the PBBG-leaning ones above)
+
+What the endgame looks like in monster battlers, and how each could fit Tenfold:
+- **Battle Frontier / Battle Factory:** streak facilities with rule twists. The Factory hands you *rental* teams drawn at random
+  -- the purest form of "plan for a distribution, not one opponent". Tenfold already has ladder streaks (bank/push) to build on,
+  and Tactics make it idle-friendly. Best streak is a natural number-go-up and leaderboard.
+- **Raids** (Max/Tera raids): the World Boss *is* a raid. Framing it that way, with a daily-rotating type line-up shown in
+  advance, is both monster-battler flavour and the random-elements principle.
+- **Raising individual monsters** (IVs, natures, training): today every fighter of an affinity is identical apart from level and
+  kit. Per-fighter growth beyond the cap, or rolled traits on recruit, would make "my Smash Fighter" personal and give
+  number-go-up per monster rather than per account -- Mastery could be per fighter instead of account-wide.
+- **Collection** (a dex, rare variants): collecting every affinity/variant, with rare cosmetic variants as the "shiny".
+- **Formats** (Showdown tiers, monotype, doubles): rotating Arena formats (e.g. "3v3 week", "single class") add variety to PvP
+  without seasons.
+
 ## Open questions for the owner
 
-1. World Boss: the same 04:00 UTC lock-in as the Arena, or its own time? Same saved team as the Arena, or a separate one?
-2. Guild size, and who can create one (free, or a coin sink)?
-3. Arena seasons: how long, and how hard a rating reset?
-4. Anything here that feels off-brand for Tenfold?
+1. Which of the monster-battler ideas appeal, and should any replace a PBBG-leaning piece (e.g. per-fighter growth instead of
+   account-wide Mastery, a Frontier instead of Guilds first)?
+2. World Boss timing: the Arena's 04:00 UTC lock-in, or its own time?
