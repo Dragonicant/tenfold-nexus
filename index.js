@@ -1200,6 +1200,17 @@ function ensureTeams(userId) {
     run("INSERT INTO teams (user_id, name, active, members_json) VALUES (?, ?, 1, ?)", [userId, "Team 1", JSON.stringify(liveMembers(userId))]);
   }
 }
+// One-time, at the first boot of this version: before it, a team's saved row was kept in step with the live lineup
+// automatically, so an active team's row could lag behind what the player actually had fielded. From here on a saved team
+// only changes when it is saved, so every active team is brought up to date once, here (not on later boots, which would
+// overwrite what players have saved since).
+(function syncActiveTeamsOnceForSavedLineups() {
+  if (get("SELECT 1 AS done FROM app_meta WHERE key = 'teams_saved_lineups'")) return;
+  for (const t of all("SELECT user_id FROM teams WHERE active = 1")) {
+    run("UPDATE teams SET members_json = ? WHERE user_id = ? AND active = 1", [JSON.stringify(liveMembers(t.user_id)), t.user_id]);
+  }
+  run("INSERT INTO app_meta (key, value) VALUES ('teams_saved_lineups', ?)", [new Date().toISOString()]);
+})();
 // Writes the live lineup into the ACTIVE team -- only ever called by the player's explicit "Save lineup".
 function saveLineupToActiveTeam(userId) {
   ensureTeams(userId);
@@ -1290,6 +1301,7 @@ app.delete("/teams/:id", requireAuth, (req, res) => {
   const team = findTeam(req);
   if (!team) return res.status(404).json({ error: "Team not found" });
   if (team.active) return res.status(400).json({ error: "You can't delete the active team -- switch to another team first" });
+  run("DELETE FROM arena_entries WHERE team_id = ? AND user_id = ?", [team.id, req.userId]); // a deleted team can't stay the Arena team
   run("DELETE FROM teams WHERE id = ?", [team.id]);
   res.json(teamsPayload(req.userId));
 });

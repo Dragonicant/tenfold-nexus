@@ -385,3 +385,9 @@ CREATE TABLE IF NOT EXISTS arena_seen (
   user_id INTEGER PRIMARY KEY,
   day TEXT NOT NULL
 );
+
+-- Small one-off facts about the app itself (key -> value), e.g. which one-time data migrations have already run.
+CREATE TABLE IF NOT EXISTS app_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
