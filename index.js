@@ -879,6 +879,9 @@ function usernameError(username) {
 function usernameSkeleton(name) {
   return name.toLowerCase().replace(/rn/g, "m").replace(/vv/g, "w").replace(/[il1|]/g, "i").replace(/[o0]/g, "o").replace(/5/g, "s").replace(/[_-]/g, "");
 }
+// A new account has just agreed to the current Privacy Policy, so it shouldn't be told "we updated it" (see TUTORIAL_SCHEDULE
+// in index.html). Bump the key there and here together when the policy next changes in a way that matters.
+const NEW_ACCOUNT_TUTORIALS_SEEN = JSON.stringify(["privacyUpdateArena"]);
 function usernameLookalikeTaken(name, exceptUserId = null) {
   const skeleton = usernameSkeleton(name);
   return all("SELECT id, username FROM users").some((u) => u.id !== exceptUserId && usernameSkeleton(u.username) === skeleton);
@@ -893,7 +896,7 @@ app.post("/signup", authLimiter, async (req, res) => {
   if (usernameLookalikeTaken(username)) return res.status(409).json({ error: "That username looks too much like an existing player's -- pick another" });
 
   const { hash, salt } = await hashPassword(password);
-  const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at) VALUES (?, ?, ?, ?)", [username, hash, salt, new Date().toISOString()]);
+  const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at, tutorials_seen) VALUES (?, ?, ?, ?, ?)", [username, hash, salt, new Date().toISOString(), NEW_ACCOUNT_TUTORIALS_SEEN]);
   const userId = Number(result.lastInsertRowid);
   const token = signLoginToken(userId, 0);
   diag.count("account.signup");
@@ -918,7 +921,7 @@ app.post("/guest", guestLimiter, async (req, res) => {
   const username = freeGuestName();
   if (!username) return res.status(503).json({ error: "Couldn't create a guest account right now -- try again" });
   const { hash, salt } = await hashPassword(require("crypto").randomBytes(32).toString("hex"));
-  const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at, is_guest) VALUES (?, ?, ?, ?, 1)", [username, hash, salt, new Date().toISOString()]);
+  const result = run("INSERT INTO users (username, password_hash, password_salt, last_active_at, is_guest, tutorials_seen) VALUES (?, ?, ?, ?, 1, ?)", [username, hash, salt, new Date().toISOString(), NEW_ACCOUNT_TUTORIALS_SEEN]);
   const userId = Number(result.lastInsertRowid);
   const token = signToken({ userId, tv: 0 }, GUEST_TOKEN_TTL_MS);
   diag.count("account.guest");

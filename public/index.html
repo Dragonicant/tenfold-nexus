@@ -1710,6 +1710,9 @@ function showTutorialPopup({ title, body, buttonLabel, onClose, anchorTo, placem
 // value persisted forever via POST /tutorials/seen (see markTutorialSeen), so a shown popup can
 // never re-fire in a later session either. ----
 const TUTORIAL_SCHEDULE = [
+  // Tells accounts that existed before the Arena that the Privacy Policy changed (its own "Changes to this policy"
+  // promise). New accounts get this key pre-marked as seen at signup (index.js), since they just accepted the new policy.
+  { key: "privacyUpdateArena", when: () => true },
   // The first time a player loses 3 campaign fights in a row at the same level, point them at the
   // way through (farm ladders, level up) -- a new player can otherwise stall on a wall like Tier 1
   // Level 4 with no idea what to do. Fires ONCE per account, ever. `battles` is the

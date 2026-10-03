@@ -45,6 +45,12 @@ async function main() {
   const caseDup = await req("POST", "/signup", { body: { username: acct.username.toUpperCase(), password: "password123" } });
   check("signup rejects a name that only differs by case", caseDup.status === 409, `${caseDup.status} ${JSON.stringify(caseDup.data)}`);
 
+  // ---- A brand-new account isn't told "we updated the Privacy Policy" (it just agreed to the current one) ----
+  {
+    const me = await req("GET", "/me", { token: acct.token });
+    check("a new account has the privacy-update notice pre-marked as seen", me.status === 200 && me.data.user.tutorials_seen.includes("privacyUpdateArena"), JSON.stringify(me.data.user && me.data.user.tutorials_seen));
+  }
+
   // ---- Logins renew while the player is active (this test signs with the same dev secret the server uses) ----
   {
     const auth = require("../auth.js");
