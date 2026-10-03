@@ -32,6 +32,11 @@ Constraints carried over from earlier decisions:
   (PvE-only stats, pure number-go-up that never touches the Arena). It resets with the wipe.
 - **One daily timer for everything:** anything measured daily (Arena, World Boss, any future daily) uses the same 04:00 UTC
   reset.
+- **No "main" activity.** Like Pokémon's postgame, the endgame is a *menu* of activities and each player picks what suits
+  them. (Pokémon Contests/pageants were named as a unique thing worth considering, even though not on-theme; some players
+  love the grind of Pokémon breeding.)
+- **Growth comes from spending resources, not from use** -- to drive the economy. Fighters do not grow just by fighting.
+- **After level 100 everything is much sparser:** growth continues, but at a much slower rate.
 - **Battle Factory is inspiration, not the main activity.** Its rental-team, random-draw idea should be drawn on, not built as
   the centrepiece.
 - **"Raid" adds nothing over "World Boss"** -- it's just a label. Dropped; the World Boss stays as described.
@@ -103,6 +108,22 @@ Constraints carried over from earlier decisions:
 Before building phase 1: a **pacing simulator** calibrated on the real health-report numbers (time to reach each tier, daily
 fights), so Renown curves and Mastery values are chosen by simulation, not guessed.
 
+## The endgame menu (current shape)
+
+No single main activity; each item is a different way to play, and each pays the resources that per-fighter growth spends.
+
+| Activity | Plays like | Social / competitive | Random elements |
+| --- | --- | --- | --- |
+| Ascension, reworked | idle PvE depth | depth leaderboard | each step drawn from a varied pool |
+| World Boss | once a day, own team | server-wide total, damage board | daily line-up |
+| Arena | once a day, own team | rating ladder (Arena-only progression) | blind opponents |
+| Breeding-style chase | the long grind for a perfect fighter | market trading of results | rolled outcomes |
+| Factory-style challenge | rental teams drawn at random | best-streak board | the whole point |
+| Pageant-style exhibition | non-winning goals: scored on how a fight goes (biggest hit, closest finish, style), category rotates daily | daily category board | daily category |
+| Guilds | the layer that adds members' results together | weekly guild board | -- |
+
+Per-fighter growth sits under all of it: spend resources on a fighter, slowly, past level 100.
+
 ## Monster-battler ideas (to balance the PBBG-leaning ones above)
 
 What the endgame looks like in monster battlers, and how each could fit Tenfold:
@@ -120,7 +141,8 @@ What the endgame looks like in monster battlers, and how each could fit Tenfold:
 
 ## Open questions for the owner
 
-1. Per-fighter growth: how does a fighter earn it (fights it takes part in, a resource spent on it, both)? Uncapped, or capped
-   per fighter? Does it start only past level 100, or from the start of the endgame?
-2. What is the endgame's main activity, if not a Factory? (Candidates: Ascension reworked around varied pools, which is where
-   fighters would grow; or something new.)
+1. Breeding: what do your players love about it -- rolling for a perfect monster, the long chase, collecting variants, trading?
+   That decides what a Tenfold version should be.
+2. Which menu items first? (See "The endgame menu" below.)
+3. Post-100 growth: which resources should feed it -- the existing tokens and coin, or new endgame materials earned from the
+   menu activities (and tradeable on the market)?
