@@ -28,9 +28,14 @@ Constraints carried over from earlier decisions:
 - **The Arena gives Arena-only progression.** A poll of players (17 votes) put "PvP gives PvP-only rewards" first at 53%, and
   "major currency, PvP mandatory" at 0%. So the Arena does NOT feed Renown; it gets its own track (ranks, season titles,
   Arena-only things later).
-- **Renown and Mastery reset with the wipe.**
-- **Mastery buys PvE stats only** (damage/HP against non-player teams): pure number-go-up that never touches the Arena.
-- **The World Boss has its own saved team**, not the Arena team.
+- **Progression is per fighter, not per account.** Account-wide Mastery is out ("lame"); each fighter grows on its own
+  (PvE-only stats, pure number-go-up that never touches the Arena). It resets with the wipe.
+- **One daily timer for everything:** anything measured daily (Arena, World Boss, any future daily) uses the same 04:00 UTC
+  reset.
+- **Battle Factory is inspiration, not the main activity.** Its rental-team, random-draw idea should be drawn on, not built as
+  the centrepiece.
+- **"Raid" adds nothing over "World Boss"** -- it's just a label. Dropped; the World Boss stays as described.
+- **The World Boss has its own saved team**, not the Arena team, and locks in at the shared daily reset.
 - **Guilds start as 10-player groups**, and creating one costs some coin (a coin sink).
 - **Arena seasons: undecided** -- not part of the plan until the owner wants them.
 - **Identity check:** Tenfold is a synergy of PBBG mechanics and monster-battler mechanics. Most ideas so far lean PBBG
@@ -115,6 +120,7 @@ What the endgame looks like in monster battlers, and how each could fit Tenfold:
 
 ## Open questions for the owner
 
-1. Which of the monster-battler ideas appeal, and should any replace a PBBG-leaning piece (e.g. per-fighter growth instead of
-   account-wide Mastery, a Frontier instead of Guilds first)?
-2. World Boss timing: the Arena's 04:00 UTC lock-in, or its own time?
+1. Per-fighter growth: how does a fighter earn it (fights it takes part in, a resource spent on it, both)? Uncapped, or capped
+   per fighter? Does it start only past level 100, or from the start of the endgame?
+2. What is the endgame's main activity, if not a Factory? (Candidates: Ascension reworked around varied pools, which is where
+   fighters would grow; or something new.)
