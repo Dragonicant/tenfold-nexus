@@ -7,7 +7,7 @@
 //   "basic" -- a player fighter with no Tactics rules: Slot 1 every turn, switching only when it faints. This is what an
 //              unconfigured player's team does, in the campaign and in the Arena.
 //
-// Usage: node tools/balance_study.js <section> [scale]      sections: affinity, components, composition, counter,
+// Usage: node tools/balance_study.js <section> [scale]      sections: affinity, components, composition, counter, counterviability, determinism,
 //        playmodel, length, all                              scale: 1 = default sample sizes (0.2 for a quick look)
 // Each section prints one JSON object; `all` prints them all. tools/balance_report.md is written from these by hand.
 const { runBattleFromTeams, instantiateTeams } = require("../game/battleEngine.js");
@@ -169,6 +169,67 @@ function counter() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// 4b. Is a hard counter a viable team? (the owner's question) A team that beats one opponent every time is only worth
+// fielding blind if it also holds up against everyone else. For every target, take all of its hard counters (candidates
+// that beat it in every fight) and measure how those counters do against the REST of the targets.
+function counterviability() {
+  const out = {};
+  for (const play of ["ai", "basic"]) {
+    const T = n(40), C = n(300), reps = 2;
+    const targets = Array.from({ length: T }, () => randomTeam(5, play, NON_WARK));
+    const cands = Array.from({ length: C }, () => randomTeam(5, play, NON_WARK));
+    const score = cands.map(() => new Array(T).fill(0));
+    for (let c = 0; c < C; c++) for (let t = 0; t < T; t++) { let s = 0; for (let k = 0; k < reps; k++) s += fight(cands[c], targets[t]).score; score[c][t] = s / reps; }
+    const fieldWithout = (c, t) => (score[c].reduce((a, b) => a + b, 0) - score[c][t]) / (T - 1);
+    const fieldAll = score.map((row) => row.reduce((a, b) => a + b, 0) / T);
+    const sortedField = [...fieldAll].sort((a, b) => b - a);
+    const perTarget = targets.map((_, t) => {
+      const counters = cands.map((_, c) => c).filter((c) => score[c][t] === 1);
+      const rates = counters.map((c) => fieldWithout(c, t)).sort((a, b) => b - a);
+      return { counters: counters.length, avgField: rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null, bestField: rates[0] ?? null };
+    });
+    const withC = perTarget.filter((p) => p.counters > 0);
+    const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    out[play] = {
+      targets: T, candidates: C,
+      avgHardCountersPerTarget: Math.round(avg(perTarget.map((p) => p.counters)) * 10) / 10,
+      hardCountersShareOfPoolPct: pct(avg(perTarget.map((p) => p.counters)) / C),
+      // How do hard counters do against everyone ELSE, on average, and the best one per target?
+      hardCounterFieldWinPct: pct(avg(withC.map((p) => p.avgField))),
+      bestHardCounterFieldWinPct: pct(avg(withC.map((p) => p.bestField))),
+      // For comparison: the whole pool's field win rate.
+      poolMedianFieldWinPct: pct(sortedField[Math.floor(C / 2)]),
+      poolTop10PctFieldWinPct: pct(avg(sortedField.slice(0, Math.ceil(C / 10)))),
+      bestBlindFieldWinPct: pct(sortedField[0]),
+    };
+  }
+  return { section: "counterviability", note: "5v5 non-Wark random teams; a hard counter beats its target in every fight", ...out };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 4c. How random is a single matchup? Fight the same two teams many times: if the result never changes, the matchup is
+// fully decided by the teams (the only randomness in the engine today is the speed-tie coin flip).
+function determinism() {
+  const out = {};
+  for (const play of ["ai", "basic"]) {
+    for (const size of [1, 3, 5]) {
+      const pairs = n(400), reps = 10;
+      let sameEveryTime = 0, closeish = 0;
+      for (let p = 0; p < pairs; p++) {
+        const L = randomTeam(size, play), R = randomTeam(size, play);
+        let s = 0;
+        for (let k = 0; k < reps; k++) s += fight(L, R).score;
+        const rate = s / reps;
+        if (rate === 0 || rate === 1) sameEveryTime++;
+        if (rate >= 0.3 && rate <= 0.7) closeish++;
+      }
+      out[`${play}/${size}v${size}`] = { pairs, sameResultAll10Pct: pct(sameEveryTime / pairs), between30and70Pct: pct(closeish / pairs) };
+    }
+  }
+  return { section: "determinism", note: "the same two random teams fought 10 times; how often the result never changes", ...out };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // 5. How much does decision-making matter? The same team played by the scorer ("ai") against itself played
 // "basic" (Slot 1 only). Also: what share of an ai-played team's actions use the kit at all.
 function playmodel() {
@@ -201,7 +262,7 @@ function length() {
   return { section: "length", ...out };
 }
 
-const SECTIONS = { affinity, components, composition, counter, playmodel, length };
+const SECTIONS = { affinity, components, composition, counter, counterviability, determinism, playmodel, length };
 const run = (name) => { const t = Date.now(); const r = SECTIONS[name](); r.seconds = Math.round((Date.now() - t) / 1000); console.log(JSON.stringify(r)); };
 if (SECTION === "all") Object.keys(SECTIONS).forEach(run);
 else if (SECTIONS[SECTION]) run(SECTION);

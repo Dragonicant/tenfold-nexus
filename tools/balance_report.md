@@ -40,6 +40,17 @@ Two ways of playing are measured, because they are different games:
    900 teams averaged 80% against the targets (ai play; 71% basic), the top tenth 71.6% (64.1%), and the median team 52.5%. So
    knowing your opponent turns a good team's ~80% into a guaranteed win: counter-picking is worth more than being strong.
 
+9. **A matchup between two given teams is almost never in doubt.** The same two random teams fought 10 times give the
+   identical result 88-96% of the time (1v1 to 5v5, both play styles); only 4-10% of pairings land between 30% and 70%. The
+   engine's only randomness is the speed-tie coin flip, so a fixed, visible opponent is a solved problem.
+10. **Hard counters aren't narrow specialists -- most teams are someone's hard counter.** (The owner's question: is a team that
+    beats one opponent 100% actually viable?) For any given target, 46% of random teams beat it in every fight. Those hard
+    counters average only 52% against everyone else (ai play; 52% basic), the same as a typical team (median 49%). The best
+    hard counter for each target averages 84% against the field, about the same as the best team overall (85%). So
+    "counter-teaming" isn't about building a weird specialist: because results are near-certain, roughly half of all teams
+    beat any one opponent, and the player just has to pick one of them. **Against a varied pool of opponents, the same teams
+    drop to the field rates above (best ~85%, median ~50%)** -- which is what makes broad, well-rounded teams worth building.
+
 ## 1v1 matchup matrix (ai play, win % of the row against the column, 450 fights per cell)
 
 ```
@@ -61,6 +72,10 @@ and most of the cells are near 0 or 100. Smash's row is unusually good: it loses
 
 ## What this means for design
 
+- **Give tasks random elements, not a single fixed opponent.** (The owner's direction.) When a level, boss or challenge draws
+  its opponent from a varied pool, the best a team can do is its field rate (best ~85%, typical ~50%), so players build for
+  breadth instead of looking up one answer. Showing the pool, or the day's draw, keeps it fair without the old "lose once to
+  see the team" loop.
 - **Counter-picking is the game right now.** Any mode where you see the opponent before choosing (campaign levels, a fixed boss)
   rewards a counter team far more than a generally good one. Modes where you choose blind (the Arena) reward breadth instead.
   An endgame boss with one fixed affinity would be solved by one team -- rotate it.

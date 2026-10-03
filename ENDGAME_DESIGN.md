@@ -1,6 +1,6 @@
 # Endgame direction (draft for discussion, 2026-10-03)
 
-Status: **a proposal, nothing built.** Written so the owner can pick a direction; every number here is a placeholder to be
+Status: **a proposal, nothing built.** Updated 2026-10-03 with the owner's first answers (see "Decisions so far"). Written so the owner can pick a direction; every number here is a placeholder to be
 tuned with simulation before anything ships. The balance findings it leans on are in `tools/balance_report.md`.
 
 ## What the owner asked for
@@ -18,6 +18,19 @@ Constraints carried over from earlier decisions:
 - A **campaign rework and a wipe** are planned. The endgame should plug into whatever the new campaign becomes, not depend on
   today's tier numbers.
 
+## Decisions so far (2026-10-03)
+
+- **Design principle: tasks have random elements.** Players should face a *distribution* of opponents (a level, boss or
+  challenge drawn from a varied pool), not one discrete opponent they can look up and counter. Showing the pool keeps it fair
+  -- the old "lose once to see the team, then counter it" loop is exactly what this replaces. (Not combat RNG: the fights
+  themselves stay as they are.) The balance study backs it: against a varied pool even the best team wins ~85%, a typical one
+  ~50%, so breadth matters.
+- **The Arena gives Arena-only progression.** A poll of players (17 votes) put "PvP gives PvP-only rewards" first at 53%, and
+  "major currency, PvP mandatory" at 0%. So the Arena does NOT feed Renown; it gets its own track (ranks, season titles,
+  Arena-only things later).
+- **Renown and Mastery reset with the wipe.**
+- **Mastery buys PvE stats only** (damage/HP against non-player teams): pure number-go-up that never touches the Arena.
+
 ## Why there's no endgame today
 
 - After the Tier 10 boss, the only number still moving is the **Ascension step**. Fighters cap at level 100 while each step's
@@ -32,14 +45,20 @@ Constraints carried over from earlier decisions:
 
 ### 1. Renown and Mastery -- the spine (personal, permanent, uncapped)
 
-- **Renown** is an account level with no cap, earned from endgame activity: Ascension steps, each Arena day (more for a better
-  day), and the World Boss below. It is the number that always goes up.
-- Each Renown level grants a **Mastery point**, spent in a small tree of **permanent, PvE-only** bonuses (for example: damage
-  and HP against non-player teams, an extra Tactics rule slot, an extra saved team). PvE-only means the Arena stays fair: Fair
+- **Renown** is an account level with no cap, earned from PvE endgame activity: Ascension steps and the World Boss below (not
+  the Arena -- see Decisions). It is the number that always goes up.
+- Each Renown level grants a **Mastery point**, spent on **permanent, PvE-only stat** bonuses (damage and HP against non-player
+  teams). PvE-only means the Arena stays fair: Fair
   Fight already ignores levels, and Mastery would simply not apply there.
 - **What it fixes:** Ascension stops being a wall, because Mastery keeps raising PvE power, so "how deep can I go" keeps moving.
-  The Arena starts feeding progression (Renown per day played) without handing anyone PvP power.
-- Idle fit: Renown accrues from things the idle loop already does (the repeat queue climbing Ascension, the daily Arena).
+  The Arena gets its own progression track instead (below), per the PvP-only-rewards decision.
+- Idle fit: Renown accrues from things the idle loop already does (the repeat queue climbing Ascension, the daily World Boss).
+- Random elements: Ascension steps should draw from varied opponent pools rather than one fixed team per step.
+
+### 1b. Arena progression -- Arena-only
+
+- Arena ranks (named tiers from rating), seasons with a soft rating reset, and season titles shown on the leaderboard and in
+  chat. Possibly Arena-only cosmetics or an Arena-only currency later. Nothing that changes PvE power, nothing PvP-mandatory.
 
 ### 2. The World Boss -- daily, social, competitive
 
@@ -76,9 +95,7 @@ fights), so Renown curves and Mastery values are chosen by simulation, not guess
 
 ## Open questions for the owner
 
-1. Should Renown and Mastery survive the planned wipe (as a legacy carry-over), or reset with everything else?
-2. Mastery bonuses: pure stats (damage/HP vs NPCs), or also convenience (extra team slots, extra Tactics rule slots)? Convenience
-   overlaps with the Tactics coin sink -- should it replace part of it?
-3. World Boss: the same 04:00 UTC lock-in as the Arena, or its own time? Same saved team as the Arena, or a separate one?
-4. Guild size, and who can create one (free, or a coin sink)?
-5. Anything here that feels off-brand for Tenfold?
+1. World Boss: the same 04:00 UTC lock-in as the Arena, or its own time? Same saved team as the Arena, or a separate one?
+2. Guild size, and who can create one (free, or a coin sink)?
+3. Arena seasons: how long, and how hard a rating reset?
+4. Anything here that feels off-brand for Tenfold?
