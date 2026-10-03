@@ -31,7 +31,7 @@
  */
 const fs = require("fs");
 const path = require("path");
-const { makeFighter, resolveTurnHarness, CLASSES, BASICS, CLASS_ABILITIES, GENERIC_ABILITIES, SIGNATURES, SPECIALS } = require("./harness.js");
+const { makeFighter, resolveTurnHarness, fighterDisplayName, CLASSES, BASICS, CLASS_ABILITIES, GENERIC_ABILITIES, SIGNATURES, SPECIALS } = require("./harness.js");
 
 function resolveActionId(id, fighterCls, fighterAff) {
   if (id === "basic_own") return { ...BASICS[fighterAff], id: "basic_own", isBasic: true, aff: fighterAff };
@@ -151,8 +151,8 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
   if (leftSwitching && rightSwitching) {
     leaveField(teamL, activeL, teamR, activeR); leaveField(teamR, activeR, teamL, activeL);
     newActiveL = actionL.targetIndex; newActiveR = actionR.targetIndex;
-    preLog.push(`L switches to ${teamL[newActiveL].aff}.`);
-    preLog.push(`R switches to ${teamR[newActiveR].aff}.`);
+    preLog.push(`L switches to ${fighterDisplayName(teamL[newActiveL].aff, teamL[newActiveL].cls)}.`);
+    preLog.push(`R switches to ${fighterDisplayName(teamR[newActiveR].aff, teamR[newActiveR].cls)}.`);
     // Both sides switch -- nobody attacks, so there's genuinely no turn order to report.
     return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR), firstSide: null };
   }
@@ -168,13 +168,13 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
       teamL[activeL] = hit.left; teamR[activeR] = hit.right;
       leaveField(teamL, activeL, teamR, activeR);
       newActiveL = actionL.targetIndex;
-      preLog.push(`L switches to ${teamL[newActiveL].aff} anyway.`);
+      preLog.push(`L switches to ${fighterDisplayName(teamL[newActiveL].aff, teamL[newActiveL].cls)} anyway.`);
       return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR), firstSide: hit.leftFirst ? "L" : "R" };
     }
     leaveField(teamL, activeL, teamR, activeR);
     rightFighter = teamR[activeR]; // a grapple ending changes the opponent too
     newActiveL = actionL.targetIndex;
-    preLog.push(`L switches to ${teamL[newActiveL].aff}.`);
+    preLog.push(`L switches to ${fighterDisplayName(teamL[newActiveL].aff, teamL[newActiveL].cls)}.`);
     leftFighter = teamL[newActiveL];
     effL = NO_OP;
   } else if (rightSwitching) {
@@ -185,13 +185,13 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
       teamL[activeL] = hit.left; teamR[activeR] = hit.right;
       leaveField(teamR, activeR, teamL, activeL);
       newActiveR = actionR.targetIndex;
-      preLog.push(`R switches to ${teamR[newActiveR].aff} anyway.`);
+      preLog.push(`R switches to ${fighterDisplayName(teamR[newActiveR].aff, teamR[newActiveR].cls)} anyway.`);
       return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR), firstSide: hit.leftFirst ? "L" : "R" };
     }
     leaveField(teamR, activeR, teamL, activeL);
     leftFighter = teamL[activeL]; // a grapple ending changes the opponent too
     newActiveR = actionR.targetIndex;
-    preLog.push(`R switches to ${teamR[newActiveR].aff}.`);
+    preLog.push(`R switches to ${fighterDisplayName(teamR[newActiveR].aff, teamR[newActiveR].cls)}.`);
     rightFighter = teamR[newActiveR];
     effR = NO_OP;
   }

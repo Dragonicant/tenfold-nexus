@@ -48,11 +48,14 @@ async function main() {
   // different battle", so it shouldn't move when currentIndex changes. ---
   const fullLogHtml = window.document.getElementById("full-log").innerHTML;
   check("The full log renders a turn marker for every real turn", record.turns.every((t) => fullLogHtml.includes(`Turn ${t.turnNum}`)), "");
-  const someRealLine = record.turns[0].log.find((l) => !l.startsWith("—"));
+  // A switch/send-in line is shown with the side's NAME in place of "L"/"R" (replayFormat.js nameSides), so it never
+  // appears verbatim; these checks use plain lines that render exactly as written.
+  const isPlain = (l) => !l.startsWith("—") && !/^[LR] (switches to|sends in) /.test(l);
+  const someRealLine = record.turns[0].log.find(isPlain);
   check("Sanity: the first turn has at least one real (non-marker) log line", !!someRealLine, "");
   check("The full log includes a real log line from the first turn", fullLogHtml.includes(someRealLine), someRealLine);
   const lastTurn = record.turns[record.turns.length - 1];
-  const lastRealLine = lastTurn.log.find((l) => !l.startsWith("—"));
+  const lastRealLine = lastTurn.log.find(isPlain);
   check("The full log includes a real log line from the LAST turn too (the whole battle, not just the start)", fullLogHtml.includes(lastRealLine), lastRealLine);
 
   // --- Turn 0: the record's `initial` snapshot (starting positions, before either side has
@@ -77,7 +80,7 @@ async function main() {
 
   const logText = window.document.getElementById("turn-log").textContent;
   check("Turn log shows the real turn marker", logText.includes(`Turn ${firstTurn.turnNum}`), logText.slice(0, 60));
-  check("Turn log shows at least one real log line from the captured battle", firstTurn.log.some((l) => !l.startsWith("—") && logText.includes(l)), "");
+  check("Turn log shows at least one real log line from the captured battle", firstTurn.log.some((l) => !l.startsWith("—") && logText.includes(l.replace(/^[LR] (?=switches to|sends in )/, ""))), "");
 
   // --- Damage formula reveal: a real damage line renders shortened ("Side: Move: N dmg") with
   // the number as a click target, full formula one click away (see formatLogLine/parseDamageLine

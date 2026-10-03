@@ -1384,6 +1384,22 @@ for (const t of SUITE) {
   check("the replacement line sits in the turn it happened (the turn's own log)", live.turnRecords.some((t) => t.log.some((l) => /sends in/.test(l))) && replay.turnRecords.some((t) => t.log.some((l) => /sends in/.test(l))));
 }
 
+// ---- A deliberate switch is logged with the fighter's real name ("Fire Mage"), not a bare affinity id ----
+{
+  const { runBattleFromTeams, instantiateTeams } = require("../game/battleEngine.js");
+  const mk = (cls, aff, charId, switchTo) => ({
+    cls, aff, charId, boots: "Fast", slot3: null, slot4: null, special: null, level: 30, isPlayerCharacter: true,
+    tacticsRules: switchTo
+      ? { rules: [{ action: { type: "switch", targetCharacterId: switchTo }, condition: { type: "enemy_class_is", value: "Ranged" } }], fallback: { type: "slot1" } }
+      : { rules: [], fallback: { type: "slot1" } },
+  });
+  const { teamL, teamR } = instantiateTeams([mk("Magic", "Water", 1, 2), mk("Ranged", "LightCrossbow", 2)], [mk("Ranged", "Bow", 3)]);
+  const res = runBattleFromTeams(teamL, 0, teamR, 0, 40);
+  const lines = res.log.filter((l) => /^[LR] switches to /.test(l));
+  check("the battle actually contains a deliberate switch", lines.length >= 1);
+  check("...and it names the incoming fighter in full (affinity and class), e.g. 'Light Crossbow Ranger'", lines.every((l) => /^[LR] switches to [A-Z][a-z]+( [A-Z][a-z]+)* (Mage|Fighter|Ranger|Archer|Magic|Melee|Ranged)\b/.test(l) || /switches to Wark/.test(l)) && !lines.some((l) => /LightCrossbow|HeavyCrossbow/.test(l)), JSON.stringify(lines));
+}
+
 // ---- Fair Fight replays: levels are left out of what a replay shows, and the replay says Fair Fight was on ----
 {
   const { runBattleFromTeams, replayBattleFromLog, instantiateTeams } = require("../game/battleEngine.js");
