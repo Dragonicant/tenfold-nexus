@@ -12,7 +12,10 @@ const { instantiateTeams, runBattleFromTeams } = require("./battleEngine.js");
 
 const DEFAULT_DEGREE = 20;
 const START_RATING = 1000;
-const ELO_K = 32;
+// Small on purpose: a player fights ~20 times a day and every fight's change is added up, so the usual K of 32 swings
+// ratings by hundreds of points a day (simulated: 200 players, 30 days -- K=32 gives a rating spread of ~390 and still
+// growing; K=8 gives ~130).
+const ELO_K = 8;
 // A fight that goes this long is a draw (worth half a win). Deliberately far above the live-fight
 // cap of 60 turns so stalemate-ish matchups are decided by play, not by the clock.
 const MAX_TURNS = 1000;

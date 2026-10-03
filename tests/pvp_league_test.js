@@ -1,6 +1,6 @@
 // Headless idle-PvP league baseline (game/pvpLeague.js): scheduling invariants at several pool
 // sizes, rating math, and one day with real battles. No server needed: node tests/pvp_league_test.js
-const { withFairFight, arenaDayOf, nextSnapshotMs, daysDue, replayCutoffDay, eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, START_RATING } = require("../game/pvpLeague.js");
+const { withFairFight, arenaDayOf, nextSnapshotMs, daysDue, replayCutoffDay, eligibleIds, standingRow, tallyResults, MAX_TURNS, OFFLINE_LIMIT_MS, scheduleDay, applyRatings, expectedScore, runDay, pairKey, START_RATING, ELO_K } = require("../game/pvpLeague.js");
 
 let passed = 0, failed = 0;
 function check(name, cond, detail) {
@@ -58,7 +58,7 @@ check("a 400-point favorite expects ~0.909", Math.abs(expectedScore(1400, 1000) 
 {
   const r = new Map([[1, 1000], [2, 1000]]);
   const next = applyRatings(r, [{ a: 1, b: 2, winner: 1 }]);
-  check("an even-rated win moves both by K/2, zero-sum", next.get(1) === 1016 && next.get(2) === 984);
+  check("an even-rated win moves both by K/2, zero-sum", next.get(1) === 1000 + ELO_K / 2 && next.get(2) === 1000 - ELO_K / 2);
   const draw = applyRatings(r, [{ a: 1, b: 2, winner: null }]);
   check("an even-rated draw moves nobody", draw.get(1) === 1000 && draw.get(2) === 1000);
   check("input ratings are not mutated", r.get(1) === 1000);
