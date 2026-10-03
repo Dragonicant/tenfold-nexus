@@ -1683,6 +1683,10 @@ function normalizeStep(s, isQueueStep) {
     // (today's only behavior, still the default). Any queue step can carry this, the fallback
     // included -- see activateTeamForStep.
     teamId: Number.isInteger(s.teamId) && s.teamId > 0 ? s.teamId : null,
+    // A ladder/coin step can fight at a tier of its own (any tier up to the account's current one); null = the
+    // account's ladder tier setting, as before. Clamped again when it fires (ladderTierFor, via stepUser), so a step
+    // whose tier ends up above the account's current one (an admin lowering someone's progress) fights at the current tier.
+    tier: s.kind !== "campaign" && Number.isInteger(s.tier) && s.tier >= 1 ? s.tier : null,
     // Only a real queue STEP (never the fallback -- it's a last resort, not another link to chain
     // off) can carry these; a non-integer or non-positive value means "off" (repeat forever /
     // never loss-stop, today's only behavior).
@@ -1724,13 +1728,20 @@ function activateTeamForStep(userId, step) {
 }
 // Whether a single step ({kind, cls}) can fire right now -- shared by firstLegalQueueStep (the
 // real queue) and fireCurrentQueueStep (checking the fallback the same way).
+// The account as a ladder/coin step sees it: a step with its own tier fights there instead of at the account's
+// ladder tier setting. ladderTierFor/coinTierFor already clamp it to what the account can reach.
+function stepUser(user, step) {
+  return step.tier ? { ...user, ladder_tier: step.tier } : user;
+}
 function stepIsLegal(userId, user, step) {
+  user = stepUser(user, step);
   if (step.kind === "campaign") return !campaignAttemptIllegality(userId, user);
   if (step.kind === "ladder") return !!(ladderRosterTeam(userId, ladderTierFor(user)) && LADDER_TOKEN_COLUMN[step.cls]);
   return !coinRunIllegality(userId, user, step.cls);
 }
 // Actually fires one step/the fallback and returns its battle result.
 function fireStep(userId, user, step, atMs) {
+  user = stepUser(user, step);
   if (step.kind === "campaign") return runCampaignBattle(userId, user, atMs);
   if (step.kind === "ladder") return runFreshLadderStreak(userId, user, step.cls, ladderRosterTeam(userId, ladderTierFor(user)), atMs);
   return runCoinLadder(userId, user, step.cls, ladderRosterTeam(userId, coinTierFor(user)), atMs);
@@ -1752,6 +1763,7 @@ function firstLegalQueueStep(userId, user, queued) {
 // A repeat_notice for a step that can't fire at all -- reused whether the whole queue is stopping
 // (nothing in it is legal) or this is just what the front-end would see attempting it live.
 function queueStepIllegalNotice(userId, user, step) {
+  user = stepUser(user, step);
   if (step.kind === "coin") {
     const illegal = coinRunIllegality(userId, user, step.cls);
     if (illegal) return { reason: illegal.reason, role: step.cls, token: illegal.token || null, need: illegal.need || null, have: illegal.have ?? null };
@@ -2185,6 +2197,11 @@ app.post("/repeat/queue", requireAuth, (req, res) => {
     }
     if (s.repeatCount !== undefined && !(Number.isInteger(s.repeatCount) && s.repeatCount > 0)) {
       return res.status(400).json({ error: "A step's repeatCount must be a positive whole number, or left out" });
+    }
+    if (s.tier !== undefined && s.tier !== null) {
+      const me = get("SELECT tier FROM users WHERE id = ?", [req.userId]);
+      if (s.kind === "campaign") return res.status(400).json({ error: "A campaign step can't have a tier -- it always fights your current campaign level" });
+      if (!Number.isInteger(s.tier) || s.tier < 1 || s.tier > me.tier) return res.status(400).json({ error: `A step's tier must be a whole number from 1 to your current tier (${me.tier}), or left out` });
     }
     if (s.teamId !== undefined && s.teamId !== null && !get("SELECT id FROM teams WHERE id = ? AND user_id = ?", [s.teamId, req.userId])) {
       return res.status(400).json({ error: "A step's teamId must be one of your own saved teams" });

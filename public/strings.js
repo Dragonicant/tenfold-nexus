@@ -388,6 +388,9 @@ const STRINGS = {
     lossLimitError: "Enter how many losses, or leave that box unchecked",
     // Inline, per-row equivalents of the same three fields, once a step's already in the list.
     teamInlineLabel: "Team",
+    tierLabel: "Tier",
+    tierDefaultOption: "Ladder tier setting",
+    tierOption: (t) => `Tier ${t}`,
     repeatCountInlineLabel: "Runs",
     repeatCountInlinePlaceholder: "always",
   },

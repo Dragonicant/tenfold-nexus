@@ -41,6 +41,25 @@ async function tickOnce(a) {
 }
 
 async function main() {
+  // ---------- a ladder step can fight at its own tier ----------
+  {
+    const a = await account("ladderTier", 30, { Magic: 50, Melee: 50, Ranged: 50 });
+    dbRun("UPDATE users SET tier = 4, level = 1, campaign_levels_beaten = 30 WHERE id = ?", [a.id]);
+    clearRing(a);
+    check("a step's tier above the account's tier is refused", (await a.call("POST", "/repeat/queue", { steps: [{ kind: "ladder", cls: "Magic", tier: 5 }] })).status === 400);
+    check("a non-whole tier is refused", (await a.call("POST", "/repeat/queue", { steps: [{ kind: "ladder", cls: "Magic", tier: 2.5 }] })).status === 400);
+    check("a campaign step can't have a tier", (await a.call("POST", "/repeat/queue", { steps: [{ kind: "campaign", tier: 2 }] })).status === 400);
+    const r = await a.call("POST", "/repeat/queue", { steps: [{ kind: "ladder", cls: "Magic", tier: 2 }] });
+    const fought = dbGet("SELECT opponent_ref FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 1", [a.id]);
+    check("a Tier 2 ladder step on a Tier 4 account fights at Tier 2", r.status === 200 && r.data.fired === true && fought && fought.opponent_ref === "tier2_depth1", JSON.stringify({ r: r.data, fought }));
+    check("the step keeps its tier in the saved queue", queueRow(a).steps[0].tier === 2, JSON.stringify(queueRow(a)));
+    clearRing(a);
+    await a.call("POST", "/repeat/queue", { steps: [{ kind: "ladder", cls: "Magic" }] });
+    const fought2 = dbGet("SELECT opponent_ref FROM battles WHERE user_id = ? ORDER BY id DESC LIMIT 1", [a.id]);
+    check("a step without a tier still uses the ladder tier setting (here: the current tier)", fought2.opponent_ref === "tier4_depth1", JSON.stringify(fought2));
+    clearRing(a);
+  }
+
   // ---------- validation ----------
   {
     const a = await account("val", 100);

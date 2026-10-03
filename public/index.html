@@ -1401,6 +1401,8 @@ const KIT_TIER_UNLOCKS = { slot3: 3, slot4: 4, special: 5 };
 const NEW_FIGHTER_COST = 1000, NEW_FIGHTER_MIN_TIER = 2; // mirrors game/tiers.js
 // Coin ladders (game/coinLadders.js) -- display mirrors only; the server decides what a run costs/pays.
 const COIN_LADDER_MIN_TIER = 2;
+// Mirrors game/tiers.js ASCENSION_TIER: tiers 1-10 are the campaign tiers a ladder can be fought at.
+const ASCENSION_TIER_CLIENT = 11;
 const COIN_LADDERS_UI = {
   Stall: { token: "Melee", affinities: "Nature, Light Crossbow and Slash" },
   Breaker: { token: "Ranged", affinities: "Fire, Smash and Heavy Crossbow" },
@@ -1951,6 +1953,15 @@ function renderDashboard(user) {
       ...queueTeams.map((t) => el("option", { value: String(t.id) }, STRINGS.repeatQueue.teamOptionLabel(t))),
     ];
   }
+  // A ladder/coin step's tier: blank = whatever the ladder tier setting is when it fires, or a fixed tier up to the
+  // account's current one (coin ladders start at COIN_LADDER_MIN_TIER, so lower tiers aren't offered for them).
+  function queueTierOptions(kind) {
+    const top = state.user ? state.user.tier : 1;
+    const low = kind === "coin" ? Math.min(COIN_LADDER_MIN_TIER, top) : 1;
+    const opts = [el("option", { value: "" }, STRINGS.repeatQueue.tierDefaultOption)];
+    for (let t = Math.min(top, ASCENSION_TIER_CLIENT - 1); t >= low; t--) opts.push(el("option", { value: String(t) }, STRINGS.repeatQueue.tierOption(t)));
+    return opts;
+  }
   function closeQueueAddModal() {
     document.querySelectorAll(".queue-add-overlay").forEach((n) => n.remove());
   }
@@ -1970,8 +1981,10 @@ function renderDashboard(user) {
     const repeatInput = el("input", { type: "number", min: "1", step: "1", placeholder: STRINGS.repeatQueue.repeatCountPlaceholder });
     repeatInput.disabled = true;
     repeatCheckbox.addEventListener("change", () => { repeatInput.disabled = !repeatCheckbox.checked; if (repeatCheckbox.checked) repeatInput.focus(); });
+    const tierSelect = kind === "campaign" ? null : el("select", {}, queueTierOptions(kind));
     const fields = [
       el("div", { class: "field" }, [el("label", {}, STRINGS.repeatQueue.teamLabel), teamSelect]),
+      tierSelect ? el("div", { class: "field" }, [el("label", {}, STRINGS.repeatQueue.tierLabel), tierSelect]) : null,
       el("label", { class: "queue-modal-check-row" }, [repeatCheckbox, STRINGS.repeatQueue.repeatCountCheckLabel, repeatInput]),
     ];
 
@@ -1996,6 +2009,7 @@ function renderDashboard(user) {
       queueSteps.push({
         _id: queueNextLocalId++, kind, cls,
         teamId: teamSelect.value ? Number(teamSelect.value) : null,
+        tier: tierSelect && tierSelect.value ? Number(tierSelect.value) : null,
         repeatCount: repeatCheckbox.checked ? parseInt(repeatInput.value, 10) : 0,
         stopAfterLosses: lossCheckbox && lossCheckbox.checked ? parseInt(lossInput.value, 10) : 0,
       });
@@ -2009,7 +2023,7 @@ function renderDashboard(user) {
       el("div", { class: "queue-add-card" }, [
         el("h2", {}, STRINGS.repeatQueue.addModalTitle(label)),
         errorBox,
-        ...fields,
+        ...fields.filter(Boolean),
         el("div", { class: "queue-modal-actions" }, [cancelBtn, addBtn]),
       ]),
     ]);
@@ -2071,6 +2085,12 @@ function renderDashboard(user) {
       teamSelect.value = step.teamId ? String(step.teamId) : "";
       teamSelect.addEventListener("change", () => { step.teamId = teamSelect.value ? Number(teamSelect.value) : null; saveQueueDebounced(); });
       row.appendChild(el("label", { class: "queue-inline-field" }, [STRINGS.repeatQueue.teamInlineLabel, teamSelect]));
+      if (step.kind !== "campaign") {
+        const tierSelect = el("select", { class: "queue-team-select" }, queueTierOptions(step.kind));
+        tierSelect.value = step.tier ? String(step.tier) : "";
+        tierSelect.addEventListener("change", () => { step.tier = tierSelect.value ? Number(tierSelect.value) : null; saveQueueDebounced(); });
+        row.appendChild(el("label", { class: "queue-inline-field" }, [STRINGS.repeatQueue.tierLabel, tierSelect]));
+      }
       const repeatInput = el("input", { type: "number", min: "1", step: "1", placeholder: STRINGS.repeatQueue.repeatCountInlinePlaceholder, value: step.repeatCount ? String(step.repeatCount) : "" });
       repeatInput.addEventListener("change", () => { step.repeatCount = Math.max(0, parseInt(repeatInput.value, 10) || 0); saveQueueDebounced(); });
       row.appendChild(el("label", { class: "queue-inline-field" }, [STRINGS.repeatQueue.repeatCountInlineLabel, repeatInput]));
@@ -2109,6 +2129,7 @@ function renderDashboard(user) {
           steps: queueSteps.map((s) => ({
             kind: s.kind, cls: s.cls || undefined,
             teamId: s.teamId || undefined,
+            tier: s.tier || undefined,
             stopAfterLosses: s.stopAfterLosses || undefined,
             repeatCount: s.repeatCount || undefined,
           })),
@@ -2144,6 +2165,7 @@ function renderDashboard(user) {
         _id: sameShape ? prior._id : queueNextLocalId++,
         kind: s.kind, cls: s.cls,
         teamId: s.teamId || null,
+        tier: s.tier || null,
         stopAfterLosses: s.stopAfterLosses || 0,
         repeatCount: s.repeatCount || 0,
       };
