@@ -51,7 +51,8 @@ async function main() {
   lean.actionLog[0].a = "basic_NotARealAffinity";
   dbRun("UPDATE battles SET turn_log_json = ? WHERE id = ?", [JSON.stringify(lean), fight.battleId]);
   const brokenReplay = await fetch(`${BASE}/battles/${fight.battleId}`, { headers: H });
-  check("a corrupted battle's replay fails with a real 500, not a silent wrong answer", brokenReplay.status === 500, brokenReplay.status);
+  const brokenBody = await brokenReplay.json().catch(() => ({}));
+  check("a corrupted battle's replay says it can't be shown (422), not a silent wrong answer and not a server error", brokenReplay.status === 422 && brokenBody.code === "replay_unavailable", `${brokenReplay.status} ${JSON.stringify(brokenBody)}`);
 
   if (!ADMIN) {
     console.log("(no ADMIN_TOKEN -- skipping the health-report checks)");

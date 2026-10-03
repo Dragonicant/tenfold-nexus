@@ -678,7 +678,7 @@ app.post("/admin/chat/:id/delete", requireAdmin, (req, res) => {
 app.get("/admin/players/:playerId/battles/:battleId", requireAdmin, (req, res) => {
   const battle = get("SELECT * FROM battles WHERE id = ? AND user_id = ?", [req.params.battleId, req.params.playerId]);
   if (!battle) return res.status(404).json({ error: "Battle not found" });
-  res.json({ battle: { ...battle, record: expandLeanRecord(JSON.parse(battle.turn_log_json)) } });
+  sendExpandedBattle(req, res, battle, JSON.parse(battle.turn_log_json));
 });
 
 // Enemy levels (campaignEnemyLevel, ladderEnemyLevel) live in game/tiers.js.
@@ -770,6 +770,19 @@ function saveDuelBattle(challenger, target, opponentRef, result) {
 // expect, by re-running the deterministic engine over its actionLog. Used only when fetching a
 // single PAST battle (GET /battles/:id) -- the list view (GET /battles) never needs this, see
 // summarizeLeanTeams below.
+// Sends a stored battle's expanded replay, or -- when the stored record can't be replayed (a few old battles were saved
+// before a replay-determinism bug was fixed and can never be reconstructed) -- a plain "can't be shown" answer instead of a
+// server error. The failure is still logged and counted in the error log so damaged records stay visible to the admin.
+function sendExpandedBattle(req, res, battleFields, lean) {
+  let record;
+  try { record = expandLeanRecord(lean); }
+  catch (e) {
+    console.error(`Replay of ${req.method} ${req.path} can't be rebuilt:`, e.message);
+    recordError(e, req);
+    return res.status(422).json({ error: "This replay can't be shown: the saved battle record is damaged.", code: "replay_unavailable" });
+  }
+  res.json({ battle: { ...battleFields, record } });
+}
 function expandLeanRecord(lean) {
   // Battles saved before rules versions existed were fought under rules 1 (see game/scenario.js).
   const expanded = replayBattleFromLog(lean.startTeamL, lean.startActiveL, lean.startTeamR, lean.startActiveR, lean.actionLog, lean.rules || 1);
@@ -2485,7 +2498,7 @@ app.get("/battles", requireAuth, (req, res) => {
 app.get("/battles/:id", requireAuth, (req, res) => {
   const battle = get("SELECT * FROM battles WHERE id = ? AND user_id = ?", [req.params.id, req.userId]);
   if (!battle) return res.status(404).json({ error: "Battle not found" });
-  res.json({ battle: { ...battle, record: expandLeanRecord(JSON.parse(battle.turn_log_json)) } });
+  sendExpandedBattle(req, res, battle, JSON.parse(battle.turn_log_json));
 });
 
 // ---- Duels: real PvP, challenged from chat (see duelChallenges.js for the pending-challenge
@@ -2975,7 +2988,7 @@ app.get("/arena/fights", requireAuth, requireFullAccount, (req, res) => res.json
 app.get("/arena/fights/:id", requireAuth, requireFullAccount, (req, res) => {
   const lean = arena.replayLean(req.userId, Number(req.params.id));
   if (!lean) return res.status(404).json({ error: "That fight isn't available (it may have been cleared)" });
-  res.json({ battle: { record: expandLeanRecord(lean) } });
+  sendExpandedBattle(req, res, {}, lean);
 });
 
 // ---- Account settings: password change only for now -- verifies the current password before
