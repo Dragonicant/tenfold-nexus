@@ -1,0 +1,45 @@
+# Tactics wishlist
+
+Decisions a player would reasonably want a fighter to make that the current Tactics system (`game/tactics.js`) can't express. Collected from real replays; nothing here is planned or built. Each entry names the replay moment that motivated it.
+
+What exists today, for reference: conditions `self_hp_below`, `enemy_hp_below`, `self_mana_available`, `enemy_status_present`, `self_status_present`, `enemy_affinity_is`, `enemy_class_is`; up to 3 joined with AND/OR, each can be negated. Actions: Slot 1-4, Special, switch to a fixed teammate. Designer-only (bosses): `switch_to_counter`, `switch_out`.
+
+## 1. Who comes in after a faint
+
+Today: always the first living fighter in roster order (`chooseForcedSwitch` in `game/battleEngine.js`). No player control at all.
+
+- *Thessaloniki vs an opponent (2026-10-04), turn 29:* Fire Mage fell to a Nature Mage; Water Mage came in next purely by roster order -- Nature's Sap hits it 2x and heals off it, Riptide does 0.5x. The worst pick on the bench.
+- Want: a per-fighter (or per-team) send-in preference, e.g. "after a faint, prefer a fighter whose affinity beats the enemy" or a send-in order keyed on the enemy's class/affinity.
+
+## 2. Matchup-relative conditions
+
+Today: you can only name specific affinities/classes, so "am I favoured?" costs one condition slot per affinity.
+
+- *Same replay:* the fix for Water's Cleanse was "not vs Slash or Fire" -- two of a rule's three condition slots spent listing affinities.
+- Want: "my attack is super-effective / resisted", "the enemy's attacks are super-effective on me", "I win / lose the class triangle".
+
+## 3. Don't repeat a futile action
+
+- *Same replay, turns 11-14 and 32-35:* Cleanse vs Toxin ping-pong on both sides -- the enemy re-applies Toxin the very next turn, so each Cleanse trades a full attack turn for 100 HP.
+- Want: "I didn't use this last turn", "only once per switch-in", or "enemy used <status move> last turn" (react to what the enemy *does*, not just what's on the field).
+
+## 4. Enemy mana
+
+Today: only `self_mana_available`, and only for the rule's own action.
+
+- *Same replay, turns 17-29:* Nature's Callus (40 mana, outheals any single hit) was down to 20 mana when Fire Mage fell -- Fire was winning the mana race by about two turns. Neither side could see or act on it (e.g. Nature banking mana, or the attacker switching to its burn).
+- Want: "enemy mana below X%", "self mana below X%".
+
+## 5. Will I survive to see it land?
+
+- *Same replay, turn 31:* Water Mage queued Heal Other (lands end of next turn) while one Sap from fainting -- it never landed.
+- Want: "the enemy can knock me out this turn" (estimated from the enemy's strongest move), or an absolute-HP condition.
+
+## 6. Team state
+
+- Want: "I'm the last fighter standing", "N allies left", "an ally is below X% HP" (for Heal Other and switch-to-heal plays).
+
+## 7. Timing
+
+- *Same replay, turns 1-2:* Wark switched in and spent its first turn on Invincible regardless of what it was facing.
+- Want: "first turn after switching in", "turn number below N".
