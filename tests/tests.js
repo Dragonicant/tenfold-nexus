@@ -1014,7 +1014,8 @@ function test_heal_other_follows_the_field() {
   {
     // Cast, then fall the same turn: the replacement gets it at the end of the next turn.
     const teamL = team(); teamL[0].hp = 1; teamL[1].hp = 300;
-    let s = resolveTeamTurn({ teamL, activeL: 0, teamR: foe(), activeR: 0 }, healOther, realBasic("Fire"), 1, undefined, undefined, 3);
+    // Left acts first ("L"): the two mages tie on Speed, and the caster has to get the cast off before it falls.
+    let s = resolveTeamTurn({ teamL, activeL: 0, teamR: foe(), activeR: 0 }, healOther, realBasic("Fire"), 1, undefined, "L", 3);
     check("caster fell", s.teamL[0].hp <= 0);
     s = { ...s, activeL: 1 }; // the forced replacement
     s = resolveTeamTurn(s, dummy(), dummy(), 2, undefined, undefined, 3);
@@ -1339,6 +1340,38 @@ for (const t of SUITE) {
   const replayM = replayBattleFromLog(mirrored.startTeamL, mirrored.startActiveL, mirrored.startTeamR, mirrored.startActiveR, mirrored.actionLog, CURRENT_RULES);
   check("the duel-mirrored copy (the opponent's own stored row) also replays consistently",
     replayM.winner === mirrored.winner, `mirrored=${mirrored.winner} replayM=${replayM.winner}`);
+
+  // Manual battles (and live duels, same pattern) recorded `first` from the half-turn preview, which never runs on a
+  // switch turn -- so a switch turn with a speed tie replayed with a fresh coin flip. Play the same switch-heavy
+  // manual battle many times; every turn must record its order and replay identically.
+  {
+    const manual = require("../game/manualBattle.js");
+    let nullFirst = 0, mismatches = 0, switchTurns = 0;
+    for (let n = 0; n < 40; n++) {
+      const uid = `test-manual-${n}`;
+      manual.startSession(uid, [tacticsSetup("Magic", "Water", 1, null), tacticsSetup("Ranged", "Bow", 2, null)], [tacticsSetup("Ranged", "Bow", 3, null, "basic_LightCrossbow")], {});
+      let res = null;
+      for (let t = 0; t < 30; t++) {
+        const st = manual.getSession(uid);
+        if (!st) break;
+        const sw = st.legalActions && (st.legalActions.switches || []).find((s) => !s.dead);
+        const action = st.awaitingForcedSwitch ? sw.id : (t % 2 === 0 && sw ? sw.id : "basic_own");
+        res = manual.submitAction(uid, action);
+        if (res.finished) break;
+      }
+      const s = res && res.finished ? res.session : null;
+      if (!s) { manual.forfeitSession(uid); continue; }
+      switchTurns += s.actionLog.filter((e) => e.a.startsWith("switch_")).length;
+      nullFirst += s.actionLog.filter((e) => e.first !== "L" && e.first !== "R").length;
+      const replay = replayBattleFromLog(s.startTeamL, s.startActiveL, s.startTeamR, s.startActiveR, s.actionLog, CURRENT_RULES);
+      // The replay adds "X sends in Y." lines the live session announces separately; everything else must match.
+      const logs = (recs) => JSON.stringify(recs.map((r) => r.log.filter((l) => !/ sends in /.test(l))));
+      if (logs(replay.turnRecords) !== logs(s.turnRecords) || replay.winner !== res.winner) mismatches++;
+    }
+    check("the manual-battle repro has switch turns", switchTurns > 0, `switchTurns=${switchTurns}`);
+    check("every manual-battle turn records who acted first", nullFirst === 0, `${nullFirst} turns with no recorded order`);
+    check("...so every manual battle replays exactly", mismatches === 0, `${mismatches} of 40 diverged`);
+  }
 
   // Broader fuzz: randomized multi-fighter teams, switches, Tactics, Wark/Taunt -- the exact shape
   // that found two live crashes and ~100 silent divergences before the fix (now 0 in thousands of

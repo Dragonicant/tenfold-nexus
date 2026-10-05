@@ -172,7 +172,9 @@ function submitAction(userId, actionId) {
     turnNum: session.turnNum, log: result.turnLog, half,
     left: snapshotSide(session.teamL, session.activeL), right: snapshotSide(session.teamR, session.activeR),
   });
-  const actionEntry = { a: playerAction.id, b: aiAction.id, first: mid ? mid.firstSide : null, switchL: null, switchR: null };
+  // result.firstSide, not the half-turn preview's: the preview never runs on a switch turn, and a switch turn can still
+  // have an order-dependent attack and a speed tie -- a null here would let the replay re-flip it (see resolveTeamTurn).
+  const actionEntry = { a: playerAction.id, b: aiAction.id, first: result.firstSide, switchL: null, switchR: null };
   session.actionLog.push(actionEntry);
   session.lastTurn = { log: result.turnLog, half };
 

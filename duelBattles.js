@@ -111,7 +111,8 @@ function resolveTurn(d, at) {
     turnNum: d.turnNum, log: result.turnLog, half,
     left: snapshotSide(d.teamL, d.activeL), right: snapshotSide(d.teamR, d.activeR),
   });
-  d.actionLog.push({ a: d.pending.L, b: d.pending.R, first: mid ? mid.firstSide : null, switchL: null, switchR: null });
+  // result.firstSide, not the preview's (it never runs on a switch turn) -- see manualBattle.js.
+  d.actionLog.push({ a: d.pending.L, b: d.pending.R, first: result.firstSide, switchL: null, switchR: null });
   d.lastTurn = { log: [...result.turnLog] };
   d.pending = { L: null, R: null };
 
