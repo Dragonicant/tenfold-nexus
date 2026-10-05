@@ -2,6 +2,24 @@
 
 Decisions a player would reasonably want a fighter to make that the current Tactics system (`game/tactics.js`) can't express. Collected from real replays; nothing here is planned or built. Each entry names the replay moment that motivated it.
 
+## Value study (2026-10-05)
+
+`node tools/wishlist_study.js [pairs] [edge|counter]` prototypes each feature as a policy on the real engine (5v5 random teams and kits, Fair Fight, current battle rules). The **baseline** is a sensible rule list writable today: Cleanse when Toxined, Self Heal under 40%, switch to a fixed class counter when the enemy's class beats mine, Special under 50%, otherwise attack; roster-order send-ins. Each variant is the baseline plus one feature, playing the baseline on the same team pairs from both seats (1,000 pairs, three runs, numbers stable to about a point):
+
+| Feature | Win % vs baseline | Results it flips |
+|---|---|---|
+| #1 Choose who comes in after a faint (best matchup instead of roster order) | **63-64%** | 21-23% |
+| #2 Matchup-relative switching (leave when the enemy's affinity beats mine, to a teammate that beats it) | **60-62%** | 18-20% |
+| #5c Buff conditions (Purge an enemy buff; Fierce/Berserk once, not again) | 56-57% | 15-17% |
+| #5b Knockout check (attack when the basic finishes the enemy) | 53-54% | 11-13% |
+| #3 Don't repeat a futile Cleanse | 50% | 5% (both directions) |
+| All of the above | **78-80%** | 33-35% |
+
+- **Send-ins and matchup awareness are the big two** -- both are about getting the right fighter onto the field, which the class triangle and affinity chart reward heavily.
+- **The knockout check is modest on average** because the baseline already attacks by default; it only matters when a heal/cleanse/special rule would fire with the enemy in range (it was decisive in the second Thessaloniki replay, though).
+- **Breaking a Cleanse/Toxin loop is a wash**: both sides spend a turn per cycle, so stopping just trades the Cleanse turn for 100 Toxin damage a turn.
+- **None of it makes teams less counterable.** With everyone on the baseline vs everyone on "all": every target still has a 100% counter in the pool, hard counters are still ~48-50% of the pool, the best blind team still wins ~88-90%. Better decisions raise the skill ceiling; they don't add the matchup variety the endgame principle ("tasks have random elements") asks for -- that has to come from content.
+
 What exists today, for reference: conditions `self_hp_below`, `enemy_hp_below`, `self_mana_available`, `enemy_status_present`, `self_status_present`, `enemy_affinity_is`, `enemy_class_is`; up to 3 joined with AND/OR, each can be negated. Actions: Slot 1-4, Special, switch to a fixed teammate. Designer-only (bosses): `switch_to_counter`, `switch_out`.
 
 ## 1. Who comes in after a faint
