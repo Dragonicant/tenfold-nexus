@@ -508,6 +508,9 @@ const STRINGS = {
       hamstrungActive: "Hamstrung", grappleActive: "Grappled", toxinActive: "Toxin",
     },
     fallbackHardcodedLabel: "Always use Slot 1 (Basic)",
+    // Next to an action this fighter can't use, so the rule is skipped in battle.
+    actionLockedNote: (level) => `Unlocks at level ${level}: this rule is skipped`,
+    actionEmptyNote: (slot) => `No ${slot} selected: this rule is skipped`,
     fallbackSectionLabel: "Fallback (runs if no rule above fires)",
     ifLabel: "If",
     thenLabel: "then",

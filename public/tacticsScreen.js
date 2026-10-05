@@ -18,6 +18,9 @@
 // ---------------------------------------------------------------------------------------------
 (function (root) {
   const MIN_TACTICS_LEVEL = 11; // mirrors index.js / game/tactics.js: same gate as Slot 2 (Signature)
+  // Mirrors game/tiers.js KIT_UNLOCK_LEVELS: the level each kit slot opens at. A rule pointing at a slot the
+  // fighter can't use yet (or has left empty) is skipped in battle, so the canvas flags it.
+  const KIT_UNLOCK_LEVELS = { slot2: 11, slot3: 21, slot4: 31, special: 41 };
 
   // Category -> block colors, straight from the spec's design tokens. The spec only names HP and
   // Affinity conditions and attack/ability actions; mana + status conditions and the switch action
@@ -121,6 +124,8 @@
   .tx-chip { border:3px solid; border-radius:8px; padding:4px 14px; font-weight:700; color:#fff; box-shadow:3px 3px 0 rgba(0,0,0,.4); }
   .tx-chip.empty, .tx-hex-inner.empty { background:#2a2a2a; color:var(--tx-muted); border-style:dashed; font-style:italic; }
   .tx-chip.editing { outline:2px solid #fff; outline-offset:2px; }
+  .tx-chip.unavailable { opacity:.55; border-style:dashed; }
+  .tx-unavailable { color:#f0b429; font-size:.85em; font-weight:700; margin-left:10px; }
   .tx-conds { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
   .tx-leaf.editing .tx-hex-outer { outline:2px solid #fff; outline-offset:2px; }
   .tx-join { background:#1f1f1f; border:1px solid #555; color:#fbbf24; font-weight:700; font-size:0.68rem; letter-spacing:0.06em; padding:2px 7px; border-radius:4px; cursor:pointer; width:auto; margin:0; }
@@ -293,6 +298,19 @@
         return t ? S.switchChip(STRINGS.roster.characterName(t)) : S.switchChipUnset;
       }
       return abilityName(ref.type, c) || (ref.type === "slot1" ? S.fallbackHardcodedLabel : S.actionNames[ref.type]) || ref.type;
+    }
+    // Why this action can never fire for this fighter right now (the engine skips such a rule and moves on), or null.
+    function actionProblem(ref, c) {
+      if (!ref || !(ref.type in KIT_UNLOCK_LEVELS)) return null;
+      if (c.level < KIT_UNLOCK_LEVELS[ref.type]) return S.actionLockedNote(KIT_UNLOCK_LEVELS[ref.type]);
+      if (ref.type !== "slot2" && !c[ref.type]) return S.actionEmptyNote(S.actionNames[ref.type]);
+      return null;
+    }
+    function actionChip(ref, c, editingNow) {
+      const [fill, border] = COLORS[ACTION_CATEGORY[ref.type] || "ability"];
+      const problem = actionProblem(ref, c);
+      const chip = el("span", { class: `tx-chip${editingNow ? " editing" : ""}${problem ? " unavailable" : ""}`, style: `background:${fill}; border-color:${border}`, title: problem || "" }, actionChipLabel(ref, c));
+      return { chip, note: problem ? el("span", { class: "tx-unavailable" }, problem) : null };
     }
     function conditionChipLabel(cond) {
       const fn = S.conditionChips[cond.type];
@@ -591,9 +609,7 @@
           plus.addEventListener("click", () => addLeaf(i));
           condParts.push(plus);
         }
-        const actChip = rule.action
-          ? el("span", { class: `tx-chip${actEditing ? " editing" : ""}`, style: `background:${COLORS[ACTION_CATEGORY[rule.action.type] || "ability"][0]}; border-color:${COLORS[ACTION_CATEGORY[rule.action.type] || "ability"][1]}` }, actionChipLabel(rule.action, c))
-          : el("span", { class: "tx-chip empty" }, S.emptyAction);
+        const act = rule.action ? actionChip(rule.action, c, actEditing) : { chip: el("span", { class: "tx-chip empty" }, S.emptyAction), note: null };
 
         wrap.appendChild(el("div", { class: "tx-rule" }, [
           el("div", { class: "tx-rule-head" }, [
@@ -601,7 +617,7 @@
             el("span", { class: "tx-conds" }, condParts),
             el("span", { class: "tx-rule-tools" }, [up, down, rm]),
           ]),
-          el("div", { class: "tx-rule-mouth" }, [el("span", { class: "tx-keyword" }, S.thenLabel.toUpperCase()), chipButton("action", i, actEditing, actChip)]),
+          el("div", { class: "tx-rule-mouth" }, [el("span", { class: "tx-keyword" }, S.thenLabel.toUpperCase()), chipButton("action", i, actEditing, act.chip), act.note]),
           el("div", { class: "tx-rule-foot" }),
         ]));
         if (condEditing) wrap.appendChild(editorStrip("cond", i));
@@ -630,12 +646,12 @@
 
       // Fallback: dashed while hardcoded, solid + an editable chip once "Configurable fallback" is bought.
       const fbEditing = editing && editing.kind === "fallback";
-      const fbCategory = ACTION_CATEGORY[d.fallback.type] || "ability";
-      const fbChip = el("span", { class: "tx-chip", style: `background:${COLORS[fbCategory][0]}; border-color:${COLORS[fbCategory][1]}` }, actionChipLabel(d.fallback, c));
+      const fb = actionChip(d.fallback, c, false);
       wrap.appendChild(el("div", { class: `tx-fallback${catalog.unlocks.fallbackConfigurable ? " configurable" : ""}` }, [
         catalog.unlocks.fallbackConfigurable ? null : lockIcon(16),
         el("span", { class: "tx-fallback-title" }, S.fallbackSectionLabel),
-        catalog.unlocks.fallbackConfigurable ? chipButton("fallback", 0, fbEditing, fbChip) : fbChip,
+        catalog.unlocks.fallbackConfigurable ? chipButton("fallback", 0, fbEditing, fb.chip) : fb.chip,
+        fb.note,
       ]));
       if (fbEditing) wrap.appendChild(editorStrip("fallback", 0));
 
