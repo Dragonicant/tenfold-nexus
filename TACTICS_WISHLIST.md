@@ -40,6 +40,13 @@ Today: only `self_mana_available`, and only for the rule's own action.
 - *Thessaloniki vs an opponent, second fight (2026-10-05), turns 33-35:* the enemy Nature Mage sat on 24 HP for three turns while ours used Self Heal each turn; any attack would have finished it. `enemy_hp_below` approximates this, but the right percentage depends on the matchup (a resisted hit vs a super-effective one), so a fixed number is either too timid or too greedy.
 - Want: a lethal check -- "my <slot> would knock the enemy out" -- the mirror of #5.
 
+## 5c. Buffs as conditions
+
+Today the status conditions only cover debuffs (`STATUS_KEYS`: frozen, stunned, chilled, slow, hamstrung, grapple, toxin) -- no buffs, no burn.
+
+- *Second fight, Fire Mage vs Nature Mage:* simulated with the real engine, a single **Purge** (strips the Nature Mage's Invincible +50% Defense, which otherwise lasts the whole duel) wins in 4 turns instead of losing in 13 -- Fireball then hits for 667 and two hits beat Callus. But "enemy has Invincible -> Purge" can't be written, and any rule that *can* be written re-fires Purge forever. Same for **Fierce** ("I'm not already Fierce -> Fierce" would win in 4) and **Ignite** ("enemy isn't burning -> Ignite" wins in 12).
+- Want: enemy/self buff conditions (Invincible, Fierce, Berserk, Toughen, Haste, Insanity, a burn in progress).
+
 ## 6. Team state
 
 - Want: "I'm the last fighter standing", "N allies left", "an ally is below X% HP" (for Heal Other and switch-to-heal plays).
