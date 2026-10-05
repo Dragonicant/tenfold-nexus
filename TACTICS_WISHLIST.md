@@ -44,7 +44,7 @@ Today: only `self_mana_available`, and only for the rule's own action.
 
 Today the status conditions only cover debuffs (`STATUS_KEYS`: frozen, stunned, chilled, slow, hamstrung, grapple, toxin) -- no buffs, no burn.
 
-- *Second fight, Fire Mage vs Nature Mage:* simulated with the real engine, a single **Purge** (strips the Nature Mage's Invincible +50% Defense, which otherwise lasts the whole duel) wins in 4 turns instead of losing in 13 -- Fireball then hits for 667 and two hits beat Callus. But "enemy has Invincible -> Purge" can't be written, and any rule that *can* be written re-fires Purge forever. Same for **Fierce** ("I'm not already Fierce -> Fierce" would win in 4) and **Ignite** ("enemy isn't burning -> Ignite" wins in 12).
+- *Second fight, Fire Mage vs Nature Mage:* simulated with the real engine, a single **Purge** (strips the Nature Mage's Invincible +50% Defense, which otherwise lasts the whole duel) wins in 4 turns instead of losing in 13 -- Fireball then hits for 667 and two hits beat Callus. But "enemy has Invincible -> Purge" can't be written. The closest proxy is "enemy is Nature AND NOT my HP below 99%" (Purge only while I'm still untouched) -- it happens to win here (one Purge wasted into Protect, the second lands), but it's a coincidence of turn order, not the decision the player means. Same for **Fierce** ("I'm not already Fierce -> Fierce" would win in 4) and **Ignite** ("enemy isn't burning -> Ignite" wins in 12).
 - Want: enemy/self buff conditions (Invincible, Fierce, Berserk, Toughen, Haste, Insanity, a burn in progress).
 
 ## 6. Team state
