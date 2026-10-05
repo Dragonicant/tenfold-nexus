@@ -475,9 +475,15 @@ async function poll() {
     if (meta) meta.textContent = "connection lost -- retrying…";
   } finally {
     clearTimeout(pollTimer);
-    pollTimer = setTimeout(poll, 5000);
+    pollTimer = setTimeout(poll, document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
   }
 }
+// This page is meant to stay open all day: refresh every few seconds while it's on screen, only once a minute while
+// it's a background tab, and straight away when it comes back into view.
+const POLL_VISIBLE_MS = 5000, POLL_HIDDEN_MS = 60_000;
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && pollTimer !== null) { clearTimeout(pollTimer); poll(); }
+});
 
 // ==================== Players (GM) tab ====================
 let playersLoadedOnce = false;

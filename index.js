@@ -226,6 +226,10 @@ const guestLimiter = rateLimiter({ name: "guest", windowMs: 24 * 60 * 60_000, ma
 const serverStartedAt = Date.now();
 const metrics = {
   requestCount: 0,
+  // The admin panel is meant to stay open all day (it polls /admin/metrics), so its requests are counted here instead
+  // of in requestCount / the 2xx-4xx counts / the per-interval history -- those describe PLAYER traffic. Admin routes
+  // still appear in the per-route table and the slow log, and an admin 5xx still counts as a server error.
+  adminRequests: 0,
   statusCounts: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0 },
   rateLimited: 0,
   errors: [], // most recent MAX_ERROR_LOG unhandled route errors, newest first
@@ -248,7 +252,7 @@ const stalls = [];
 const loopDelay = require("perf_hooks").monitorEventLoopDelay({ resolution: 20 });
 loopDelay.enable();
 {
-  let expected = Date.now() + STALL_TICK_MS, sqlAtLastTick = sqlClock.totalMs, gcAtLastTick = 0, catchupAtLastTick = 0;
+  let expected = Date.now() + STALL_TICK_MS, sqlAtLastTick = sqlClock.totalMs, gcAtLastTick = 0, catchupAtLastTick = 0, arenaAtLastTick = 0;
   setInterval(() => {
     const now = Date.now(), late = now - expected;
     if (late >= STALL_MIN_MS) {
@@ -258,13 +262,14 @@ loopDelay.enable();
       const stall = {
         t: now - late, ms: late, sqlMs: Math.round(sqlClock.totalMs - sqlAtLastTick),
         gcMs: Math.round(diag.clocks.gcMs - gcAtLastTick), catchupMs: Math.round(diag.clocks.catchupMs - catchupAtLastTick),
+        arenaMs: Math.round(diag.clocks.arenaMs - arenaAtLastTick),
       };
       stalls.unshift(stall);
       if (stalls.length > MAX_STALLS) stalls.pop();
       diag.event("stall", stall);
     }
     expected = now + STALL_TICK_MS;
-    sqlAtLastTick = sqlClock.totalMs; gcAtLastTick = diag.clocks.gcMs; catchupAtLastTick = diag.clocks.catchupMs;
+    sqlAtLastTick = sqlClock.totalMs; gcAtLastTick = diag.clocks.gcMs; catchupAtLastTick = diag.clocks.catchupMs; arenaAtLastTick = diag.clocks.arenaMs;
   }, STALL_TICK_MS).unref();
 }
 let catchupRingsSimulated = 0; // total rings settleAccount has worked off -- for the slow log's breakdown
@@ -287,14 +292,20 @@ app.use((req, res, next) => {
   };
   res.on("finish", () => {
     const ms = Number(process.hrtime.bigint() - startedAt) / 1e6;
-    metrics.requestCount++;
-    intervalReqCount++;
-    intervalLatencyMs += ms;
-    const bucket = `${Math.floor(res.statusCode / 100)}xx`;
-    if (metrics.statusCounts[bucket] != null) metrics.statusCounts[bucket]++;
-    if (res.statusCode === 429) metrics.rateLimited++;
-    if (res.statusCode >= 400 && res.statusCode < 500) interval4xx++;
-    if (res.statusCode >= 500) interval5xx++;
+    const isAdmin = req.path.startsWith("/admin");
+    if (isAdmin) {
+      metrics.adminRequests++;
+      if (res.statusCode >= 500) { metrics.statusCounts["5xx"]++; interval5xx++; }
+    } else {
+      metrics.requestCount++;
+      intervalReqCount++;
+      intervalLatencyMs += ms;
+      const bucket = `${Math.floor(res.statusCode / 100)}xx`;
+      if (metrics.statusCounts[bucket] != null) metrics.statusCounts[bucket]++;
+      if (res.statusCode === 429) metrics.rateLimited++;
+      if (res.statusCode >= 400 && res.statusCode < 500) interval4xx++;
+      if (res.statusCode >= 500) interval5xx++;
+    }
     const routeKey = `${req.method} ${req.route ? req.baseUrl + req.route.path : "(static/other)"}`;
     let rs = routeStats.get(routeKey);
     if (!rs) { rs = { count: 0, totalMs: 0, maxMs: 0, sqlMs: 0, slow: 0 }; routeStats.set(routeKey, rs); }
@@ -387,6 +398,7 @@ app.get("/admin/metrics", requireAdmin, (req, res) => {
     nodeVersion: process.version,
     memory: process.memoryUsage(),
     requestCount: metrics.requestCount,
+    adminRequests: metrics.adminRequests,
     statusCounts: metrics.statusCounts,
     rateLimited: metrics.rateLimited,
     errors: metrics.errors,
@@ -442,7 +454,7 @@ app.get("/admin/health-report", requireAdmin, (req, res) => {
     },
     config: { slowRequestMs: SLOW_REQUEST_MS, slowSqlMs: SLOW_SQL_MS, stallMinMs: STALL_MIN_MS, tickIntervalMs: TICK_INTERVAL_MS, maxStoredBattles: MAX_STORED_BATTLES },
     players: { total: get("SELECT COUNT(*) n FROM users").n, active5min: activeSince(5 * 60_000), active1h: activeSince(3600_000), active24h: activeSince(86_400_000) },
-    requests: { total: metrics.requestCount, statusCounts: metrics.statusCounts, rateLimited: metrics.rateLimited, catchupRingsSimulated },
+    requests: { total: metrics.requestCount, adminRequests: metrics.adminRequests, statusCounts: metrics.statusCounts, rateLimited: metrics.rateLimited, catchupRingsSimulated },
     routes: [...routeStats].map(([route, s]) => ({ route, count: s.count, avgMs: round(s.totalMs / s.count), maxMs: Math.round(s.maxMs), avgSqlMs: round(s.sqlMs / s.count), slow: s.slow }))
       .sort((a, b) => b.avgMs * b.count - a.avgMs * a.count),
     slowRequests: metrics.slow,
@@ -463,6 +475,16 @@ app.get("/admin/health-report", requireAdmin, (req, res) => {
     clientErrors: diag.clientErrors,
     persisted: persistedDiagnostics(),
     gameplay: gameplaySummary(),
+    arena: (() => {
+      // The admin Arena panel's report, with players as ids (like the rest of this file) instead of usernames.
+      const r = arena.adminReport();
+      return {
+        note: "days: the last 7 Arena days (skipped = entered accounts left out, by reason; fights null once replays are pruned). workerMsSinceStart: time the background worker spent running fights since this process started; gameplay byDay has arena.worker_ms per day.",
+        ...r,
+        ratings: { ...r.ratings, top: r.ratings.top.map(({ username, ...row }) => row) },
+        workerMsSinceStart: Math.round(diag.clocks.arenaMs),
+      };
+    })(),
   });
 });
 
@@ -2056,8 +2078,12 @@ setInterval(() => { try { automation.prune(); } catch (e) { console.error("[auto
 // clears in minutes without holding up requests.
 const ARENA_TICK_BUDGET_MS = 40;
 setInterval(() => {
+  const t = performance.now();
   try { arena.tick(Date.now(), { budgetMs: ARENA_TICK_BUDGET_MS }); }
   catch (e) { console.error("[arena]", e); recordError(e, { method: "TIMER", path: "arena" }); }
+  const ms = performance.now() - t;
+  diag.clocks.arenaMs += ms;
+  diag.count("arena.worker_ms", Math.round(ms));
 }, 20_000).unref();
 
 
@@ -3199,16 +3225,16 @@ function backfillBattleSummaries() {
 if (require.main === module) {
   backfillBattleSummaries();
   // Rolling health logs, probes and gameplay totals (diagnostics.js). The minute snapshot's fields:
-  let prev = { req: 0, sql: 0, catchupMs: 0, rings: 0, s4: 0, s5: 0 };
+  let prev = { req: 0, sql: 0, catchupMs: 0, arenaMs: 0, rings: 0, s4: 0, s5: 0 };
   diag.start({
     get, run, transaction, dbPath: require("path").join(__dirname, "game.db"),
     snapshot: () => {
-      const cur = { req: metrics.requestCount, sql: sqlClock.totalMs, catchupMs: diag.clocks.catchupMs, rings: catchupRingsSimulated, s4: metrics.statusCounts["4xx"], s5: metrics.statusCounts["5xx"] };
+      const cur = { req: metrics.requestCount, sql: sqlClock.totalMs, catchupMs: diag.clocks.catchupMs, arenaMs: diag.clocks.arenaMs, rings: catchupRingsSimulated, s4: metrics.statusCounts["4xx"], s5: metrics.statusCounts["5xx"] };
       const active5min = get("SELECT COUNT(*) n FROM users WHERE last_active_at >= ?", [new Date(Date.now() - 5 * 60_000).toISOString()]).n;
       diag.gaugeMax("players.most_active_at_once_5min", active5min);
       const snap = {
         requests: cur.req - prev.req, s4xx: cur.s4 - prev.s4, s5xx: cur.s5 - prev.s5, sqlMs: Math.round(cur.sql - prev.sql),
-        catchupFights: cur.rings - prev.rings, catchupMs: Math.round(cur.catchupMs - prev.catchupMs),
+        catchupFights: cur.rings - prev.rings, catchupMs: Math.round(cur.catchupMs - prev.catchupMs), arenaMs: Math.round(cur.arenaMs - prev.arenaMs),
         inFlight: inFlightRequests, active5min, walMb: collectDbStats().walSizeMb,
       };
       prev = cur;

@@ -28,7 +28,7 @@ const DISK_READ_PROBE_MS = 2 * 60_000, DISK_WRITE_PROBE_MS = 10 * 60_000, SLOW_D
 const LONG_GC_MS = 50;
 const MAX_CLIENT_ERRORS = 100;
 
-const clocks = { gcMs: 0, catchupMs: 0 };
+const clocks = { gcMs: 0, catchupMs: 0, arenaMs: 0 }; // arenaMs: time in the Arena worker (index.js)
 const gc = { count: 0, totalMs: 0, maxMs: 0 }; // since the last snapshot
 const disk = { lastReadMs: null, lastWriteMs: null, maxReadMs: 0, maxWriteMs: 0 }; // max* since the last snapshot
 const clientErrors = []; // newest first, in memory for the admin page (the log file keeps them all)
