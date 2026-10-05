@@ -103,7 +103,10 @@ function teamWinner(teamL, teamR) {
 // Battle-rules versions (stamped on every saved battle -- see resolveTeamTurn's `rules`):
 //   1: switching out cleared nothing.
 //   2: switching out clears the VOLATILE statuses below; Frozen, Stunned and Toxin stay (non-volatile).
-const CURRENT_RULES = 2;
+//   3: a pending Heal Other belongs to the SIDE, not the caster (it's Wish-style: it heals whoever is on the field when
+//      it lands). Switching out hands it to the fighter coming in; a caster who falls hands it to their replacement; and
+//      it never lands on (revives) a fallen fighter. Rules 1-2 kept it on the caster.
+const CURRENT_RULES = 3;
 const VOLATILE_STATUS_KEYS = [
   "chilled", "slowActive", "hamstrungActive", "grappleActive", // debuffs
   "hasteActive", "berserkActive", "fierceActive", "insanityActive", "toughenActive", "invincibleActive", // buffs
@@ -132,8 +135,20 @@ function resolveTeamAction(spec, fighter) {
 function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirstSide, rules = CURRENT_RULES) {
   let { teamL, activeL, teamR, activeR } = state;
   teamL = teamL.map((f) => ({ ...f })); teamR = teamR.map((f) => ({ ...f }));
+  // Rules 3+: a pending Heal Other moves with the field. One left on a fighter who is no longer active (it fell, and a
+  // replacement was sent in after last turn) passes to the active fighter now.
+  const handHealTo = (team, from, to) => {
+    if (from === to || team[from].healOtherTurnsLeft < 0) return;
+    if (team[to].healOtherTurnsLeft < 0) team[to] = { ...team[to], healOtherTurnsLeft: team[from].healOtherTurnsLeft, healOtherAmount: team[from].healOtherAmount };
+    team[from] = { ...team[from], healOtherTurnsLeft: -1, healOtherAmount: 0 };
+  };
+  if (rules >= 3) {
+    teamL.forEach((f, i) => handHealTo(teamL, i, activeL));
+    teamR.forEach((f, i) => handHealTo(teamR, i, activeR));
+  }
   // Rules 2+: a fighter switching out loses its volatile statuses (and a grapple ends for both).
-  const leaveField = (team, idx, otherTeam, otherIdx) => {
+  const leaveField = (team, idx, otherTeam, otherIdx, toIdx) => {
+    if (rules >= 3) handHealTo(team, idx, toIdx);
     if (rules < 2) return;
     const f = team[idx];
     if (f.grappleActive && otherTeam[otherIdx]) otherTeam[otherIdx] = { ...otherTeam[otherIdx], grappleActive: false };
@@ -149,7 +164,7 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
   let newActiveL = activeL, newActiveR = activeR;
 
   if (leftSwitching && rightSwitching) {
-    leaveField(teamL, activeL, teamR, activeR); leaveField(teamR, activeR, teamL, activeL);
+    leaveField(teamL, activeL, teamR, activeR, actionL.targetIndex); leaveField(teamR, activeR, teamL, activeL, actionR.targetIndex);
     newActiveL = actionL.targetIndex; newActiveR = actionR.targetIndex;
     preLog.push(`L switches to ${fighterDisplayName(teamL[newActiveL].aff, teamL[newActiveL].cls)}.`);
     preLog.push(`R switches to ${fighterDisplayName(teamR[newActiveR].aff, teamR[newActiveR].cls)}.`);
@@ -163,15 +178,15 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
   if (leftSwitching) {
     if (actionR.effect === "taunt") {
       const tauntRaw = { ...actionR, effect: undefined };
-      const hit = resolveTurnHarness(leftFighter, rightFighter, NO_OP, tauntRaw, turnNum, undefined, forcedFirstSide);
+      const hit = resolveTurnHarness(leftFighter, rightFighter, NO_OP, tauntRaw, turnNum, undefined, forcedFirstSide, rules);
       preLog.push(`[Taunt intercepts the switch]`, ...hit.turnLog.slice(1));
       teamL[activeL] = hit.left; teamR[activeR] = hit.right;
-      leaveField(teamL, activeL, teamR, activeR);
+      leaveField(teamL, activeL, teamR, activeR, actionL.targetIndex);
       newActiveL = actionL.targetIndex;
       preLog.push(`L switches to ${fighterDisplayName(teamL[newActiveL].aff, teamL[newActiveL].cls)} anyway.`);
       return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR), firstSide: hit.leftFirst ? "L" : "R" };
     }
-    leaveField(teamL, activeL, teamR, activeR);
+    leaveField(teamL, activeL, teamR, activeR, actionL.targetIndex);
     rightFighter = teamR[activeR]; // a grapple ending changes the opponent too
     newActiveL = actionL.targetIndex;
     preLog.push(`L switches to ${fighterDisplayName(teamL[newActiveL].aff, teamL[newActiveL].cls)}.`);
@@ -180,15 +195,15 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
   } else if (rightSwitching) {
     if (actionL.effect === "taunt") {
       const tauntRaw = { ...actionL, effect: undefined };
-      const hit = resolveTurnHarness(leftFighter, rightFighter, tauntRaw, NO_OP, turnNum, undefined, forcedFirstSide);
+      const hit = resolveTurnHarness(leftFighter, rightFighter, tauntRaw, NO_OP, turnNum, undefined, forcedFirstSide, rules);
       preLog.push(`[Taunt intercepts the switch]`, ...hit.turnLog.slice(1));
       teamL[activeL] = hit.left; teamR[activeR] = hit.right;
-      leaveField(teamR, activeR, teamL, activeL);
+      leaveField(teamR, activeR, teamL, activeL, actionR.targetIndex);
       newActiveR = actionR.targetIndex;
       preLog.push(`R switches to ${fighterDisplayName(teamR[newActiveR].aff, teamR[newActiveR].cls)} anyway.`);
       return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR), firstSide: hit.leftFirst ? "L" : "R" };
     }
-    leaveField(teamR, activeR, teamL, activeL);
+    leaveField(teamR, activeR, teamL, activeL, actionR.targetIndex);
     leftFighter = teamL[activeL]; // a grapple ending changes the opponent too
     newActiveR = actionR.targetIndex;
     preLog.push(`R switches to ${fighterDisplayName(teamR[newActiveR].aff, teamR[newActiveR].cls)}.`);
@@ -215,7 +230,7 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
         onHalfway({ firstSide: mid.firstSide, teamL: midTeamL, activeL, teamR: midTeamR, activeR, logSoFar: mid.logSoFar });
       }
     : undefined;
-  const result = resolveTurnHarness(leftFighter, rightFighter, effL, effR, turnNum, midTurnHandler, forcedFirstSide);
+  const result = resolveTurnHarness(leftFighter, rightFighter, effL, effR, turnNum, midTurnHandler, forcedFirstSide, rules);
   const fullLog = leftSwitching || rightSwitching ? [...preLog, ...result.turnLog.slice(1)] : result.turnLog;
   teamL[newActiveL] = result.left; teamR[newActiveR] = result.right;
   return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: fullLog, winner: teamWinner(teamL, teamR), firstSide: result.leftFirst ? "L" : "R" };

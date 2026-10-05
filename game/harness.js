@@ -952,7 +952,9 @@ const AI_PRESETS = [
   }},
 ];
 
-  function resolveTurnHarness(leftFighter, rightFighter, A, B, turnNum, onMidTurn, forcedFirstSide) {
+  // `rules`: the battle-rules version (scenario.js CURRENT_RULES; Infinity = the latest), for the few
+  // behaviours that changed between versions -- see the Heal Other tick below.
+  function resolveTurnHarness(leftFighter, rightFighter, A, B, turnNum, onMidTurn, forcedFirstSide, rules = Infinity) {
     A._silenced = false;
     B._silenced = false;
 
@@ -1175,7 +1177,10 @@ const AI_PRESETS = [
 
     // End-of-turn: heal other delayed ticks, and burn (Ignite/Mystic) ticks
     [["L", left], ["R", right]].forEach(([side, f]) => {
-      if (f.healOtherTurnsLeft === 0) {
+      if (f.healOtherTurnsLeft === 0 && f.hp <= 0 && rules >= 3) {
+        // Rules 3+: a pending Heal Other never lands on a fallen fighter (rules 1-2 revived it). It
+        // stays pending, and scenario.js's resolveTeamTurn hands it to whoever is sent in next.
+      } else if (f.healOtherTurnsLeft === 0) {
         if (f.noHealThisTurn) {
           turnLog.push(`${side}: Heal Other fails to land — denied healing this turn (Pestilent Shot).`);
         } else {

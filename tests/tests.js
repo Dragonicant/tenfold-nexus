@@ -996,6 +996,42 @@ function test_ai_voluntary_switch_on_clearly_better_matchup() {
   }
 }
 
+// Rules 3: Heal Other is Wish-style -- it heals whoever is on the field for the caster's side when it lands.
+function test_heal_other_follows_the_field() {
+  const team = () => [makeFighter("Magic", "Water", "Power", null, null, null), makeFighter("Melee", "Smash", "Power", null, null, null)];
+  const foe = () => [makeFighter("Magic", "Fire", "Power", null, null, null)];
+  const healOther = realAbility("heal_other");
+  {
+    // Cast, then switch out next turn: the heal lands on the fighter that came in.
+    const teamL = team(); teamL[1].hp = 300;
+    let s = resolveTeamTurn({ teamL, activeL: 0, teamR: foe(), activeR: 0 }, healOther, dummy(), 1, undefined, undefined, 3);
+    s = resolveTeamTurn(s, { kind: "switch", targetIndex: 1 }, dummy(), 2, undefined, undefined, 3);
+    check("rules 3: Heal Other lands on the fighter switched in", s.teamL[1].hp === 800 && s.teamL[0].healOtherTurnsLeft === -1, `smash=${s.teamL[1].hp} water pending=${s.teamL[0].healOtherTurnsLeft}`);
+    const old = resolveTeamTurn(resolveTeamTurn({ teamL: team(), activeL: 0, teamR: foe(), activeR: 0 }, healOther, dummy(), 1, undefined, undefined, 2),
+      { kind: "switch", targetIndex: 1 }, dummy(), 2, undefined, undefined, 2);
+    check("rules 2 (old battles) still keep it on the caster", old.teamL[0].healOtherTurnsLeft === 0 && old.teamL[1].hp === 1000);
+  }
+  {
+    // Cast, then fall the same turn: the replacement gets it at the end of the next turn.
+    const teamL = team(); teamL[0].hp = 1; teamL[1].hp = 300;
+    let s = resolveTeamTurn({ teamL, activeL: 0, teamR: foe(), activeR: 0 }, healOther, realBasic("Fire"), 1, undefined, undefined, 3);
+    check("caster fell", s.teamL[0].hp <= 0);
+    s = { ...s, activeL: 1 }; // the forced replacement
+    s = resolveTeamTurn(s, dummy(), dummy(), 2, undefined, undefined, 3);
+    check("rules 3: a fallen caster's Heal Other lands on the replacement", s.teamL[1].hp === 800, `smash=${s.teamL[1].hp}`);
+  }
+  {
+    // Due on the turn its holder falls: no revival; it passes to the replacement.
+    const L = makeFighter("Magic", "Water", "Power", null, null, null);
+    L.hp = 1; L.healOtherTurnsLeft = 0; L.healOtherAmount = 500;
+    const R = makeFighter("Magic", "Fire", "Power", null, null, null);
+    const r3 = resolveTurnHarness(L, R, dummy(), realBasic("Fire"), 1, undefined, undefined, 3);
+    check("rules 3: a due Heal Other doesn't revive a fallen fighter", r3.left.hp <= 0 && r3.left.healOtherTurnsLeft === 0, `hp=${r3.left.hp}`);
+    const r2 = resolveTurnHarness(L, R, dummy(), realBasic("Fire"), 1, undefined, undefined, 2);
+    check("rules 2 (old battles) replay the old revive", r2.left.hp === 500);
+  }
+}
+
 // ---------------------------------------------------------------
 const SUITE = [
   test_priority_actions_block_regardless_of_speed,
@@ -1004,6 +1040,7 @@ const SUITE = [
   test_pestilent_shot_blocks_self_heal_and_natures_callus,
   test_pestilent_shot_blocks_own_lifesteal,
   test_heal_other_casting_free_but_landing_blockable,
+  test_heal_other_follows_the_field,
   test_special_reuse_fails_safely,
   test_vampirism_mystic_expiration,
   test_heal_stacking_largest_wins,

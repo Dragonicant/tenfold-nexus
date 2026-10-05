@@ -30,10 +30,10 @@ Today: only `self_mana_available`, and only for the rule's own action.
 - *Same replay, turns 17-29:* Nature's Callus (40 mana, outheals any single hit) was down to 20 mana when Fire Mage fell -- Fire was winning the mana race by about two turns. Neither side could see or act on it (e.g. Nature banking mana, or the attacker switching to its burn).
 - Want: "enemy mana below X%", "self mana below X%".
 
-## 5. Will I survive to see it land?
+## 5. "The enemy can knock me out this turn"
 
-- *Same replay, turn 31:* Water Mage queued Heal Other (lands end of next turn) while one Sap from fainting -- it never landed.
-- Want: "the enemy can knock me out this turn" (estimated from the enemy's strongest move), or an absolute-HP condition.
+- *Same replay, turn 31:* Water Mage queued Heal Other while one Sap from fainting -- deliberately (owner's play): Heal Other is Wish-style, so the heal is meant to land on whoever comes in next and set them up. (It didn't land -- an engine bug, the pending heal stays on the fainted caster; see the 2026-10-04 conversation.) Today the only way to time that is a `self_hp_below` guess.
+- Want: "the enemy can knock me out this turn" (estimated from the enemy's strongest move) -- the trigger for last-gasp plays like Heal Other into a set-up fighter.
 
 ## 6. Team state
 
