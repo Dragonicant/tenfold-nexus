@@ -1033,6 +1033,25 @@ function test_heal_other_follows_the_field() {
   }
 }
 
+// Rules 4: a turn where both sides switch still ends normally.
+function test_double_switch_turn_still_ends() {
+  const side = () => [makeFighter("Magic", "Water", "Power", null, null, null), makeFighter("Melee", "Smash", "Power", null, null, null)];
+  const sw = { kind: "switch", targetIndex: 1 };
+  const setup = () => {
+    const teamL = side(), teamR = side();
+    teamL[1].toxinActive = true; teamL[1].mana = 0; // the incoming fighter carries Toxin from earlier
+    teamL[0].healOtherTurnsLeft = 0; teamL[0].healOtherAmount = 500; teamL[1].hp = 400; // and a Heal Other is due now
+    return { teamL, activeL: 0, teamR, activeR: 0 };
+  };
+  const r4 = resolveTeamTurn(setup(), sw, sw, 3, undefined, undefined, 4);
+  check("rules 4: Toxin ticks on a double-switch turn", r4.turnLog.some((l) => l.startsWith("L: Toxin ticks")), r4.turnLog.join(" | "));
+  check("rules 4: a due Heal Other lands on the fighter switched in", r4.teamL[1].hp === 400 + 500 - 100, `hp=${r4.teamL[1].hp}`);
+  check("rules 4: mana regenerates", r4.teamL[1].mana > 0, `mana=${r4.teamL[1].mana}`);
+  check("rules 4: the turn records an order (for replays)", r4.firstSide === "L" || r4.firstSide === "R");
+  const r3 = resolveTeamTurn(setup(), sw, sw, 3, undefined, undefined, 3);
+  check("rules 3 (old battles): the double-switch turn still skips end-of-turn effects", r3.teamL[1].hp === 400 && r3.teamL[1].mana === 0 && r3.firstSide === null, `hp=${r3.teamL[1].hp} mana=${r3.teamL[1].mana}`);
+}
+
 // ---------------------------------------------------------------
 const SUITE = [
   test_priority_actions_block_regardless_of_speed,
@@ -1042,6 +1061,7 @@ const SUITE = [
   test_pestilent_shot_blocks_own_lifesteal,
   test_heal_other_casting_free_but_landing_blockable,
   test_heal_other_follows_the_field,
+  test_double_switch_turn_still_ends,
   test_special_reuse_fails_safely,
   test_vampirism_mystic_expiration,
   test_heal_stacking_largest_wins,

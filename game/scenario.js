@@ -106,7 +106,9 @@ function teamWinner(teamL, teamR) {
 //   3: a pending Heal Other belongs to the SIDE, not the caster (it's Wish-style: it heals whoever is on the field when
 //      it lands). Switching out hands it to the fighter coming in; a caster who falls hands it to their replacement; and
 //      it never lands on (revives) a fallen fighter. Rules 1-2 kept it on the caster.
-const CURRENT_RULES = 3;
+//   4: a turn where BOTH sides switch still ends normally (Toxin ticks, a due Heal Other lands, mana regenerates);
+//      rules 1-3 skipped every end-of-turn effect on that turn.
+const CURRENT_RULES = 4;
 const VOLATILE_STATUS_KEYS = [
   "chilled", "slowActive", "hamstrungActive", "grappleActive", // debuffs
   "hasteActive", "berserkActive", "fierceActive", "insanityActive", "toughenActive", "invincibleActive", // buffs
@@ -168,8 +170,15 @@ function resolveTeamTurn(state, actionL, actionR, turnNum, onHalfway, forcedFirs
     newActiveL = actionL.targetIndex; newActiveR = actionR.targetIndex;
     preLog.push(`L switches to ${fighterDisplayName(teamL[newActiveL].aff, teamL[newActiveL].cls)}.`);
     preLog.push(`R switches to ${fighterDisplayName(teamR[newActiveR].aff, teamR[newActiveR].cls)}.`);
-    // Both sides switch -- nobody attacks, so there's genuinely no turn order to report.
-    return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR), firstSide: null };
+    if (rules < 4) {
+      // Rules 1-3: both sides switch, nobody attacks, and the turn simply ends -- no end-of-turn effects at all.
+      return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: preLog, winner: teamWinner(teamL, teamR), firstSide: null };
+    }
+    // Rules 4+: the turn still ENDS like any other -- Toxin ticks, a due Heal Other lands, mana regenerates -- on the
+    // two fighters now on the field, exactly as a single switch already did for the side that stayed.
+    const end = resolveTurnHarness(teamL[newActiveL], teamR[newActiveR], NO_OP, NO_OP, turnNum, undefined, forcedFirstSide, rules);
+    teamL[newActiveL] = end.left; teamR[newActiveR] = end.right;
+    return { teamL, activeL: newActiveL, teamR, activeR: newActiveR, turnLog: [...preLog, ...end.turnLog.slice(1)], winner: teamWinner(teamL, teamR), firstSide: end.leftFirst ? "L" : "R" };
   }
 
   let effL = actionL, effR = actionR;
