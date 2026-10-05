@@ -35,6 +35,11 @@ Today: only `self_mana_available`, and only for the rule's own action.
 - *Same replay, turn 31:* Water Mage queued Heal Other while one Sap from fainting -- deliberately (owner's play): Heal Other is Wish-style, so the heal is meant to land on whoever comes in next and set them up. (It didn't land -- an engine bug, the pending heal stays on the fainted caster; see the 2026-10-04 conversation.) Today the only way to time that is a `self_hp_below` guess.
 - Want: "the enemy can knock me out this turn" (estimated from the enemy's strongest move) -- the trigger for last-gasp plays like Heal Other into a set-up fighter.
 
+## 5b. "I can knock the enemy out this turn"
+
+- *Thessaloniki vs an opponent, second fight (2026-10-05), turns 33-35:* the enemy Nature Mage sat on 24 HP for three turns while ours used Self Heal each turn; any attack would have finished it. `enemy_hp_below` approximates this, but the right percentage depends on the matchup (a resisted hit vs a super-effective one), so a fixed number is either too timid or too greedy.
+- Want: a lethal check -- "my <slot> would knock the enemy out" -- the mirror of #5.
+
 ## 6. Team state
 
 - Want: "I'm the last fighter standing", "N allies left", "an ally is below X% HP" (for Heal Other and switch-to-heal plays).
