@@ -4868,7 +4868,8 @@ function renderDashboard(user) {
     if (historyFilter === "all") return renderHistory(allBattles);
     const wanted = historyFilter;
     const data = await api(`/battles?kind=${wanted}`).catch(() => ({ battles: [] }));
-    if (historyFilter === wanted) renderHistory(data.battles);
+    // `|| []`: a 200 whose body didn't parse comes back as {} from api() (seen once in prod's client errors).
+    if (historyFilter === wanted) renderHistory(data.battles || []);
   }
   function renderHistory(battles) {
     historyBox.innerHTML = "";
