@@ -63,3 +63,31 @@ rule list on identical teams; 0.5 is well below. Bosses and late Ascension proba
   was running; they didn't recur on re-runs. Timing under load, not code.
 - Under the softer chart the NPC AI switches less (a switch saves less damage), which also nudges it toward the
   "less skilled" the AI report asked about.
+
+## Later the same day (second session)
+
+- **Privacy fix (master, 9a72931):** deleting an account kept the opponent's copy of each duel (their history), but
+  its replay still showed the deleted username. It now reads "deleted account", like an anonymized trade. The
+  privacy policy's "Your rights" text doesn't mention duels; you may want a sentence there (your wording).
+- **Server under load:** a profiled throwaway server held 380 requests/s (30 hammering bots, 90 s) with 0 errors and a
+  16 ms p95, ~80% idle. Nothing in the code explains prod's freezes; they line up with Windows paging the server out
+  (health report). Small, optional: every API request first passes the static-file middleware, which stats a missing
+  file (~5% of busy CPU).
+- **Arena:** checked that the "R" player's mirrored replay matches the real fight -- 3,000 random battles, all
+  identical turn by turn.
+- **26h limit audit:** holds everywhere it can fire today. One gap for later: a pending ladder-streak decision under
+  "push until loss" isn't checked against 26h. It can't happen now (Bank/Push is switched off, `bankPushUnlocked`
+  returns false), and simulated chains end within ~14 fights even under 1.5x / 0.75x; but when Bank/Push comes back,
+  bank automatically once a decision falls past the limit.
+- **AI dial in the campaign** (`tools/ai_report.md`, new section): the dial barely changes Tiers 2-3 and gives about +15
+  points at 0.25 from Tier 5 on. A starting suggestion is in the report.
+- **Bug fix (master): Tier 5-10 bosses were re-rolled on every call.** Those bosses are generated placeholders, and
+  each call made a new random team -- so the Campaign screen previewed one boss (with its "weak to" hints for
+  counter-picking) and the fight was against another, and every retry met a different team. Each tier's boss is now one
+  fixed team, picked from a few seeded candidates so that 31-45% of random rosters beat it at even level (the designed
+  Tier 2-4 bosses sit at 40-61%; the first candidate for Tier 6 was beaten by only 12%). Boss fights are close to
+  deterministic: a given roster and kit wins nearly every time or loses nearly every time, so the rest is roster choice.
+  Old replays are unaffected (battles store their starting teams). Test added. Boss numbers in the AI-dial campaign
+  table were measured against the old re-rolled bosses.
+- **Branches:** all three now merge cleanly into master and with each other (merged master into the SE branch,
+  resolving a DESIGN.md conflict; its tests still pass).
