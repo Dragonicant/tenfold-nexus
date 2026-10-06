@@ -33,7 +33,7 @@ The standalone viewer (`public/battle-replay-viewer.html`) and the inline auto-r
 ## Testing
 
 ```bash
-npm test              # the engine test suite (no server needed)
+npm test              # the engine test suite + the old-replay guard (no server needed)
 npm run test:gateway  # the production gateway (no server needed)
 npm run test:pvp      # the daily Arena: scheduling/Elo, the DB-side day runner (in-memory DB, fake clock) and team validation (no server needed)
 npm run test:automation  # the automation-signal scoring and counters (no server needed)
@@ -53,7 +53,7 @@ For UI checks without a browser login, load `public/index.html` in jsdom with a 
 
 ## Systems worth knowing before touching them
 
-- **Battle-rules versions** (`CURRENT_RULES` in `game/scenario.js`): every saved battle (history, duels, Arena) stores only its moves and is replayed by re-running the engine, stamped with the rules version it was fought under. Any engine change that alters how a battle plays out must bump `CURRENT_RULES` and keep the old behaviour behind `rules < N`, or stored replays silently change or break. The version list is documented above `CURRENT_RULES`.
+- **Battle-rules versions** (`CURRENT_RULES` in `game/scenario.js`): every saved battle (history, duels, Arena) stores only its moves and is replayed by re-running the engine, stamped with the rules version it was fought under. Any engine change that alters how a battle plays out must bump `CURRENT_RULES` and keep the old behaviour behind `rules < N`, or stored replays silently change or break. The version list is documented above `CURRENT_RULES`. `npm test` enforces this: `tests/replay_compat_test.js` replays a recorded set of battles for every rules version (`tests/fixtures/replay_corpus/`) and fails if any plays out differently. After bumping `CURRENT_RULES`, record the new version with `node tools/make_replay_corpus.js`; never regenerate an existing version's file to make the test pass.
 - **Teams** (`game/teams.js`): a saved team is a snapshot (who's fielded where, each fighter's loadout and Tactics). Activating a team loads it into the characters as a *working lineup*; the roster bar and loadout edits change only that working lineup, never the saved team. A saved team changes only on an explicit "Save lineup" (`POST /teams/:id/save-lineup`), except Tactics saves, which go straight into the active team. The Arena and repeat-queue team steps read the *saved* team.
 - **The daily Arena** (`arena.js`, `game/pvpLeague.js`, `game/arenaValidation.js`, `arena_*` tables): teams are frozen at a fixed UTC snapshot hour, fixtures are fought in the background by a time-budgeted worker, ratings are Elo applied once per day, replays are kept 3 days, and the first-ever day waits for the next lock-in. Entry requires passing the team check (a stall-gauntlet). Fights run under Fair Fight (levels hidden in replays). Rewards are deliberately not built yet.
 - **The admin panel (`admin.html`) stays open all day** by design: it polls `/admin/metrics` (5 s visible, 60 s as a background tab), and `/admin/*` requests are counted apart from player traffic (`adminRequests`). Anything added to it must be cheap to poll and must not grow without bound in a long-lived tab.

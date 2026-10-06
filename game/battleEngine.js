@@ -181,7 +181,9 @@ function instantiateTeams(teamLSetup, teamRSetup) {
 // -- HP/mana/statuses/specialUsed, everything, per the streak spec's "no reset on Push" rule.
 // Exposes finalTeamL/finalActiveL (and the R-side equivalents) in its return so a caller can
 // persist exactly that state for the next leg.
-function runBattleFromTeams(teamL, activeL, teamR, activeR, maxTurns = 60) {
+// `rules`: the battle-rules version to fight under -- always the current one in the game; older versions only for
+// tools/make_replay_corpus.js, which records battles under every version to guard old replays.
+function runBattleFromTeams(teamL, activeL, teamR, activeR, maxTurns = 60, rules = CURRENT_RULES) {
   // Captured before anything below reassigns the teamL/activeL etc. locals -- these references
   // are never mutated in place (resolveTeamTurn always returns fresh team arrays), so they're
   // exactly the starting state a later replayBattleFromLog(startTeamL, startActiveL, ...) needs
@@ -210,7 +212,7 @@ function runBattleFromTeams(teamL, activeL, teamR, activeR, maxTurns = 60) {
     const A = chooseAction(teamL[activeL], activeL, teamL, teamR[activeR], teamR);
     const B = chooseAction(teamR[activeR], activeR, teamR, teamL[activeL], teamL);
     let mid = null;
-    const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn, (m) => { mid = m; });
+    const result = resolveTeamTurn({ teamL, activeL, teamR, activeR }, A, B, turn, (m) => { mid = m; }, undefined, rules);
     // resolveTeamTurn's own firstSide (always correct, switch turns included -- see its comment)
     // is what actionLog needs for replay determinism; `mid.firstSide` (when it fires) is always
     // the same value, just also carries the half-turn preview snapshot the live UI wants.
