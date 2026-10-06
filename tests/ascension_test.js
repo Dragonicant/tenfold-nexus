@@ -139,7 +139,9 @@ async function main() {
 
   // ---------- Fighter levels stop at 100 ----------
   const cap = await account("cap", 11, 30, 100);
-  dbRun("UPDATE users SET magic_tokens = 1000, melee_tokens = 1000, ranged_tokens = 1000 WHERE id = ?", [cap.id]);
+  // Enough of every type for the most expensive single level (99 -> 100) on whatever the curve is.
+  const top = require("../game/tiers.js").levelUpCost("Magic", 99);
+  dbRun("UPDATE users SET magic_tokens = ?, melee_tokens = ?, ranged_tokens = ? WHERE id = ?", [top, top, top, cap.id]);
   const capChar = dbGet("SELECT id FROM characters WHERE user_id = ? ORDER BY id LIMIT 1", [cap.id]).id;
   const lv = await cap.call("POST", `/characters/${capChar}/levelup`);
   check("a level-100 fighter can't be leveled further in the Ascension", lv.status === 400 && /highest level \(100\)/.test(lv.data.error || ""), JSON.stringify(lv.data));

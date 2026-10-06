@@ -853,13 +853,11 @@ const STRINGS = {
         "Tank Boots — -3 Speed, +10% Defense",
       ] },
       { title: "Leveling up a fighter", body: "Fighters have a level. When two fighters of different levels meet, the higher one gets +1% Power and +1% Defense per level of difference. Leveling up costs tokens (see Leveling costs). Your campaign progress sets how high you can go." },
-      // Exact numbers for the leveling cost curve (index.js's POST /characters/:id/levelup: going from
-      // level L to L+1 costs L tokens). The table is computed live in index.html's GUIDE_GRAPHICS.levelCosts.
+      // The leveling cost curve (game/tiers.js levelUpCost: about 14.2 x 1.07^L tokens to go from level L to L+1).
+      // The table is computed live in index.html's GUIDE_GRAPHICS.levelCosts.
       { title: "Leveling costs", graphic: "levelCosts", body: [
-        "Raising a fighter from level L to level L+1 costs L tokens of that fighter's own class. A Wark pays ~L/3 of every token type instead.",
-        "Getting a fighter from level 1 to level N costs this many tokens in total:",
-        // A { math } entry renders as a typeset fraction (index.html's guideMathBlock), not a paragraph.
-        { math: { lhs: "Total", num: "N (N − 1)", den: "2" } },
+        "Raising a fighter one level costs tokens of that fighter's own class, and each level costs about 7% more than the one before. A Wark pays a third of that cost in every token type instead.",
+        "What each level costs, and the total from level 1:",
         "You can't level a fighter past your account's cap: one more than the number of campaign levels you've beaten.",
       ] },
       { title: "Speed, turn order and priority", formulaReveal: "speed", formulaRevealLabel: "Speed = Status Effects + Boots + Move", body: [

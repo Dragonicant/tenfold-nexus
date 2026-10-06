@@ -1297,11 +1297,14 @@ for (const t of SUITE) {
 }
 
 {
-  // Level-up cost: L tokens of the fighter's own class; a Wark pays ceil(L/3) of EACH type.
-  const { levelUpCost } = require("../game/tiers.js");
-  check("a normal fighter's level-up costs its current level", levelUpCost("Magic", 1) === 1 && levelUpCost("Melee", 10) === 10);
-  check("a Wark's level-up costs ceil(L/3) of each type",
-    [1, 2, 3, 4, 10, 99].map((l) => levelUpCost("Wark", l)).join() === "1,1,1,2,4,33");
+  // Level-up cost: round(a x growth^L) tokens of the fighter's own class (game/tiers.js LEVEL_COST); a Wark pays a third
+  // of that, rounded up, of EACH type.
+  const { levelUpCost, LEVEL_COST } = require("../game/tiers.js");
+  const expected = (L) => Math.max(1, Math.round(LEVEL_COST.a * Math.pow(LEVEL_COST.growth, L)));
+  check("a normal fighter's level-up follows the curve", [1, 10, 50, 99].every((L) => levelUpCost("Magic", L) === expected(L)), [1, 10, 50, 99].map((L) => levelUpCost("Magic", L)).join());
+  check("each level costs more than the one before", Array.from({ length: 98 }, (_, i) => i + 1).every((L) => levelUpCost("Melee", L + 1) >= levelUpCost("Melee", L)));
+  check("a Wark's level-up costs a third (rounded up) of each type",
+    [1, 2, 10, 99].every((L) => levelUpCost("Wark", L) === Math.ceil(expected(L) / 3)) && levelUpCost("Wark", 99) * 3 >= levelUpCost("Magic", 99));
 }
 
 {

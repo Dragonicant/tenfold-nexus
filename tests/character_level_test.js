@@ -5,6 +5,7 @@
 const { uid, testName } = require("./testNames.js");
 const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun } = require("../db.js");
+const { levelUpCost } = require("../game/tiers.js"); // the costs below follow whatever the curve is
 
 let passed = 0, failed = 0;
 function check(name, cond, detail) {
@@ -51,7 +52,7 @@ async function main() {
   const noTokens = await api(token, `/characters/${created.data.character.id}/levelup`, { method: "POST" });
   check("Leveling up with 0 tokens is refused (402)", noTokens.status === 402, JSON.stringify(noTokens.data));
 
-  dbRun("UPDATE users SET melee_tokens = 1 WHERE username = ?", [`levelup_${suffix}`]);
+  dbRun("UPDATE users SET melee_tokens = ? WHERE username = ?", [levelUpCost("Melee", 1), `levelup_${suffix}`]);
   const leveled = await api(token, `/characters/${created.data.character.id}/levelup`, { method: "POST" });
   check("Leveling up succeeds once enough tokens are available", leveled.status === 200 && leveled.data.character.level === 2, JSON.stringify(leveled.data));
   check("The Melee token was actually spent", leveled.data.tokens && leveled.data.tokens.melee_tokens === 0, JSON.stringify(leveled.data.tokens));
@@ -65,10 +66,11 @@ async function main() {
   check("Wark recruiting needs no tokens (all zero right now)", warkCreated.status === 201 && warkCreated.data.character.level === 1, JSON.stringify(warkCreated.data));
 
   // Cap is still 2 (shared account-wide, from the one campaign win earlier) -- Wark can level
-  // 1 -> 2, which costs ceil(1/3) = 1 of EACH token type (game/tiers.js levelUpCost).
-  dbRun("UPDATE users SET magic_tokens = 1, melee_tokens = 1, ranged_tokens = 1 WHERE username = ?", [`levelup_${suffix}`]);
+  // 1 -> 2, which costs levelUpCost("Wark", 1) of EACH token type (game/tiers.js).
+  const warkOne = levelUpCost("Wark", 1);
+  dbRun("UPDATE users SET magic_tokens = ?, melee_tokens = ?, ranged_tokens = ? WHERE username = ?", [warkOne, warkOne, warkOne, `levelup_${suffix}`]);
   const warkLeveled = await api(token, `/characters/${warkCreated.data.character.id}/levelup`, { method: "POST" });
-  check("Leveling up Wark succeeds and costs 1 of EACH token type", warkLeveled.status === 200 && warkLeveled.data.character.level === 2, JSON.stringify(warkLeveled.data));
+  check("Leveling up Wark succeeds and costs its level-1 price of EACH token type", warkLeveled.status === 200 && warkLeveled.data.character.level === 2, JSON.stringify(warkLeveled.data));
   check("All three token types were spent for Wark's level-up", warkLeveled.data.tokens && warkLeveled.data.tokens.magic_tokens === 0 && warkLeveled.data.tokens.melee_tokens === 0 && warkLeveled.data.tokens.ranged_tokens === 0, JSON.stringify(warkLeveled.data.tokens));
 
   // ---------- bulk leveling: targetLevel charges the SUM of every level crossed, in one request ----------
@@ -88,8 +90,8 @@ async function main() {
     const nonInteger = await api(bulkToken, `/characters/${bulkChar.id}/levelup`, { method: "POST", body: JSON.stringify({ targetLevel: 5.5 }) });
     check("rejects a non-integer targetLevel", nonInteger.status === 400, JSON.stringify(nonInteger.data));
 
-    // 1 -> 11 crosses levels 1..10, costing their sum (the linear curve: cost at level N is N) = 55.
-    const totalCost = Array.from({ length: 10 }, (_, i) => i + 1).reduce((a, b) => a + b, 0);
+    // 1 -> 11 crosses levels 1..10, costing the sum of each level's price.
+    const totalCost = Array.from({ length: 10 }, (_, i) => levelUpCost("Melee", i + 1)).reduce((a, b) => a + b, 0);
     const notEnough = await api(bulkToken, `/characters/${bulkChar.id}/levelup`, { method: "POST", body: JSON.stringify({ targetLevel: 11 }) });
     check("a bulk jump with insufficient tokens is refused (402), not partially applied", notEnough.status === 402, JSON.stringify(notEnough.data));
     const afterFailedBulk = await api(bulkToken, "/me");
@@ -100,10 +102,10 @@ async function main() {
     check("a bulk jump to the cap succeeds in one request", bulkLeveled.status === 200 && bulkLeveled.data.character.level === 11, JSON.stringify(bulkLeveled.data));
     check(`...and charged exactly the summed cost (${totalCost}), not a flat per-level or single-level amount`, bulkLeveled.data.tokens.melee_tokens === 0, JSON.stringify(bulkLeveled.data.tokens));
 
-    // Wark: each level's cost is ceil(level/3) -- the bulk sum must use that per-level formula too.
+    // Wark: each level's Wark price -- the bulk sum must use that per-level formula too.
     dbRun("UPDATE users SET tier = 2, coin = 5000 WHERE username = ?", [bulkUsername]);
     const bulkWark = (await api(bulkToken, "/characters", { method: "POST", body: JSON.stringify({ cls: "Wark", aff: "Wark" }) })).data.character;
-    const warkTotal = Array.from({ length: 10 }, (_, i) => Math.ceil((i + 1) / 3)).reduce((a, b) => a + b, 0);
+    const warkTotal = Array.from({ length: 10 }, (_, i) => levelUpCost("Wark", i + 1)).reduce((a, b) => a + b, 0);
     dbRun("UPDATE users SET magic_tokens = ?, melee_tokens = ?, ranged_tokens = ? WHERE username = ?", [warkTotal, warkTotal, warkTotal, bulkUsername]);
     const bulkWarkLeveled = await api(bulkToken, `/characters/${bulkWark.id}/levelup`, { method: "POST", body: JSON.stringify({ targetLevel: 11 }) });
     check("a Wark's bulk jump uses the per-level ceil(level/3) formula, summed", bulkWarkLeveled.status === 200 && bulkWarkLeveled.data.character.level === 11, JSON.stringify(bulkWarkLeveled.data));

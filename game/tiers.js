@@ -98,9 +98,15 @@ function kitLocked(fighter, slot) {
 // A normal fighter pays `level` tokens of its own class. A Wark pays this many of EVERY token type
 // (Magic, Melee and Ranged), so its per-type share is roughly a third of that, to keep its total
 // spend in line with everyone else's.
+// An exponential curve (tools/economy_report.md): each level costs ~7% more than the one before, so early levels are
+// nearly free and the last brackets are a real grind. LEVEL_COST.a is calibrated so a daily player's team of five
+// takes ~a month through levels 91-100 at Tier 10 income (~80 days from 1 to 100); change `a` to retune the pace,
+// `growth` to change the shape. (It used to be `level` tokens -- a placeholder.)
+const LEVEL_COST = { a: 14.2, growth: 1.07 };
 function levelUpCost(cls, level) {
-  // Rounded up, so a Wark's total never comes in under a normal fighter's (and 1 -> 2 still costs 1 of each).
-  return cls === "Wark" ? Math.ceil(level / 3) : level;
+  const cost = Math.max(1, Math.round(LEVEL_COST.a * Math.pow(LEVEL_COST.growth, level)));
+  // A Wark pays a third of that in EVERY token type, rounded up so its total never comes in under a normal fighter's.
+  return cls === "Wark" ? Math.ceil(cost / 3) : cost;
 }
 
-module.exports = { campaignLevelsBeatenAt, LAST_CURVE_TIER, ASCENSION_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, kitLocked, levelUpCost };
+module.exports = { campaignLevelsBeatenAt, LAST_CURVE_TIER, ASCENSION_TIER, MAX_TEAM_SIZE, MIN_TEAM_SIZE, MAX_CHARACTER_LEVEL, KIT_UNLOCK_LEVELS, KIT_TIER_UNLOCKS, NEW_FIGHTER_COST, NEW_FIGHTER_MIN_TIER, teamSizeForTier, duelFormat, advanceCampaign, isCampaignBoss, campaignEnemyLevel, ladderEnemyLevel, newFighterIllegality, kitLocked, levelUpCost, LEVEL_COST };

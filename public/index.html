@@ -1391,9 +1391,14 @@ const MAX_CHARACTER_LEVEL = 100;
 // Mirrors game/tiers.js's levelUpCost, summed -- lets the bulk level-up box show a live total as
 // you type a target, without a round trip per keystroke. POST /characters/:id/levelup computes
 // the real charge itself from the same formula; this is display-only.
+const LEVEL_COST = { a: 14.2, growth: 1.07 }; // mirrors game/tiers.js LEVEL_COST
+function levelUpCostOf(cls, lvl) {
+  const cost = Math.max(1, Math.round(LEVEL_COST.a * Math.pow(LEVEL_COST.growth, lvl)));
+  return cls === "Wark" ? Math.ceil(cost / 3) : cost;
+}
 function totalLevelUpCost(cls, fromLevel, toLevel) {
   let total = 0;
-  for (let lvl = fromLevel; lvl < toLevel; lvl++) total += cls === "Wark" ? Math.ceil(lvl / 3) : lvl;
+  for (let lvl = fromLevel; lvl < toLevel; lvl++) total += levelUpCostOf(cls, lvl);
   return total;
 }
 const KIT_UNLOCK_LEVELS = { slot2: 11, slot3: 21, slot4: 31, special: 41 };
@@ -3112,9 +3117,8 @@ function renderDashboard(user) {
         <rect x="80" y="176" width="160" height="12" fill="#38bdf8"/><text x="244" y="185" font-size="11" fill="var(--text)">200</text>
       </svg>
     ` }),
-    // "Leveling costs" table -- computed from the same rule the server charges (level L -> L+1 costs
-    // L tokens, so reaching N costs N(N-1)/2 in total), at every kit-unlock level plus a few
-    // milestones, up to MAX_CHARACTER_LEVEL.
+    // "Leveling costs" table -- computed from the same curve the server charges (levelUpCostOf, mirroring
+    // game/tiers.js), at every kit-unlock level plus a few milestones, up to MAX_CHARACTER_LEVEL.
     levelCosts: () => {
       const levels = [2, 5, 10, ...Object.values(KIT_UNLOCK_LEVELS), 51, 75, MAX_CHARACTER_LEVEL].sort((a, b) => a - b);
       const H = STRINGS.guide.levelCostHeaders;
@@ -3124,8 +3128,8 @@ function renderDashboard(user) {
           const unlock = STRINGS.guide.levelCostUnlocks[n];
           return el("tr", { class: unlock ? "unlock-row" : "" }, [
             el("td", {}, String(n)),
-            el("td", {}, STRINGS.guide.levelCostTokens(n - 1)),
-            el("td", {}, STRINGS.guide.levelCostTokens((n * (n - 1)) / 2)),
+            el("td", {}, STRINGS.guide.levelCostTokens(levelUpCostOf("Magic", n - 1))),
+            el("td", {}, STRINGS.guide.levelCostTokens(totalLevelUpCost("Magic", 1, n))),
             el("td", {}, unlock || ""),
           ]);
         })),
