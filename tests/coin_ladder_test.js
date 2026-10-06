@@ -5,6 +5,7 @@
 // token run's own yield -- the spec's locked rule. Requires the server to already be running on
 // :3001 (node index.js). Run: node tests/coin_ladder_test.js
 const { uid, testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun, get: dbGet } = require("../db.js");
 const { tokenCost, coinPayout, COIN_LADDERS } = require("../game/coinLadders.js");
 const { streakReward } = require("../game/ladderStreaks.js");
@@ -130,7 +131,7 @@ async function main() {
   check("All three coin ladders exist with distinct tokens", Object.keys(COIN_LADDERS).length === 3 && new Set(Object.values(COIN_LADDERS).map((d) => d.token)).size === 3);
 
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

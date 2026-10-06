@@ -3,6 +3,7 @@
 // campaign fight and then farms ladders for hours still has that fight -- listed under Campaign,
 // replayable, and offered on the Campaign screen. BASE=http://localhost:3011 node tests/history_test.js
 const { testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun, get: dbGet } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -64,7 +65,7 @@ async function main() {
 
   await call("POST", "/account/delete", { password: "password123" });
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

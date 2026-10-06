@@ -3,6 +3,7 @@
 // switching restores each team exactly. Requires the server already running on :3001
 // (node index.js). Run: node tests/teams_test.js
 const { uid, testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -120,7 +121,7 @@ async function main() {
   check("a saved team restores its own loadouts when activated", (await loadoutOf(a.id)) === changed);
 
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

@@ -3,6 +3,7 @@
 // Tier 10 boss completes the campaign. Requires the server already running on :3001
 // (node index.js). Run: node tests/boss_test.js
 const { uid, testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun, get: dbGet } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -69,7 +70,7 @@ async function main() {
   check("re-beating the Tier 10 boss keeps the FIRST clear time (one row, timestamp untouched)", firstClear10 && clears10.n === 1 && clears10.at === "2000-01-01 00:00:00", JSON.stringify(clears10));
 
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

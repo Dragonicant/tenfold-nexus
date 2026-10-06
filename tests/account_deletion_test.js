@@ -3,6 +3,7 @@
 // plus-real-DB-assertion treatment as market_test.js. Requires the server to already be running
 // on :3001 (node index.js). Run: node account_deletion_test.js
 const { uid, testName } = require("./testNames.js");
+require("./testAccounts.js"); // deletes this run's throwaway accounts when the run ends
 const { get, all, run } = require("../db.js");
 
 let passed = 0, failed = 0;

@@ -4,6 +4,7 @@
 // way a browser would call it. Requires the server to already be running on :3001 (node index.js).
 // Run: node market_test.js
 const { uid, testName } = require("./testNames.js");
+require("./testAccounts.js"); // deletes this run's throwaway accounts when the run ends
 const { run, get } = require("../db.js");
 
 let passed = 0, failed = 0;

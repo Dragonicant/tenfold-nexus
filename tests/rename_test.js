@@ -3,6 +3,7 @@
 //   ADMIN_TOKEN=<the server's token> BASE=http://localhost:3011 node tests/rename_test.js
 // Skips (and says so) if ADMIN_TOKEN isn't set.
 const { uid } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 
 const BASE = process.env.BASE || "http://localhost:3001";
 const ADMIN = process.env.ADMIN_TOKEN;
@@ -106,5 +107,5 @@ async function call(path, { token, admin, method = "GET", body } = {}) {
 
   for (const t of [victim.token, imp.token]) await call("/account/delete", { token: t, method: "POST", body: { password: pw } });
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(1); });
+  exitAfterCleanup(failed > 0 ? 1 : 0);
+})().catch((e) => { console.error(e); exitAfterCleanup(1); });

@@ -2,6 +2,7 @@
 // actual typing and clicking -- not calling internal functions directly. Requires the server to
 // already be running on :3001 (node index.js), or BASE. Run: BASE=http://localhost:3011 node tests/test_login_ui.js
 const { testName } = require("./testNames.js");
+require("./testAccounts.js"); // deletes this run's throwaway accounts when the run ends
 const fs = require("fs");
 const path = require("path");
 const { JSDOM } = require("jsdom");

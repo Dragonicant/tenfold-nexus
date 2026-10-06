@@ -3,6 +3,7 @@
 // slots/fallback-config), and a character's own rule-list save/validate. Requires the server to
 // already be running on :3001 (node index.js). Run: node tests/tactics_test.js
 const { uid, testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun } = require("../db.js");
 const { chooseTacticsAction } = require("../game/tactics.js");
 const { instantiateSide } = require("../game/battleEngine.js");
@@ -141,7 +142,7 @@ async function main() {
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

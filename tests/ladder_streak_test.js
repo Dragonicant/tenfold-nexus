@@ -10,6 +10,7 @@
 // deadline, live or not. Requires the server to already be running on :3001 (node index.js).
 // Run: node tests/ladder_streak_test.js
 const { uid, testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun, get: dbGet } = require("../db.js");
 const { TICK_INTERVAL_MS, BANK_PUSH_UNLOCK_LEVEL } = require("../game/ladderStreaks.js");
 
@@ -246,7 +247,7 @@ async function main() {
   check("The streak row is gone along with the account", dbGet("SELECT * FROM ladder_streaks WHERE user_id = ?", [deletionUser.id]) === undefined);
 
   console.log(`${passed} passed, ${failed} failed`);
-  process.exit(failed ? 1 : 0);
+  exitAfterCleanup(failed ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

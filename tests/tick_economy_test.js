@@ -6,6 +6,7 @@
 // ladder-streak-system-spec.md and game/ladderStreaks.js. Requires the server to already be
 // running on :3001 (node index.js). Run: node tests/tick_economy_test.js
 const { uid, testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun, get: dbGet } = require("../db.js");
 const { BANK_PUSH_UNLOCK_LEVEL } = require("../game/ladderStreaks.js");
 
@@ -100,7 +101,7 @@ async function main() {
   check("The old flat /ladder/:cls/attempt endpoint is gone (404), not left as an ungated loophole", oldLadder.status === 404, JSON.stringify(oldLadder.data));
 
   console.log(`${passed} passed, ${failed} failed`);
-  process.exit(failed ? 1 : 0);
+  exitAfterCleanup(failed ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

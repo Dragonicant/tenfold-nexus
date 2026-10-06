@@ -5,6 +5,7 @@
 // Requires the server already running (node index.js) on :3001, or on SECURITY_TEST_BASE if set.
 // Run: node tests/security_test.js
 const { uid, testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 
 let passed = 0, failed = 0;
 function check(name, cond, detail) {
@@ -240,7 +241,7 @@ async function main() {
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

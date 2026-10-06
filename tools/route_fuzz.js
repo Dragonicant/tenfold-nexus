@@ -5,6 +5,7 @@
 // non-text chat body). Admin, /dev and account deletion routes are skipped.
 //   BASE=http://localhost:3011 node tools/route_fuzz.js     (never point it at prod)
 const fs = require("fs");
+require("../tests/testAccounts.js"); // deletes this run's throwaway accounts when the run ends
 const BASE = process.env.BASE || "http://localhost:3001";
 const src = fs.readFileSync(require("path").join(__dirname, "..", "index.js"), "utf8");
 const routes = [...src.matchAll(/app\.(get|post|put|delete)\("([^"]+)"/g)].map((m) => ({ method: m[1].toUpperCase(), path: m[2] }))

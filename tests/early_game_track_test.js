@@ -3,6 +3,7 @@
 // teammate auto-grants, boss fight, and tier progression all behave as designed. Requires the
 // server to already be running on :3001 (node index.js). Run: node tests/early_game_track_test.js
 const { uid, testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { TRACK, TIER1_BOSS } = require("../game/earlyGameTrack.js");
 const { run: dbRun, get: dbGet } = require("../db.js");
 const STARTER_CLASS = { Magic: ["Water", "Fire", "Nature"], Melee: ["Slash", "Stab", "Smash"], Ranged: ["Bow", "LightCrossbow", "HeavyCrossbow"], Wark: ["Wark"] };
@@ -129,7 +130,7 @@ async function main() {
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

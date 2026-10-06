@@ -4,6 +4,7 @@
 // the rest of the game (ladders, coin ladders, duels, leaderboard, history, level cap) copes with a
 // player there. Requires a dev server: BASE=http://localhost:3011 node tests/ascension_test.js
 const { testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun, get: dbGet, all: dbAll } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -204,7 +205,7 @@ async function main() {
   check("every test account is deleted afterwards", made.every((x) => !dbGet("SELECT id FROM users WHERE id = ?", [x.id])));
 
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

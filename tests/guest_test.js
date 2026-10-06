@@ -2,6 +2,7 @@
 // against a running DEV server. Never point this at prod.
 //   BASE=http://localhost:3011 node tests/guest_test.js      (default http://localhost:3001)
 const { testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { get, run } = require("../db.js");
 
 const BASE = process.env.BASE || "http://localhost:3001";
@@ -119,5 +120,5 @@ async function newGuest() {
   await call("/account/delete", { token: oldRealAcct.token, method: "POST", body: { password: "password123" } });
 
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(1); });
+  exitAfterCleanup(failed > 0 ? 1 : 0);
+})().catch((e) => { console.error(e); exitAfterCleanup(1); });

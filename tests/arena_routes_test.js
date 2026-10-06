@@ -2,6 +2,7 @@
 // the team check, the leaderboard, and reading one's own fights/replays. Needs a dev server:
 // BASE=http://localhost:3011 node tests/arena_routes_test.js
 const { testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun, get: dbGet, all: dbAll } = require("../db.js");
 const { runFight } = require("../game/pvpLeague.js");
 const { CURRENT_RULES } = require("../game/scenario.js");
@@ -120,6 +121,6 @@ async function main() {
 
   await cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

@@ -6,6 +6,7 @@
 // DUEL_TEST_BASE if set.
 // Run: node tests/duel_test.js
 const { uid, testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { run: dbRun } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -190,7 +191,7 @@ async function main() {
   check("...and without it, the SAME level gap really does show the Level bonus (control)", allLines(normalBattle).some((line) => line.includes("Level x")), allLines(normalBattle).join(" | ").slice(0, 500));
 
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

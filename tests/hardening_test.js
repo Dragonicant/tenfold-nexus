@@ -9,6 +9,7 @@
 //   ADMIN_TOKEN=t PORT=3011 node index.js
 //   ADMIN_TOKEN=t HARDENING_TEST_BASE=http://localhost:3011 node tests/hardening_test.js
 const { uid } = require("./testNames.js");
+require("./testAccounts.js"); // deletes this run's throwaway accounts when the run ends
 const { get, all, run } = require("../db.js");
 
 const BASE = process.env.HARDENING_TEST_BASE || "http://localhost:3001";

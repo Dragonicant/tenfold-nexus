@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const { testName } = require("./testNames.js");
+const { exitAfterCleanup } = require("./testAccounts.js"); // deletes this run's throwaway accounts before exiting
 const { get: dbGet, run: dbRun } = require("../db.js");
 
 let passed = 0, failed = 0;
@@ -124,7 +125,7 @@ async function main() {
 
   await fetch(`${BASE}/account/delete`, { method: "POST", headers: H, body: JSON.stringify({ password: "password123" }) });
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitAfterCleanup(failed > 0 ? 1 : 0);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { console.error(e); exitAfterCleanup(1); });

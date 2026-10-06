@@ -3,6 +3,7 @@
 // battle row, reward balances). Requires the server to already be running on :3001 (node index.js).
 // Run: node manual_battle_test.js
 const { uid, testName } = require("./testNames.js");
+require("./testAccounts.js"); // deletes this run's throwaway accounts when the run ends
 const { run, get } = require("../db.js");
 const manualBattleModule = require("../game/manualBattle.js");
 
