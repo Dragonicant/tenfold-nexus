@@ -33,7 +33,7 @@ from class:
 
 | Class | Defense | Max Mana | Affinities |
 |---|---|---|---|
-| Magic | 95 | 200 | Water, Fire, Nature |
+| Magic | 93 | 200 | Water, Fire, Nature |
 | Melee | 110 | 50 | Slash, Stab, Smash |
 | Ranged | 100 | 100 | Bow, LightCrossbow, HeavyCrossbow |
 | Wark | 140 | 50 | Wark (only) |
@@ -116,7 +116,7 @@ triangle entirely (see Section 2).
 ### Affinity advantage -- 1.5x / 0.75x, symmetric
 
 (Battle rules 5. Before it the chart was 2.0x / 0.5x; battles fought under older rules replay with those numbers. Rules 5
-also retuned Magic's Defense (90 -> 95) and the Smash and Bow basics (140 -> 120, 90 -> 100).)
+also retuned Magic's Defense (90 -> 93) and the Smash and Bow basics (140 -> 120, 90 -> 100).)
 The 9 real affinities (everything except Wark) sit in their own chart, independent of class:
 
 | Attacking affinity | Is super-effective (1.5x) against |

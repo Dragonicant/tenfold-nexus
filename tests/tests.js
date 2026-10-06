@@ -96,8 +96,8 @@ function test_pestilent_shot_blocks_own_lifesteal() {
   const pest = { id: "pestilent_shot", power: 80, effect: "pestilent_shot", isBasic: false };
   const natureBasic = { id: "basic_own", power: 80, speedMod: 0, tag: "lifesteal_pct", tagValue: 0.5, isBasic: true, aff: "Nature" };
   const r = resolveTurnHarness(L, R, pest, natureBasic, 1);
-  // 500 minus Pestilent Shot's hit and nothing healed back; Magic Defense is 95 since battle rules 5 (278 at 90).
-  check("Pestilent Shot blocks target's own same-turn lifesteal", r.right.hp === 289, `hp=${r.right.hp} expected 289`);
+  // 500 minus Pestilent Shot's hit and nothing healed back; Magic Defense is 93 since battle rules 5 (278 at 90).
+  check("Pestilent Shot blocks target's own same-turn lifesteal", r.right.hp === 285, `hp=${r.right.hp} expected 285`);
 }
 
 function test_heal_other_casting_free_but_landing_blockable() {

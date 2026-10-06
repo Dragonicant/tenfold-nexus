@@ -6,7 +6,8 @@
 // ============================================================
 
 const CLASSES = {
-  Magic: { defense: 95, maxMana: 200, affinities: ["Water", "Fire", "Nature"] }, // 90 before battle rules 5 (tools/balance_search.js; 100 balanced better but made the tutorial's Wark-vs-Nature fight unwinnable)
+  Magic: { defense: 93, maxMana: 200, affinities: ["Water", "Fire", "Nature"] }, // 90 before battle rules 5 (tools/balance_search.js). Above ~93.7 the
+  // LightCrossbow starter's tutorial fight vs Water stops being a 3-hit knockout and becomes unwinnable (tests/tutorial_winnable_test.js).
   Melee: { defense: 110, maxMana: 50, affinities: ["Slash", "Stab", "Smash"] },
   Ranged: { defense: 100, maxMana: 100, affinities: ["Bow", "LightCrossbow", "HeavyCrossbow"] },
   // Defense 140, not the original 120 -- see EARLY_GAME_TRACK_DESIGN.md, paired with the Wark

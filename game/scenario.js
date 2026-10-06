@@ -109,7 +109,7 @@ function teamWinner(teamL, teamR) {
 //      rules 1-3 skipped every end-of-turn effect on that turn.
 //   5: the affinity chart's multipliers are 1.5x (favoured) / 0.75x (resisted), down from 2x / 0.5x (harness.js
 //      affinityMult; tools/se_report.md), and a balance pass: Smash Crush 140 -> 120 and Bow Quick Shot
-//      90 -> 100 Power, Magic Defense 90 -> 95 (tools/balance_search.js).
+//      90 -> 100 Power, Magic Defense 90 -> 93 (tools/balance_search.js).
 const CURRENT_RULES = 5;
 const VOLATILE_STATUS_KEYS = [
   "chilled", "slowActive", "hamstrungActive", "grappleActive", // debuffs
