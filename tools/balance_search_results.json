@@ -1,0 +1,3782 @@
+[
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 44.2,
+   "Fire": 40.1,
+   "Nature": 40.4,
+   "Slash": 53.7,
+   "Stab": 54,
+   "Smash": 62.4,
+   "Bow": 48.4,
+   "LightCrossbow": 49.4,
+   "HeavyCrossbow": 54.3,
+   "Wark": 49.8
+  },
+  "basic": {
+   "Water": 44.9,
+   "Fire": 41.9,
+   "Nature": 39.6,
+   "Slash": 52.1,
+   "Stab": 48.8,
+   "Smash": 63.3,
+   "Bow": 40.5,
+   "LightCrossbow": 50,
+   "HeavyCrossbow": 55.5,
+   "Wark": 63.4
+  },
+  "worst": 12.899999999999999,
+  "rms": 7.404717483539187
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 45.7,
+   "Fire": 46.2,
+   "Nature": 39.2,
+   "Slash": 54,
+   "Stab": 55.8,
+   "Smash": 62,
+   "Bow": 47.7,
+   "LightCrossbow": 49,
+   "HeavyCrossbow": 54.7,
+   "Wark": 49.1
+  },
+  "basic": {
+   "Water": 43.6,
+   "Fire": 54.9,
+   "Nature": 40.6,
+   "Slash": 49.7,
+   "Stab": 49.1,
+   "Smash": 62.2,
+   "Bow": 38.6,
+   "LightCrossbow": 49.3,
+   "HeavyCrossbow": 53.9,
+   "Wark": 59
+  },
+  "worst": 12.100000000000001,
+  "rms": 6.690356903197259
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 42.4,
+   "Fire": 39.7,
+   "Nature": 44.3,
+   "Slash": 53,
+   "Stab": 55.1,
+   "Smash": 63.8,
+   "Bow": 47.7,
+   "LightCrossbow": 48.5,
+   "HeavyCrossbow": 53.6,
+   "Wark": 51.3
+  },
+  "basic": {
+   "Water": 43.6,
+   "Fire": 43.6,
+   "Nature": 47.6,
+   "Slash": 50.8,
+   "Stab": 46.2,
+   "Smash": 64.4,
+   "Bow": 41.9,
+   "LightCrossbow": 49.7,
+   "HeavyCrossbow": 55,
+   "Wark": 59.1
+  },
+  "worst": 14.100000000000001,
+  "rms": 6.808766789383894
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 42.6,
+   "Fire": 45.7,
+   "Nature": 44.6,
+   "Slash": 52.1,
+   "Stab": 53,
+   "Smash": 61.7,
+   "Bow": 48.6,
+   "LightCrossbow": 50.4,
+   "HeavyCrossbow": 52.5,
+   "Wark": 45.7
+  },
+  "basic": {
+   "Water": 44.7,
+   "Fire": 53.9,
+   "Nature": 47.4,
+   "Slash": 47.9,
+   "Stab": 45.9,
+   "Smash": 62.5,
+   "Bow": 39.6,
+   "LightCrossbow": 49.9,
+   "HeavyCrossbow": 53.3,
+   "Wark": 54.8
+  },
+  "worst": 12.100000000000001,
+  "rms": 5.683579165602793
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 42.5,
+   "Fire": 40.7,
+   "Nature": 53.3,
+   "Slash": 49.5,
+   "Stab": 52.5,
+   "Smash": 64.2,
+   "Bow": 49.4,
+   "LightCrossbow": 47.3,
+   "HeavyCrossbow": 52.9,
+   "Wark": 47
+  },
+  "basic": {
+   "Water": 43.9,
+   "Fire": 43,
+   "Nature": 54.7,
+   "Slash": 49.8,
+   "Stab": 46.7,
+   "Smash": 64.3,
+   "Bow": 40.3,
+   "LightCrossbow": 47.3,
+   "HeavyCrossbow": 55.3,
+   "Wark": 57
+  },
+  "worst": 14.25,
+  "rms": 6.653051215941974
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 44.7,
+   "Fire": 47.5,
+   "Nature": 50,
+   "Slash": 50.1,
+   "Stab": 52.3,
+   "Smash": 61.7,
+   "Bow": 47.9,
+   "LightCrossbow": 49.1,
+   "HeavyCrossbow": 52.3,
+   "Wark": 45.7
+  },
+  "basic": {
+   "Water": 43.6,
+   "Fire": 55.1,
+   "Nature": 54.2,
+   "Slash": 47.4,
+   "Stab": 47.6,
+   "Smash": 62.2,
+   "Bow": 40.4,
+   "LightCrossbow": 46.9,
+   "HeavyCrossbow": 52.7,
+   "Wark": 51.1
+  },
+  "worst": 11.950000000000003,
+  "rms": 5.251063041833473
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 51,
+   "Fire": 46.7,
+   "Nature": 44.7,
+   "Slash": 52,
+   "Stab": 51.9,
+   "Smash": 60.3,
+   "Bow": 46.2,
+   "LightCrossbow": 48.1,
+   "HeavyCrossbow": 52.9,
+   "Wark": 45
+  },
+  "basic": {
+   "Water": 51.9,
+   "Fire": 50.7,
+   "Nature": 47.9,
+   "Slash": 50,
+   "Stab": 45.1,
+   "Smash": 61.6,
+   "Bow": 38.6,
+   "LightCrossbow": 47.2,
+   "HeavyCrossbow": 55,
+   "Wark": 56
+  },
+  "worst": 10.95,
+  "rms": 5.289019940376985
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 50.4,
+   "Fire": 52.7,
+   "Nature": 43.8,
+   "Slash": 51.1,
+   "Stab": 52.6,
+   "Smash": 58.7,
+   "Bow": 44.4,
+   "LightCrossbow": 48.2,
+   "HeavyCrossbow": 52.6,
+   "Wark": 41.7
+  },
+  "basic": {
+   "Water": 50.5,
+   "Fire": 62.2,
+   "Nature": 47.6,
+   "Slash": 49.6,
+   "Stab": 44.7,
+   "Smash": 59.3,
+   "Bow": 33.9,
+   "LightCrossbow": 47.2,
+   "HeavyCrossbow": 52.9,
+   "Wark": 50.7
+  },
+  "worst": 12.400000000000002,
+  "rms": 6.141502892394184
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 49.7,
+   "Fire": 45.8,
+   "Nature": 49.6,
+   "Slash": 53.3,
+   "Stab": 52.4,
+   "Smash": 60.9,
+   "Bow": 47.8,
+   "LightCrossbow": 46.7,
+   "HeavyCrossbow": 51.9,
+   "Wark": 44.1
+  },
+  "basic": {
+   "Water": 51,
+   "Fire": 51.1,
+   "Nature": 55.2,
+   "Slash": 46.7,
+   "Stab": 45.5,
+   "Smash": 59.7,
+   "Bow": 38.2,
+   "LightCrossbow": 47,
+   "HeavyCrossbow": 54.8,
+   "Wark": 51.7
+  },
+  "worst": 11.349999999999998,
+  "rms": 5.144008576198293
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 50.3,
+   "Fire": 54.7,
+   "Nature": 47.8,
+   "Slash": 51.7,
+   "Stab": 53.9,
+   "Smash": 58.6,
+   "Bow": 45.2,
+   "LightCrossbow": 47.2,
+   "HeavyCrossbow": 52.8,
+   "Wark": 43
+  },
+  "basic": {
+   "Water": 52.8,
+   "Fire": 62.2,
+   "Nature": 54.4,
+   "Slash": 46.5,
+   "Stab": 45,
+   "Smash": 59.1,
+   "Bow": 34.4,
+   "LightCrossbow": 46.3,
+   "HeavyCrossbow": 52,
+   "Wark": 48.4
+  },
+  "worst": 12.100000000000001,
+  "rms": 6.014451839492088
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 47.9,
+   "Fire": 46.7,
+   "Nature": 56.3,
+   "Slash": 49.5,
+   "Stab": 51.6,
+   "Smash": 61.9,
+   "Bow": 46.9,
+   "LightCrossbow": 44,
+   "HeavyCrossbow": 51.1,
+   "Wark": 42.3
+  },
+  "basic": {
+   "Water": 52.3,
+   "Fire": 49.9,
+   "Nature": 59.9,
+   "Slash": 46.7,
+   "Stab": 45,
+   "Smash": 60.5,
+   "Bow": 37.6,
+   "LightCrossbow": 42.6,
+   "HeavyCrossbow": 52.7,
+   "Wark": 49.7
+  },
+  "worst": 12.149999999999999,
+  "rms": 6.17452152637259
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 47.6,
+   "Fire": 52.9,
+   "Nature": 54.9,
+   "Slash": 51.1,
+   "Stab": 51.6,
+   "Smash": 58.1,
+   "Bow": 45.8,
+   "LightCrossbow": 44.4,
+   "HeavyCrossbow": 51.3,
+   "Wark": 40.9
+  },
+  "basic": {
+   "Water": 51,
+   "Fire": 62.4,
+   "Nature": 61.1,
+   "Slash": 45.7,
+   "Stab": 45,
+   "Smash": 58.6,
+   "Bow": 34.3,
+   "LightCrossbow": 42.1,
+   "HeavyCrossbow": 51.3,
+   "Wark": 45.8
+  },
+  "worst": 12.400000000000002,
+  "rms": 6.708274081120094
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 54,
+   "Fire": 53.6,
+   "Nature": 48.4,
+   "Slash": 50.6,
+   "Stab": 52.5,
+   "Smash": 58.4,
+   "Bow": 42.7,
+   "LightCrossbow": 46.2,
+   "HeavyCrossbow": 52.5,
+   "Wark": 39.9
+  },
+  "basic": {
+   "Water": 61.8,
+   "Fire": 59.3,
+   "Nature": 54.1,
+   "Slash": 46.9,
+   "Stab": 44.2,
+   "Smash": 59.4,
+   "Bow": 31.5,
+   "LightCrossbow": 40.7,
+   "HeavyCrossbow": 54.3,
+   "Wark": 45.5
+  },
+  "worst": 14.3,
+  "rms": 7.25479033445931
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 55.6,
+   "Fire": 60.4,
+   "Nature": 49.2,
+   "Slash": 49.9,
+   "Stab": 51.1,
+   "Smash": 56.6,
+   "Bow": 42,
+   "LightCrossbow": 44.8,
+   "HeavyCrossbow": 51.3,
+   "Wark": 40.9
+  },
+  "basic": {
+   "Water": 60.5,
+   "Fire": 67.3,
+   "Nature": 55,
+   "Slash": 46.1,
+   "Stab": 43.6,
+   "Smash": 57.6,
+   "Bow": 29.6,
+   "LightCrossbow": 42.6,
+   "HeavyCrossbow": 52.8,
+   "Wark": 43.7
+  },
+  "worst": 15.399999999999999,
+  "rms": 8.166590314678025
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 55,
+   "Fire": 53.6,
+   "Nature": 50.8,
+   "Slash": 50.3,
+   "Stab": 51.6,
+   "Smash": 58.8,
+   "Bow": 42.8,
+   "LightCrossbow": 42.7,
+   "HeavyCrossbow": 52.6,
+   "Wark": 42.4
+  },
+  "basic": {
+   "Water": 61.4,
+   "Fire": 59.9,
+   "Nature": 62.6,
+   "Slash": 45.9,
+   "Stab": 43.3,
+   "Smash": 59.6,
+   "Bow": 32.9,
+   "LightCrossbow": 37.5,
+   "HeavyCrossbow": 52.4,
+   "Wark": 41.1
+  },
+  "worst": 12.95,
+  "rms": 7.867094237337401
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 54.6,
+   "Fire": 59.4,
+   "Nature": 51.6,
+   "Slash": 48.3,
+   "Stab": 52.7,
+   "Smash": 56.6,
+   "Bow": 43,
+   "LightCrossbow": 44.4,
+   "HeavyCrossbow": 50.7,
+   "Wark": 42.3
+  },
+  "basic": {
+   "Water": 62.1,
+   "Fire": 67.3,
+   "Nature": 63.6,
+   "Slash": 46.3,
+   "Stab": 43.6,
+   "Smash": 58.7,
+   "Bow": 29.2,
+   "LightCrossbow": 36.6,
+   "HeavyCrossbow": 50.4,
+   "Wark": 42.8
+  },
+  "worst": 15.1,
+  "rms": 8.734769588267628
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 53.6,
+   "Fire": 53.2,
+   "Nature": 61.7,
+   "Slash": 49,
+   "Stab": 52.7,
+   "Smash": 57.2,
+   "Bow": 42.1,
+   "LightCrossbow": 42.1,
+   "HeavyCrossbow": 50.4,
+   "Wark": 41.8
+  },
+  "basic": {
+   "Water": 61.6,
+   "Fire": 58.9,
+   "Nature": 69.9,
+   "Slash": 45.8,
+   "Stab": 44.2,
+   "Smash": 58.8,
+   "Bow": 31.5,
+   "LightCrossbow": 35.3,
+   "HeavyCrossbow": 49.9,
+   "Wark": 41.1
+  },
+  "worst": 15.800000000000004,
+  "rms": 9.07635377848048
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 53.5,
+   "Fire": 58.6,
+   "Nature": 58.1,
+   "Slash": 48,
+   "Stab": 50.9,
+   "Smash": 55.3,
+   "Bow": 42,
+   "LightCrossbow": 41.1,
+   "HeavyCrossbow": 50.3,
+   "Wark": 41.7
+  },
+  "basic": {
+   "Water": 61.7,
+   "Fire": 68.2,
+   "Nature": 69.2,
+   "Slash": 45.8,
+   "Stab": 44.4,
+   "Smash": 57.1,
+   "Bow": 29.3,
+   "LightCrossbow": 35.1,
+   "HeavyCrossbow": 48,
+   "Wark": 39.9
+  },
+  "worst": 14.799999999999999,
+  "rms": 9.655210702332173
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 45.6,
+   "Fire": 41.9,
+   "Nature": 40.3,
+   "Slash": 55.1,
+   "Stab": 52.4,
+   "Smash": 59.9,
+   "Bow": 48.8,
+   "LightCrossbow": 50,
+   "HeavyCrossbow": 54.5,
+   "Wark": 49.1
+  },
+  "basic": {
+   "Water": 44.1,
+   "Fire": 45.3,
+   "Nature": 40,
+   "Slash": 52.4,
+   "Stab": 48.6,
+   "Smash": 59.4,
+   "Bow": 40.1,
+   "LightCrossbow": 49.3,
+   "HeavyCrossbow": 54.7,
+   "Wark": 63.9
+  },
+  "worst": 11.899999999999999,
+  "rms": 6.642346647827676
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 46.3,
+   "Fire": 48,
+   "Nature": 39.6,
+   "Slash": 52.1,
+   "Stab": 54,
+   "Smash": 57,
+   "Bow": 48.1,
+   "LightCrossbow": 49.3,
+   "HeavyCrossbow": 55,
+   "Wark": 48.4
+  },
+  "basic": {
+   "Water": 46.3,
+   "Fire": 55.1,
+   "Nature": 40.7,
+   "Slash": 49.6,
+   "Stab": 48.7,
+   "Smash": 57.2,
+   "Bow": 39.9,
+   "LightCrossbow": 49.7,
+   "HeavyCrossbow": 53.7,
+   "Wark": 61.2
+  },
+  "worst": 10.8,
+  "rms": 5.626455479216348
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 44.4,
+   "Fire": 41.6,
+   "Nature": 45.1,
+   "Slash": 53.3,
+   "Stab": 52,
+   "Smash": 59.8,
+   "Bow": 48.3,
+   "LightCrossbow": 49.6,
+   "HeavyCrossbow": 54.3,
+   "Wark": 53.5
+  },
+  "basic": {
+   "Water": 44.9,
+   "Fire": 46,
+   "Nature": 48.2,
+   "Slash": 49.6,
+   "Stab": 47,
+   "Smash": 59.9,
+   "Bow": 41.4,
+   "LightCrossbow": 48.8,
+   "HeavyCrossbow": 54.8,
+   "Wark": 59.4
+  },
+  "worst": 9.849999999999998,
+  "rms": 5.513331450193141
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 44,
+   "Fire": 47.6,
+   "Nature": 44.4,
+   "Slash": 52.3,
+   "Stab": 52.4,
+   "Smash": 56,
+   "Bow": 49.1,
+   "LightCrossbow": 48.4,
+   "HeavyCrossbow": 54.9,
+   "Wark": 49.8
+  },
+  "basic": {
+   "Water": 42.4,
+   "Fire": 55.7,
+   "Nature": 47.1,
+   "Slash": 48.5,
+   "Stab": 46.9,
+   "Smash": 58.1,
+   "Bow": 39,
+   "LightCrossbow": 48.4,
+   "HeavyCrossbow": 53.2,
+   "Wark": 55.8
+  },
+  "worst": 8.5,
+  "rms": 4.851614424535621
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 44.1,
+   "Fire": 41.4,
+   "Nature": 52.2,
+   "Slash": 52.1,
+   "Stab": 51.7,
+   "Smash": 58.8,
+   "Bow": 48,
+   "LightCrossbow": 47.4,
+   "HeavyCrossbow": 53.5,
+   "Wark": 48.7
+  },
+  "basic": {
+   "Water": 44.5,
+   "Fire": 46.6,
+   "Nature": 53.5,
+   "Slash": 49.3,
+   "Stab": 46.4,
+   "Smash": 59.7,
+   "Bow": 40.8,
+   "LightCrossbow": 47.9,
+   "HeavyCrossbow": 55.8,
+   "Wark": 56.4
+  },
+  "worst": 9.25,
+  "rms": 5.212943152528068
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 45.4,
+   "Fire": 47.9,
+   "Nature": 51.3,
+   "Slash": 51.8,
+   "Stab": 51.6,
+   "Smash": 57,
+   "Bow": 48.8,
+   "LightCrossbow": 47.7,
+   "HeavyCrossbow": 54.1,
+   "Wark": 48.9
+  },
+  "basic": {
+   "Water": 44.6,
+   "Fire": 56.5,
+   "Nature": 53.6,
+   "Slash": 47.7,
+   "Stab": 46.8,
+   "Smash": 58,
+   "Bow": 38.2,
+   "LightCrossbow": 46.6,
+   "HeavyCrossbow": 54.2,
+   "Wark": 52.8
+  },
+  "worst": 9.399999999999999,
+  "rms": 4.550337549744152
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 50.3,
+   "Fire": 50.5,
+   "Nature": 45.2,
+   "Slash": 51.8,
+   "Stab": 52,
+   "Smash": 57.1,
+   "Bow": 45.4,
+   "LightCrossbow": 49.6,
+   "HeavyCrossbow": 54.3,
+   "Wark": 46.5
+  },
+  "basic": {
+   "Water": 51.9,
+   "Fire": 51.9,
+   "Nature": 47,
+   "Slash": 49.9,
+   "Stab": 46.6,
+   "Smash": 57.6,
+   "Bow": 38.7,
+   "LightCrossbow": 47.4,
+   "HeavyCrossbow": 55.3,
+   "Wark": 55.8
+  },
+  "worst": 9.2,
+  "rms": 4.477987314638586
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 53,
+   "Fire": 55,
+   "Nature": 44.8,
+   "Slash": 50.9,
+   "Stab": 51.6,
+   "Smash": 54.7,
+   "Bow": 44.9,
+   "LightCrossbow": 47.7,
+   "HeavyCrossbow": 52.7,
+   "Wark": 43.9
+  },
+  "basic": {
+   "Water": 54.3,
+   "Fire": 63.9,
+   "Nature": 47.6,
+   "Slash": 49.3,
+   "Stab": 45.7,
+   "Smash": 57.3,
+   "Bow": 34.5,
+   "LightCrossbow": 47.1,
+   "HeavyCrossbow": 52.9,
+   "Wark": 52.6
+  },
+  "worst": 10.8,
+  "rms": 5.734404352135533
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 49.9,
+   "Fire": 49.3,
+   "Nature": 47.7,
+   "Slash": 51.6,
+   "Stab": 51.6,
+   "Smash": 56.1,
+   "Bow": 46.5,
+   "LightCrossbow": 47.1,
+   "HeavyCrossbow": 52.9,
+   "Wark": 45.1
+  },
+  "basic": {
+   "Water": 52.7,
+   "Fire": 51.6,
+   "Nature": 54.2,
+   "Slash": 46.7,
+   "Stab": 44.9,
+   "Smash": 57.8,
+   "Bow": 38.4,
+   "LightCrossbow": 45.3,
+   "HeavyCrossbow": 54.7,
+   "Wark": 53.6
+  },
+  "worst": 8.850000000000001,
+  "rms": 4.405424187335251
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 51.6,
+   "Fire": 54.3,
+   "Nature": 47.3,
+   "Slash": 50.5,
+   "Stab": 51.6,
+   "Smash": 54.6,
+   "Bow": 44.8,
+   "LightCrossbow": 47.9,
+   "HeavyCrossbow": 52.9,
+   "Wark": 43.1
+  },
+  "basic": {
+   "Water": 50.5,
+   "Fire": 63.5,
+   "Nature": 54.2,
+   "Slash": 46.7,
+   "Stab": 45.8,
+   "Smash": 56.2,
+   "Bow": 34.2,
+   "LightCrossbow": 46.3,
+   "HeavyCrossbow": 52.9,
+   "Wark": 47.9
+  },
+  "worst": 11.349999999999998,
+  "rms": 5.554666849552772
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 49.9,
+   "Fire": 50.7,
+   "Nature": 56.1,
+   "Slash": 49.2,
+   "Stab": 50.1,
+   "Smash": 56.3,
+   "Bow": 46.2,
+   "LightCrossbow": 44.8,
+   "HeavyCrossbow": 51.6,
+   "Wark": 41.9
+  },
+  "basic": {
+   "Water": 52.1,
+   "Fire": 52.5,
+   "Nature": 61,
+   "Slash": 46.9,
+   "Stab": 44.9,
+   "Smash": 57.6,
+   "Bow": 38.3,
+   "LightCrossbow": 43,
+   "HeavyCrossbow": 54.3,
+   "Wark": 50.7
+  },
+  "worst": 9.900000000000002,
+  "rms": 5.444594024655274
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 48.7,
+   "Fire": 55.7,
+   "Nature": 54.1,
+   "Slash": 50.4,
+   "Stab": 52.4,
+   "Smash": 55.6,
+   "Bow": 44.2,
+   "LightCrossbow": 46,
+   "HeavyCrossbow": 50.5,
+   "Wark": 42.3
+  },
+  "basic": {
+   "Water": 50.7,
+   "Fire": 64.4,
+   "Nature": 61.6,
+   "Slash": 46.6,
+   "Stab": 45,
+   "Smash": 57,
+   "Bow": 35,
+   "LightCrossbow": 42,
+   "HeavyCrossbow": 51.5,
+   "Wark": 46.2
+  },
+  "worst": 11.350000000000001,
+  "rms": 6.504465062464831
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 55,
+   "Fire": 54.5,
+   "Nature": 49,
+   "Slash": 49.4,
+   "Stab": 50.7,
+   "Smash": 55.5,
+   "Bow": 43,
+   "LightCrossbow": 46.7,
+   "HeavyCrossbow": 53.1,
+   "Wark": 43.7
+  },
+  "basic": {
+   "Water": 63.7,
+   "Fire": 61.1,
+   "Nature": 55,
+   "Slash": 46.3,
+   "Stab": 44.1,
+   "Smash": 54.8,
+   "Bow": 33.1,
+   "LightCrossbow": 41.6,
+   "HeavyCrossbow": 55.7,
+   "Wark": 46.1
+  },
+  "worst": 11.95,
+  "rms": 6.663151252974848
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 55.1,
+   "Fire": 58.1,
+   "Nature": 48,
+   "Slash": 49,
+   "Stab": 49.5,
+   "Smash": 54.1,
+   "Bow": 41.7,
+   "LightCrossbow": 46.1,
+   "HeavyCrossbow": 53,
+   "Wark": 42
+  },
+  "basic": {
+   "Water": 62.2,
+   "Fire": 66.7,
+   "Nature": 53.6,
+   "Slash": 46.1,
+   "Stab": 44,
+   "Smash": 55,
+   "Bow": 29.9,
+   "LightCrossbow": 43.3,
+   "HeavyCrossbow": 51.7,
+   "Wark": 43.3
+  },
+  "worst": 14.2,
+  "rms": 7.635661797459306
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 54.6,
+   "Fire": 53.8,
+   "Nature": 52.3,
+   "Slash": 51,
+   "Stab": 51.1,
+   "Smash": 56.2,
+   "Bow": 44.9,
+   "LightCrossbow": 43,
+   "HeavyCrossbow": 52,
+   "Wark": 42.8
+  },
+  "basic": {
+   "Water": 65,
+   "Fire": 61.3,
+   "Nature": 63,
+   "Slash": 47.1,
+   "Stab": 44.8,
+   "Smash": 55.7,
+   "Bow": 32.2,
+   "LightCrossbow": 36.7,
+   "HeavyCrossbow": 52.1,
+   "Wark": 43.9
+  },
+  "worst": 12.5,
+  "rms": 7.607543196580024
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 55.3,
+   "Fire": 59.2,
+   "Nature": 51.4,
+   "Slash": 47.7,
+   "Stab": 50.5,
+   "Smash": 54,
+   "Bow": 42.8,
+   "LightCrossbow": 44,
+   "HeavyCrossbow": 52.8,
+   "Wark": 43.7
+  },
+  "basic": {
+   "Water": 64.1,
+   "Fire": 67.6,
+   "Nature": 63.9,
+   "Slash": 46.4,
+   "Stab": 44.7,
+   "Smash": 56.1,
+   "Bow": 30.1,
+   "LightCrossbow": 38,
+   "HeavyCrossbow": 51,
+   "Wark": 42.9
+  },
+  "worst": 14.55,
+  "rms": 8.461230374595907
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 54.1,
+   "Fire": 55.1,
+   "Nature": 61.4,
+   "Slash": 48.3,
+   "Stab": 50.5,
+   "Smash": 56.2,
+   "Bow": 42.7,
+   "LightCrossbow": 42.1,
+   "HeavyCrossbow": 49.1,
+   "Wark": 41.8
+  },
+  "basic": {
+   "Water": 63.1,
+   "Fire": 62.1,
+   "Nature": 69.1,
+   "Slash": 46.4,
+   "Stab": 43.2,
+   "Smash": 55.9,
+   "Bow": 31.7,
+   "LightCrossbow": 35.5,
+   "HeavyCrossbow": 49.6,
+   "Wark": 44.2
+  },
+  "worst": 15.249999999999996,
+  "rms": 8.976696249148961
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 55.6,
+   "Fire": 59.8,
+   "Nature": 59.1,
+   "Slash": 48.9,
+   "Stab": 50.1,
+   "Smash": 54.7,
+   "Bow": 42.4,
+   "LightCrossbow": 42.7,
+   "HeavyCrossbow": 50.7,
+   "Wark": 40.7
+  },
+  "basic": {
+   "Water": 62.3,
+   "Fire": 67.6,
+   "Nature": 68.9,
+   "Slash": 46.8,
+   "Stab": 43.9,
+   "Smash": 55.3,
+   "Bow": 29.5,
+   "LightCrossbow": 36.1,
+   "HeavyCrossbow": 48,
+   "Wark": 42.3
+  },
+  "worst": 15.149999999999999,
+  "rms": 9.550702582515337
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 46.2,
+   "Fire": 45.2,
+   "Nature": 40.9,
+   "Slash": 53.7,
+   "Stab": 53.1,
+   "Smash": 54.7,
+   "Bow": 49,
+   "LightCrossbow": 50.1,
+   "HeavyCrossbow": 53.7,
+   "Wark": 53.8
+  },
+  "basic": {
+   "Water": 44.8,
+   "Fire": 46.3,
+   "Nature": 40.6,
+   "Slash": 51,
+   "Stab": 48.3,
+   "Smash": 52.4,
+   "Bow": 41.3,
+   "LightCrossbow": 52.6,
+   "HeavyCrossbow": 54.4,
+   "Wark": 66.3
+  },
+  "worst": 12.7,
+  "rms": 5.764448163074867
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 46.4,
+   "Fire": 48.6,
+   "Nature": 40.6,
+   "Slash": 53.9,
+   "Stab": 54.6,
+   "Smash": 52.1,
+   "Bow": 48.6,
+   "LightCrossbow": 51,
+   "HeavyCrossbow": 52.1,
+   "Wark": 52.4
+  },
+  "basic": {
+   "Water": 44.4,
+   "Fire": 56.1,
+   "Nature": 39.5,
+   "Slash": 50.4,
+   "Stab": 49.4,
+   "Smash": 51,
+   "Bow": 39.9,
+   "LightCrossbow": 52.1,
+   "HeavyCrossbow": 53.9,
+   "Wark": 63.7
+  },
+  "worst": 11.55,
+  "rms": 5.481145208569265
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 46.3,
+   "Fire": 42.6,
+   "Nature": 44.7,
+   "Slash": 54.3,
+   "Stab": 52.1,
+   "Smash": 53.6,
+   "Bow": 48.2,
+   "LightCrossbow": 49.9,
+   "HeavyCrossbow": 53.7,
+   "Wark": 52.1
+  },
+  "basic": {
+   "Water": 45.2,
+   "Fire": 46.3,
+   "Nature": 47.5,
+   "Slash": 51,
+   "Stab": 47.9,
+   "Smash": 52.3,
+   "Bow": 40.1,
+   "LightCrossbow": 52.1,
+   "HeavyCrossbow": 54.8,
+   "Wark": 64.1
+  },
+  "worst": 10.749999999999996,
+  "rms": 5.034430303218704
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 47.7,
+   "Fire": 47.5,
+   "Nature": 45.3,
+   "Slash": 53.5,
+   "Stab": 52.5,
+   "Smash": 52.4,
+   "Bow": 49,
+   "LightCrossbow": 49.6,
+   "HeavyCrossbow": 54.1,
+   "Wark": 51.5
+  },
+  "basic": {
+   "Water": 46.1,
+   "Fire": 57.2,
+   "Nature": 48.1,
+   "Slash": 48.7,
+   "Stab": 46.1,
+   "Smash": 50.6,
+   "Bow": 38.8,
+   "LightCrossbow": 51.6,
+   "HeavyCrossbow": 53.2,
+   "Wark": 58.7
+  },
+  "worst": 7.950000000000003,
+  "rms": 4.144452181103664
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 44.5,
+   "Fire": 43.6,
+   "Nature": 53.4,
+   "Slash": 52.9,
+   "Stab": 50.9,
+   "Smash": 53.4,
+   "Bow": 47.1,
+   "LightCrossbow": 48.4,
+   "HeavyCrossbow": 53.9,
+   "Wark": 51.1
+  },
+  "basic": {
+   "Water": 45.6,
+   "Fire": 47.3,
+   "Nature": 53.9,
+   "Slash": 48.4,
+   "Stab": 46.8,
+   "Smash": 51.1,
+   "Bow": 39.9,
+   "LightCrossbow": 51.5,
+   "HeavyCrossbow": 55.9,
+   "Wark": 61.1
+  },
+  "worst": 8.75,
+  "rms": 4.629520976941693
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 44.9,
+   "Fire": 48.8,
+   "Nature": 50.9,
+   "Slash": 51.5,
+   "Stab": 49.2,
+   "Smash": 52.1,
+   "Bow": 49.4,
+   "LightCrossbow": 50.1,
+   "HeavyCrossbow": 52.7,
+   "Wark": 49.1
+  },
+  "basic": {
+   "Water": 44.9,
+   "Fire": 57.2,
+   "Nature": 54,
+   "Slash": 46.7,
+   "Stab": 47.4,
+   "Smash": 50.9,
+   "Bow": 40.1,
+   "LightCrossbow": 51.1,
+   "HeavyCrossbow": 53.9,
+   "Wark": 55.4
+  },
+  "worst": 7.5,
+  "rms": 3.578494309704473
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 52.4,
+   "Fire": 50.4,
+   "Nature": 43.8,
+   "Slash": 53.7,
+   "Stab": 53,
+   "Smash": 52,
+   "Bow": 47.7,
+   "LightCrossbow": 49.3,
+   "HeavyCrossbow": 54.5,
+   "Wark": 48
+  },
+  "basic": {
+   "Water": 52.7,
+   "Fire": 53.8,
+   "Nature": 47.5,
+   "Slash": 49.4,
+   "Stab": 45.9,
+   "Smash": 49,
+   "Bow": 38.3,
+   "LightCrossbow": 50,
+   "HeavyCrossbow": 54.3,
+   "Wark": 58.4
+  },
+  "worst": 8.950000000000003,
+  "rms": 4.197766394620798
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 52.4,
+   "Fire": 56,
+   "Nature": 43.6,
+   "Slash": 51.6,
+   "Stab": 51.7,
+   "Smash": 52.3,
+   "Bow": 44,
+   "LightCrossbow": 47.7,
+   "HeavyCrossbow": 53.6,
+   "Wark": 46.1
+  },
+  "basic": {
+   "Water": 52.4,
+   "Fire": 63.2,
+   "Nature": 45.7,
+   "Slash": 48.5,
+   "Stab": 45.3,
+   "Smash": 49.9,
+   "Bow": 34.7,
+   "LightCrossbow": 47.7,
+   "HeavyCrossbow": 51.8,
+   "Wark": 58.4
+  },
+  "worst": 10.849999999999998,
+  "rms": 5.67883682331974
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 49.8,
+   "Fire": 48.9,
+   "Nature": 50,
+   "Slash": 53.1,
+   "Stab": 53,
+   "Smash": 52.3,
+   "Bow": 47.1,
+   "LightCrossbow": 49.6,
+   "HeavyCrossbow": 53.1,
+   "Wark": 48
+  },
+  "basic": {
+   "Water": 53.8,
+   "Fire": 53.3,
+   "Nature": 54.5,
+   "Slash": 46.3,
+   "Stab": 45.5,
+   "Smash": 49.9,
+   "Bow": 37.8,
+   "LightCrossbow": 49.3,
+   "HeavyCrossbow": 55,
+   "Wark": 53.1
+  },
+  "worst": 7.650000000000002,
+  "rms": 3.6542393966577817
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 51,
+   "Fire": 56.1,
+   "Nature": 48.5,
+   "Slash": 51.4,
+   "Stab": 50.2,
+   "Smash": 51.1,
+   "Bow": 44.9,
+   "LightCrossbow": 49.1,
+   "HeavyCrossbow": 52.7,
+   "Wark": 45.1
+  },
+  "basic": {
+   "Water": 53,
+   "Fire": 63.6,
+   "Nature": 55.2,
+   "Slash": 46.7,
+   "Stab": 45.4,
+   "Smash": 50.3,
+   "Bow": 34.5,
+   "LightCrossbow": 50.1,
+   "HeavyCrossbow": 51.9,
+   "Wark": 51.7
+  },
+  "worst": 10.8,
+  "rms": 5.130407591400158
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 49.9,
+   "Fire": 50.1,
+   "Nature": 56.6,
+   "Slash": 52.7,
+   "Stab": 51.3,
+   "Smash": 52.9,
+   "Bow": 47.1,
+   "LightCrossbow": 44,
+   "HeavyCrossbow": 51.7,
+   "Wark": 45.6
+  },
+  "basic": {
+   "Water": 52.5,
+   "Fire": 53.9,
+   "Nature": 62.3,
+   "Slash": 46.5,
+   "Stab": 45.8,
+   "Smash": 50.3,
+   "Bow": 38.4,
+   "LightCrossbow": 45.3,
+   "HeavyCrossbow": 53.8,
+   "Wark": 54.2
+  },
+  "worst": 9.45,
+  "rms": 4.914605274310495
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 50.5,
+   "Fire": 56,
+   "Nature": 54.9,
+   "Slash": 50.8,
+   "Stab": 52.2,
+   "Smash": 50.4,
+   "Bow": 45,
+   "LightCrossbow": 45.9,
+   "HeavyCrossbow": 50,
+   "Wark": 44.4
+  },
+  "basic": {
+   "Water": 52.4,
+   "Fire": 63.4,
+   "Nature": 60.3,
+   "Slash": 46.5,
+   "Stab": 45.3,
+   "Smash": 50.1,
+   "Bow": 35,
+   "LightCrossbow": 45.5,
+   "HeavyCrossbow": 50.9,
+   "Wark": 48.9
+  },
+  "worst": 10.5,
+  "rms": 5.649541767499991
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 56.3,
+   "Fire": 53.7,
+   "Nature": 49.4,
+   "Slash": 50.9,
+   "Stab": 50.5,
+   "Smash": 51.4,
+   "Bow": 44.7,
+   "LightCrossbow": 46.1,
+   "HeavyCrossbow": 53,
+   "Wark": 44.1
+  },
+  "basic": {
+   "Water": 64.6,
+   "Fire": 60.4,
+   "Nature": 54.4,
+   "Slash": 46.6,
+   "Stab": 43.8,
+   "Smash": 48.1,
+   "Bow": 32.3,
+   "LightCrossbow": 44.4,
+   "HeavyCrossbow": 54.7,
+   "Wark": 48.7
+  },
+  "worst": 12,
+  "rms": 6.263202064403195
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 56.3,
+   "Fire": 58.9,
+   "Nature": 48.9,
+   "Slash": 50.4,
+   "Stab": 50.8,
+   "Smash": 50.3,
+   "Bow": 40.7,
+   "LightCrossbow": 45.6,
+   "HeavyCrossbow": 52.1,
+   "Wark": 44.1
+  },
+  "basic": {
+   "Water": 64.5,
+   "Fire": 67.6,
+   "Nature": 54.7,
+   "Slash": 47,
+   "Stab": 45.5,
+   "Smash": 48.1,
+   "Bow": 28.9,
+   "LightCrossbow": 44.3,
+   "HeavyCrossbow": 52.9,
+   "Wark": 46.7
+  },
+  "worst": 15.2,
+  "rms": 7.755873737662446
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 55.8,
+   "Fire": 54,
+   "Nature": 51,
+   "Slash": 51.2,
+   "Stab": 50.6,
+   "Smash": 52,
+   "Bow": 41.4,
+   "LightCrossbow": 43.8,
+   "HeavyCrossbow": 51.2,
+   "Wark": 46.2
+  },
+  "basic": {
+   "Water": 63.6,
+   "Fire": 61.2,
+   "Nature": 61.9,
+   "Slash": 46.7,
+   "Stab": 44.1,
+   "Smash": 49.2,
+   "Bow": 32.1,
+   "LightCrossbow": 40.6,
+   "HeavyCrossbow": 53,
+   "Wark": 47.4
+  },
+  "worst": 13.25,
+  "rms": 6.952285410282473
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 55.7,
+   "Fire": 58.6,
+   "Nature": 53.5,
+   "Slash": 48.7,
+   "Stab": 50.5,
+   "Smash": 51.3,
+   "Bow": 42.1,
+   "LightCrossbow": 44.3,
+   "HeavyCrossbow": 52.4,
+   "Wark": 42.8
+  },
+  "basic": {
+   "Water": 64.3,
+   "Fire": 67.7,
+   "Nature": 63,
+   "Slash": 46.3,
+   "Stab": 44.1,
+   "Smash": 48.5,
+   "Bow": 29.7,
+   "LightCrossbow": 41.2,
+   "HeavyCrossbow": 49.6,
+   "Wark": 46.1
+  },
+  "worst": 14.450000000000001,
+  "rms": 8.194428755669783
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 54.5,
+   "Fire": 54.1,
+   "Nature": 60.7,
+   "Slash": 49,
+   "Stab": 51.9,
+   "Smash": 52.4,
+   "Bow": 43.7,
+   "LightCrossbow": 42.1,
+   "HeavyCrossbow": 49.3,
+   "Wark": 44.7
+  },
+  "basic": {
+   "Water": 62.9,
+   "Fire": 60.7,
+   "Nature": 69.7,
+   "Slash": 47,
+   "Stab": 44.7,
+   "Smash": 48.7,
+   "Bow": 30.6,
+   "LightCrossbow": 37.9,
+   "HeavyCrossbow": 48.9,
+   "Wark": 44.4
+  },
+  "worst": 15.200000000000003,
+  "rms": 8.324033999103904
+ },
+ {
+  "mult": "2.0/0.5",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 54.5,
+   "Fire": 58.6,
+   "Nature": 59.3,
+   "Slash": 48.9,
+   "Stab": 50.4,
+   "Smash": 51.4,
+   "Bow": 41.8,
+   "LightCrossbow": 42.4,
+   "HeavyCrossbow": 49.8,
+   "Wark": 42.2
+  },
+  "basic": {
+   "Water": 64.1,
+   "Fire": 67.6,
+   "Nature": 70.4,
+   "Slash": 46.4,
+   "Stab": 45.2,
+   "Smash": 48.3,
+   "Bow": 29.8,
+   "LightCrossbow": 37.9,
+   "HeavyCrossbow": 48.9,
+   "Wark": 44.4
+  },
+  "worst": 14.850000000000001,
+  "rms": 9.267246162218408
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 44.7,
+   "Fire": 38.1,
+   "Nature": 40.1,
+   "Slash": 54.5,
+   "Stab": 55.2,
+   "Smash": 66.9,
+   "Bow": 50.3,
+   "LightCrossbow": 48.9,
+   "HeavyCrossbow": 56.1,
+   "Wark": 51.1
+  },
+  "basic": {
+   "Water": 43.6,
+   "Fire": 42.2,
+   "Nature": 41.1,
+   "Slash": 51.2,
+   "Stab": 47.9,
+   "Smash": 64.6,
+   "Bow": 41.1,
+   "LightCrossbow": 49.9,
+   "HeavyCrossbow": 55.3,
+   "Wark": 62.5
+  },
+  "worst": 15.75,
+  "rms": 8.07405210894346
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 45.1,
+   "Fire": 47.1,
+   "Nature": 38.9,
+   "Slash": 53.1,
+   "Stab": 52,
+   "Smash": 63.8,
+   "Bow": 47.9,
+   "LightCrossbow": 48.6,
+   "HeavyCrossbow": 52.9,
+   "Wark": 46.8
+  },
+  "basic": {
+   "Water": 44.4,
+   "Fire": 54.4,
+   "Nature": 40.1,
+   "Slash": 50.3,
+   "Stab": 47.9,
+   "Smash": 62,
+   "Bow": 39.8,
+   "LightCrossbow": 50.1,
+   "HeavyCrossbow": 53.6,
+   "Wark": 58.4
+  },
+  "worst": 12.899999999999999,
+  "rms": 6.582588478597984
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 43.4,
+   "Fire": 38.7,
+   "Nature": 42.9,
+   "Slash": 54.2,
+   "Stab": 52.3,
+   "Smash": 65.1,
+   "Bow": 48.7,
+   "LightCrossbow": 48.3,
+   "HeavyCrossbow": 54.1,
+   "Wark": 50.9
+  },
+  "basic": {
+   "Water": 43.6,
+   "Fire": 42.2,
+   "Nature": 47,
+   "Slash": 51.6,
+   "Stab": 46.5,
+   "Smash": 64.6,
+   "Bow": 40.4,
+   "LightCrossbow": 49.6,
+   "HeavyCrossbow": 55.5,
+   "Wark": 58.7
+  },
+  "worst": 14.849999999999994,
+  "rms": 7.1812176164618045
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 43.3,
+   "Fire": 47.2,
+   "Nature": 44.6,
+   "Slash": 51.3,
+   "Stab": 55.5,
+   "Smash": 61.9,
+   "Bow": 49,
+   "LightCrossbow": 47.2,
+   "HeavyCrossbow": 52.5,
+   "Wark": 49.1
+  },
+  "basic": {
+   "Water": 45,
+   "Fire": 55,
+   "Nature": 46.8,
+   "Slash": 49.3,
+   "Stab": 47.2,
+   "Smash": 61.2,
+   "Bow": 40.3,
+   "LightCrossbow": 48.6,
+   "HeavyCrossbow": 53.8,
+   "Wark": 54.9
+  },
+  "worst": 11.55,
+  "rms": 5.470304904505005
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 43,
+   "Fire": 39,
+   "Nature": 53.7,
+   "Slash": 50.9,
+   "Stab": 54,
+   "Smash": 65.4,
+   "Bow": 48.4,
+   "LightCrossbow": 46.8,
+   "HeavyCrossbow": 53.1,
+   "Wark": 46
+  },
+  "basic": {
+   "Water": 43.6,
+   "Fire": 42.4,
+   "Nature": 54.2,
+   "Slash": 48.5,
+   "Stab": 47.9,
+   "Smash": 64.4,
+   "Bow": 41.1,
+   "LightCrossbow": 47.2,
+   "HeavyCrossbow": 55.3,
+   "Wark": 54.8
+  },
+  "worst": 14.900000000000006,
+  "rms": 6.872463434819121
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 44.8,
+   "Fire": 45.3,
+   "Nature": 51.8,
+   "Slash": 51.4,
+   "Stab": 52.3,
+   "Smash": 62.4,
+   "Bow": 48.5,
+   "LightCrossbow": 46,
+   "HeavyCrossbow": 52.9,
+   "Wark": 46.9
+  },
+  "basic": {
+   "Water": 43.9,
+   "Fire": 53.6,
+   "Nature": 54.4,
+   "Slash": 47.3,
+   "Stab": 46.4,
+   "Smash": 62.1,
+   "Bow": 39.7,
+   "LightCrossbow": 47.9,
+   "HeavyCrossbow": 53.6,
+   "Wark": 51.6
+  },
+  "worst": 12.25,
+  "rms": 5.507443631382797
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 49.8,
+   "Fire": 45.6,
+   "Nature": 43.1,
+   "Slash": 53.4,
+   "Stab": 53.7,
+   "Smash": 63.4,
+   "Bow": 46.9,
+   "LightCrossbow": 46.4,
+   "HeavyCrossbow": 52.5,
+   "Wark": 44.6
+  },
+  "basic": {
+   "Water": 49.8,
+   "Fire": 51.2,
+   "Nature": 46.5,
+   "Slash": 49.3,
+   "Stab": 45,
+   "Smash": 60.7,
+   "Bow": 38.4,
+   "LightCrossbow": 47.9,
+   "HeavyCrossbow": 54.6,
+   "Wark": 54.1
+  },
+  "worst": 12.5,
+  "rms": 5.74651949666976
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 49.6,
+   "Fire": 54.9,
+   "Nature": 41.9,
+   "Slash": 49.3,
+   "Stab": 53.3,
+   "Smash": 59.4,
+   "Bow": 45.4,
+   "LightCrossbow": 46.8,
+   "HeavyCrossbow": 52.4,
+   "Wark": 42.4
+  },
+  "basic": {
+   "Water": 52.2,
+   "Fire": 63,
+   "Nature": 47.4,
+   "Slash": 50.1,
+   "Stab": 45.4,
+   "Smash": 59.6,
+   "Bow": 35.7,
+   "LightCrossbow": 46.4,
+   "HeavyCrossbow": 52.4,
+   "Wark": 52.7
+  },
+  "worst": 11.849999999999998,
+  "rms": 6.287522798850204
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 48.9,
+   "Fire": 47,
+   "Nature": 49.7,
+   "Slash": 51.6,
+   "Stab": 52.6,
+   "Smash": 63,
+   "Bow": 46.7,
+   "LightCrossbow": 46.6,
+   "HeavyCrossbow": 51.9,
+   "Wark": 43.8
+  },
+  "basic": {
+   "Water": 51,
+   "Fire": 50.7,
+   "Nature": 54.7,
+   "Slash": 46.8,
+   "Stab": 45.2,
+   "Smash": 60.5,
+   "Bow": 38,
+   "LightCrossbow": 45.8,
+   "HeavyCrossbow": 55.3,
+   "Wark": 50.5
+  },
+  "worst": 12.5,
+  "rms": 5.503402027226132
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 47.9,
+   "Fire": 56.4,
+   "Nature": 51.2,
+   "Slash": 50.4,
+   "Stab": 51.8,
+   "Smash": 59.4,
+   "Bow": 45.3,
+   "LightCrossbow": 46.7,
+   "HeavyCrossbow": 50.1,
+   "Wark": 42.1
+  },
+  "basic": {
+   "Water": 53,
+   "Fire": 61.6,
+   "Nature": 54.7,
+   "Slash": 46.7,
+   "Stab": 44.9,
+   "Smash": 58.6,
+   "Bow": 34.7,
+   "LightCrossbow": 45.7,
+   "HeavyCrossbow": 52.6,
+   "Wark": 46.6
+  },
+  "worst": 12.349999999999998,
+  "rms": 6.117880328521034
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 47.9,
+   "Fire": 47.2,
+   "Nature": 58.2,
+   "Slash": 50.1,
+   "Stab": 52.1,
+   "Smash": 61.6,
+   "Bow": 46,
+   "LightCrossbow": 44,
+   "HeavyCrossbow": 50.4,
+   "Wark": 41.1
+  },
+  "basic": {
+   "Water": 50.9,
+   "Fire": 51,
+   "Nature": 61.3,
+   "Slash": 46.9,
+   "Stab": 45.6,
+   "Smash": 61,
+   "Bow": 39.2,
+   "LightCrossbow": 42.7,
+   "HeavyCrossbow": 54.6,
+   "Wark": 50.8
+  },
+  "worst": 11.45,
+  "rms": 6.389564151203214
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 50.1,
+   "Fire": 56.4,
+   "Nature": 56.7,
+   "Slash": 49.7,
+   "Stab": 53,
+   "Smash": 58.2,
+   "Bow": 44.7,
+   "LightCrossbow": 43.8,
+   "HeavyCrossbow": 49.9,
+   "Wark": 40.7
+  },
+  "basic": {
+   "Water": 52.2,
+   "Fire": 63.2,
+   "Nature": 60.9,
+   "Slash": 46,
+   "Stab": 45.5,
+   "Smash": 58.9,
+   "Bow": 34.4,
+   "LightCrossbow": 43.8,
+   "HeavyCrossbow": 50.9,
+   "Wark": 45.2
+  },
+  "worst": 12.45,
+  "rms": 7.04691621206345
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 55.9,
+   "Fire": 53,
+   "Nature": 50.4,
+   "Slash": 51.3,
+   "Stab": 49.7,
+   "Smash": 58.4,
+   "Bow": 43,
+   "LightCrossbow": 42.8,
+   "HeavyCrossbow": 52.3,
+   "Wark": 43.8
+  },
+  "basic": {
+   "Water": 61.7,
+   "Fire": 59.9,
+   "Nature": 54.4,
+   "Slash": 46.5,
+   "Stab": 43.7,
+   "Smash": 60,
+   "Bow": 32.3,
+   "LightCrossbow": 42.7,
+   "HeavyCrossbow": 54.3,
+   "Wark": 45.8
+  },
+  "worst": 13.05,
+  "rms": 7.050791870089382
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 56.6,
+   "Fire": 59.1,
+   "Nature": 49.6,
+   "Slash": 49.3,
+   "Stab": 52.2,
+   "Smash": 55.3,
+   "Bow": 42.9,
+   "LightCrossbow": 44.2,
+   "HeavyCrossbow": 50.6,
+   "Wark": 41.4
+  },
+  "basic": {
+   "Water": 60.8,
+   "Fire": 68.2,
+   "Nature": 54.4,
+   "Slash": 46.1,
+   "Stab": 44.1,
+   "Smash": 58.5,
+   "Bow": 30.1,
+   "LightCrossbow": 42.5,
+   "HeavyCrossbow": 51.5,
+   "Wark": 43.3
+  },
+  "worst": 14.5,
+  "rms": 8.038535258046446
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 53.5,
+   "Fire": 53.6,
+   "Nature": 53.4,
+   "Slash": 50.2,
+   "Stab": 52.8,
+   "Smash": 57.8,
+   "Bow": 42.9,
+   "LightCrossbow": 43.4,
+   "HeavyCrossbow": 51.1,
+   "Wark": 42.6
+  },
+  "basic": {
+   "Water": 61.8,
+   "Fire": 60.5,
+   "Nature": 62.1,
+   "Slash": 47,
+   "Stab": 43.8,
+   "Smash": 59,
+   "Bow": 31.9,
+   "LightCrossbow": 38.3,
+   "HeavyCrossbow": 53,
+   "Wark": 41.9
+  },
+  "worst": 12.95,
+  "rms": 7.683189760779746
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 54.3,
+   "Fire": 59.8,
+   "Nature": 54,
+   "Slash": 49.2,
+   "Stab": 50.9,
+   "Smash": 56.8,
+   "Bow": 40.7,
+   "LightCrossbow": 41.7,
+   "HeavyCrossbow": 50.5,
+   "Wark": 41.6
+  },
+  "basic": {
+   "Water": 61.1,
+   "Fire": 68,
+   "Nature": 63.4,
+   "Slash": 46.6,
+   "Stab": 44.1,
+   "Smash": 57.4,
+   "Bow": 29.6,
+   "LightCrossbow": 37.9,
+   "HeavyCrossbow": 50.3,
+   "Wark": 41
+  },
+  "worst": 15.099999999999998,
+  "rms": 9.035342933955857
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 55,
+   "Fire": 53.1,
+   "Nature": 63.6,
+   "Slash": 48.9,
+   "Stab": 51.2,
+   "Smash": 57.6,
+   "Bow": 43.3,
+   "LightCrossbow": 39.2,
+   "HeavyCrossbow": 48.1,
+   "Wark": 39.9
+  },
+  "basic": {
+   "Water": 61.2,
+   "Fire": 59.9,
+   "Nature": 68.3,
+   "Slash": 45.9,
+   "Stab": 44.1,
+   "Smash": 59,
+   "Bow": 31.7,
+   "LightCrossbow": 34.3,
+   "HeavyCrossbow": 50.1,
+   "Wark": 41.7
+  },
+  "worst": 15.950000000000001,
+  "rms": 9.48900764557466
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 140,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 53.3,
+   "Fire": 60.4,
+   "Nature": 62,
+   "Slash": 48.4,
+   "Stab": 50.1,
+   "Smash": 56.7,
+   "Bow": 41.4,
+   "LightCrossbow": 41.4,
+   "HeavyCrossbow": 48.4,
+   "Wark": 41.1
+  },
+  "basic": {
+   "Water": 60.3,
+   "Fire": 67.7,
+   "Nature": 68.1,
+   "Slash": 46.9,
+   "Stab": 44.1,
+   "Smash": 58.1,
+   "Bow": 28.7,
+   "LightCrossbow": 35.9,
+   "HeavyCrossbow": 47.5,
+   "Wark": 40.4
+  },
+  "worst": 16.65,
+  "rms": 10.01512395209442
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 45.1,
+   "Fire": 40.4,
+   "Nature": 41.5,
+   "Slash": 53.6,
+   "Stab": 53.7,
+   "Smash": 60.8,
+   "Bow": 49.9,
+   "LightCrossbow": 49.1,
+   "HeavyCrossbow": 53.5,
+   "Wark": 52.2
+  },
+  "basic": {
+   "Water": 46.2,
+   "Fire": 44.6,
+   "Nature": 41.3,
+   "Slash": 52.2,
+   "Stab": 47.8,
+   "Smash": 59.9,
+   "Bow": 40.1,
+   "LightCrossbow": 49,
+   "HeavyCrossbow": 55.8,
+   "Wark": 65.9
+  },
+  "worst": 13.350000000000001,
+  "rms": 6.869360955332048
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 45.2,
+   "Fire": 48.4,
+   "Nature": 37.5,
+   "Slash": 53.3,
+   "Stab": 53.3,
+   "Smash": 57.5,
+   "Bow": 49,
+   "LightCrossbow": 48.2,
+   "HeavyCrossbow": 53.6,
+   "Wark": 52
+  },
+  "basic": {
+   "Water": 45,
+   "Fire": 56,
+   "Nature": 40.6,
+   "Slash": 50.1,
+   "Stab": 48.1,
+   "Smash": 57.5,
+   "Bow": 39.5,
+   "LightCrossbow": 49.7,
+   "HeavyCrossbow": 52.6,
+   "Wark": 59.3
+  },
+  "worst": 11.5,
+  "rms": 5.863402422129026
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 43.3,
+   "Fire": 41.3,
+   "Nature": 45.1,
+   "Slash": 53.8,
+   "Stab": 51.7,
+   "Smash": 59.6,
+   "Bow": 47.1,
+   "LightCrossbow": 49.6,
+   "HeavyCrossbow": 54.1,
+   "Wark": 51.6
+  },
+  "basic": {
+   "Water": 44.4,
+   "Fire": 44.9,
+   "Nature": 47,
+   "Slash": 50.8,
+   "Stab": 47.8,
+   "Smash": 58.1,
+   "Bow": 41.5,
+   "LightCrossbow": 48.6,
+   "HeavyCrossbow": 54.8,
+   "Wark": 61.9
+  },
+  "worst": 10.75,
+  "rms": 5.722524085277062
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 44.1,
+   "Fire": 49.8,
+   "Nature": 45.4,
+   "Slash": 52.9,
+   "Stab": 52.1,
+   "Smash": 57.1,
+   "Bow": 49.6,
+   "LightCrossbow": 49.5,
+   "HeavyCrossbow": 52.9,
+   "Wark": 51.3
+  },
+  "basic": {
+   "Water": 43.6,
+   "Fire": 55.8,
+   "Nature": 47.9,
+   "Slash": 50.1,
+   "Stab": 47.6,
+   "Smash": 58,
+   "Bow": 39,
+   "LightCrossbow": 49.9,
+   "HeavyCrossbow": 53.3,
+   "Wark": 54.4
+  },
+  "worst": 9.05,
+  "rms": 4.539836721059053
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 43.1,
+   "Fire": 41.7,
+   "Nature": 53.3,
+   "Slash": 51.3,
+   "Stab": 51.8,
+   "Smash": 61.6,
+   "Bow": 49.3,
+   "LightCrossbow": 45.9,
+   "HeavyCrossbow": 54,
+   "Wark": 48.2
+  },
+  "basic": {
+   "Water": 44.7,
+   "Fire": 46,
+   "Nature": 54,
+   "Slash": 48.5,
+   "Stab": 48.2,
+   "Smash": 58.9,
+   "Bow": 41,
+   "LightCrossbow": 47.5,
+   "HeavyCrossbow": 54.8,
+   "Wark": 56.7
+  },
+  "worst": 10.3,
+  "rms": 5.492654496906466
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 43,
+   "Fire": 50.2,
+   "Nature": 49.8,
+   "Slash": 51.6,
+   "Stab": 50.6,
+   "Smash": 56.7,
+   "Bow": 49.2,
+   "LightCrossbow": 49.1,
+   "HeavyCrossbow": 53.6,
+   "Wark": 48.1
+  },
+  "basic": {
+   "Water": 44.4,
+   "Fire": 55.7,
+   "Nature": 54.4,
+   "Slash": 47.9,
+   "Stab": 46.7,
+   "Smash": 56.8,
+   "Bow": 39.9,
+   "LightCrossbow": 47.9,
+   "HeavyCrossbow": 53.9,
+   "Wark": 52.4
+  },
+  "worst": 8.55,
+  "rms": 4.303270847229236
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 51,
+   "Fire": 46.7,
+   "Nature": 44.9,
+   "Slash": 52.7,
+   "Stab": 51.7,
+   "Smash": 56.9,
+   "Bow": 46.2,
+   "LightCrossbow": 47.8,
+   "HeavyCrossbow": 52.4,
+   "Wark": 48
+  },
+  "basic": {
+   "Water": 52.4,
+   "Fire": 53.1,
+   "Nature": 47.7,
+   "Slash": 49,
+   "Stab": 45.3,
+   "Smash": 57.9,
+   "Bow": 38,
+   "LightCrossbow": 45.2,
+   "HeavyCrossbow": 54.8,
+   "Wark": 55.4
+  },
+  "worst": 9.45,
+  "rms": 4.618048871970866
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 51.6,
+   "Fire": 56.7,
+   "Nature": 43.3,
+   "Slash": 50.3,
+   "Stab": 51.5,
+   "Smash": 55.3,
+   "Bow": 43.2,
+   "LightCrossbow": 48.6,
+   "HeavyCrossbow": 51.6,
+   "Wark": 46
+  },
+  "basic": {
+   "Water": 51.9,
+   "Fire": 63.6,
+   "Nature": 46.9,
+   "Slash": 49.1,
+   "Stab": 45.9,
+   "Smash": 55,
+   "Bow": 35.3,
+   "LightCrossbow": 47.5,
+   "HeavyCrossbow": 52.1,
+   "Wark": 52.7
+  },
+  "worst": 10.75,
+  "rms": 5.622183925934992
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 48.9,
+   "Fire": 48.4,
+   "Nature": 48.9,
+   "Slash": 52.4,
+   "Stab": 50.7,
+   "Smash": 56,
+   "Bow": 46,
+   "LightCrossbow": 48.3,
+   "HeavyCrossbow": 52.1,
+   "Wark": 47.2
+  },
+  "basic": {
+   "Water": 50.3,
+   "Fire": 51.9,
+   "Nature": 54.2,
+   "Slash": 47,
+   "Stab": 45.1,
+   "Smash": 58.2,
+   "Bow": 38.2,
+   "LightCrossbow": 46.8,
+   "HeavyCrossbow": 54.9,
+   "Wark": 53
+  },
+  "worst": 8.899999999999999,
+  "rms": 4.156904581910038
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 48.9,
+   "Fire": 55.8,
+   "Nature": 49.3,
+   "Slash": 50.4,
+   "Stab": 50.2,
+   "Smash": 54.1,
+   "Bow": 45.3,
+   "LightCrossbow": 46.3,
+   "HeavyCrossbow": 51.9,
+   "Wark": 41
+  },
+  "basic": {
+   "Water": 51,
+   "Fire": 64.4,
+   "Nature": 53.7,
+   "Slash": 45.9,
+   "Stab": 44.7,
+   "Smash": 56.6,
+   "Bow": 35.2,
+   "LightCrossbow": 45.7,
+   "HeavyCrossbow": 52.5,
+   "Wark": 50
+  },
+  "worst": 11.899999999999999,
+  "rms": 5.800632833785761
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 49.9,
+   "Fire": 48.4,
+   "Nature": 58.7,
+   "Slash": 49.7,
+   "Stab": 50.3,
+   "Smash": 54.9,
+   "Bow": 45.9,
+   "LightCrossbow": 43,
+   "HeavyCrossbow": 49.5,
+   "Wark": 45.4
+  },
+  "basic": {
+   "Water": 49.9,
+   "Fire": 51.9,
+   "Nature": 60.9,
+   "Slash": 46.5,
+   "Stab": 45.9,
+   "Smash": 59.1,
+   "Bow": 39.2,
+   "LightCrossbow": 44.1,
+   "HeavyCrossbow": 53.8,
+   "Wark": 50.5
+  },
+  "worst": 9.8,
+  "rms": 5.341572404279805
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 48.9,
+   "Fire": 56.6,
+   "Nature": 55.8,
+   "Slash": 48.6,
+   "Stab": 50.8,
+   "Smash": 55,
+   "Bow": 45.1,
+   "LightCrossbow": 43.4,
+   "HeavyCrossbow": 51,
+   "Wark": 42
+  },
+  "basic": {
+   "Water": 50.7,
+   "Fire": 62.9,
+   "Nature": 60.4,
+   "Slash": 46.4,
+   "Stab": 44.7,
+   "Smash": 56.8,
+   "Bow": 35,
+   "LightCrossbow": 42,
+   "HeavyCrossbow": 51.9,
+   "Wark": 47.6
+  },
+  "worst": 11.5,
+  "rms": 6.506466830374123
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 55.6,
+   "Fire": 53.3,
+   "Nature": 49.3,
+   "Slash": 49.8,
+   "Stab": 50.9,
+   "Smash": 54.9,
+   "Bow": 43.4,
+   "LightCrossbow": 43.9,
+   "HeavyCrossbow": 52.2,
+   "Wark": 43.9
+  },
+  "basic": {
+   "Water": 61.6,
+   "Fire": 60.7,
+   "Nature": 55.6,
+   "Slash": 46.4,
+   "Stab": 44.1,
+   "Smash": 55.3,
+   "Bow": 31.6,
+   "LightCrossbow": 41.3,
+   "HeavyCrossbow": 54.4,
+   "Wark": 45.1
+  },
+  "worst": 12.5,
+  "rms": 6.692649620507936
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 56.2,
+   "Fire": 58.7,
+   "Nature": 49.3,
+   "Slash": 48.3,
+   "Stab": 50.5,
+   "Smash": 54,
+   "Bow": 42.3,
+   "LightCrossbow": 42.7,
+   "HeavyCrossbow": 51,
+   "Wark": 41
+  },
+  "basic": {
+   "Water": 63.9,
+   "Fire": 66.6,
+   "Nature": 55,
+   "Slash": 46.5,
+   "Stab": 43.6,
+   "Smash": 54.8,
+   "Bow": 29.6,
+   "LightCrossbow": 41.6,
+   "HeavyCrossbow": 52.4,
+   "Wark": 44.8
+  },
+  "worst": 14.7,
+  "rms": 8.08409963060664
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 53.7,
+   "Fire": 53.2,
+   "Nature": 54.1,
+   "Slash": 50.4,
+   "Stab": 52.3,
+   "Smash": 54.6,
+   "Bow": 44.5,
+   "LightCrossbow": 44,
+   "HeavyCrossbow": 52.2,
+   "Wark": 42.6
+  },
+  "basic": {
+   "Water": 62.6,
+   "Fire": 62,
+   "Nature": 62.4,
+   "Slash": 46.2,
+   "Stab": 43.7,
+   "Smash": 56.1,
+   "Bow": 31.9,
+   "LightCrossbow": 38.1,
+   "HeavyCrossbow": 51.6,
+   "Wark": 43.6
+  },
+  "worst": 12.75,
+  "rms": 7.346997890759788
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 55.2,
+   "Fire": 59.7,
+   "Nature": 54.4,
+   "Slash": 48.8,
+   "Stab": 51.1,
+   "Smash": 54.3,
+   "Bow": 40.6,
+   "LightCrossbow": 42.4,
+   "HeavyCrossbow": 49.9,
+   "Wark": 42.6
+  },
+  "basic": {
+   "Water": 62.3,
+   "Fire": 66.7,
+   "Nature": 63,
+   "Slash": 46.5,
+   "Stab": 43.8,
+   "Smash": 55,
+   "Bow": 30.4,
+   "LightCrossbow": 39,
+   "HeavyCrossbow": 50.1,
+   "Wark": 42.6
+  },
+  "worst": 14.650000000000002,
+  "rms": 8.566559442268145
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 54,
+   "Fire": 53.9,
+   "Nature": 62.9,
+   "Slash": 48.7,
+   "Stab": 51.3,
+   "Smash": 55.5,
+   "Bow": 42.9,
+   "LightCrossbow": 41.8,
+   "HeavyCrossbow": 48.5,
+   "Wark": 41.7
+  },
+  "basic": {
+   "Water": 63.8,
+   "Fire": 61.5,
+   "Nature": 69.1,
+   "Slash": 46.7,
+   "Stab": 43.6,
+   "Smash": 55.9,
+   "Bow": 31.9,
+   "LightCrossbow": 34.7,
+   "HeavyCrossbow": 48.3,
+   "Wark": 42.8
+  },
+  "worst": 15.999999999999996,
+  "rms": 9.136688656097073
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 130,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 54,
+   "Fire": 59.2,
+   "Nature": 59.7,
+   "Slash": 48.5,
+   "Stab": 50.9,
+   "Smash": 53.7,
+   "Bow": 39.6,
+   "LightCrossbow": 41,
+   "HeavyCrossbow": 48.9,
+   "Wark": 43.6
+  },
+  "basic": {
+   "Water": 62.8,
+   "Fire": 67.3,
+   "Nature": 69.8,
+   "Slash": 46.7,
+   "Stab": 43.6,
+   "Smash": 55.6,
+   "Bow": 30,
+   "LightCrossbow": 35.5,
+   "HeavyCrossbow": 47.3,
+   "Wark": 42.5
+  },
+  "worst": 15.2,
+  "rms": 9.675761350770236
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 44.8,
+   "Fire": 43.5,
+   "Nature": 40.7,
+   "Slash": 55.4,
+   "Stab": 53,
+   "Smash": 55.5,
+   "Bow": 49.4,
+   "LightCrossbow": 50,
+   "HeavyCrossbow": 53.8,
+   "Wark": 53.6
+  },
+  "basic": {
+   "Water": 44.9,
+   "Fire": 46,
+   "Nature": 40.6,
+   "Slash": 51.6,
+   "Stab": 49,
+   "Smash": 53,
+   "Bow": 40.4,
+   "LightCrossbow": 52,
+   "HeavyCrossbow": 54.9,
+   "Wark": 67.8
+  },
+  "worst": 13.549999999999997,
+  "rms": 6.317420649477853
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 45.3,
+   "Fire": 49.4,
+   "Nature": 40.9,
+   "Slash": 52.8,
+   "Stab": 53.8,
+   "Smash": 52.7,
+   "Bow": 48.2,
+   "LightCrossbow": 52,
+   "HeavyCrossbow": 54.4,
+   "Wark": 49.4
+  },
+  "basic": {
+   "Water": 45.8,
+   "Fire": 57.3,
+   "Nature": 40.4,
+   "Slash": 50.4,
+   "Stab": 47.4,
+   "Smash": 51,
+   "Bow": 39.9,
+   "LightCrossbow": 52,
+   "HeavyCrossbow": 53.6,
+   "Wark": 61.7
+  },
+  "worst": 10.400000000000002,
+  "rms": 5.277920838093943
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 44.7,
+   "Fire": 43.1,
+   "Nature": 43.4,
+   "Slash": 55.7,
+   "Stab": 52.6,
+   "Smash": 54.1,
+   "Bow": 50.7,
+   "LightCrossbow": 49.6,
+   "HeavyCrossbow": 52.4,
+   "Wark": 51.3
+  },
+  "basic": {
+   "Water": 43.3,
+   "Fire": 47.1,
+   "Nature": 47.6,
+   "Slash": 51.9,
+   "Stab": 47.2,
+   "Smash": 53,
+   "Bow": 41.2,
+   "LightCrossbow": 51,
+   "HeavyCrossbow": 55.2,
+   "Wark": 63.5
+  },
+  "worst": 10.2,
+  "rms": 5.171394562574381
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 45.6,
+   "Fire": 50.7,
+   "Nature": 44.4,
+   "Slash": 53.3,
+   "Stab": 53.6,
+   "Smash": 51.5,
+   "Bow": 49.4,
+   "LightCrossbow": 49.4,
+   "HeavyCrossbow": 53.4,
+   "Wark": 51.2
+  },
+  "basic": {
+   "Water": 46.3,
+   "Fire": 58.4,
+   "Nature": 47.8,
+   "Slash": 48.9,
+   "Stab": 47,
+   "Smash": 52.1,
+   "Bow": 40.1,
+   "LightCrossbow": 51.5,
+   "HeavyCrossbow": 52.9,
+   "Wark": 61.7
+  },
+  "worst": 8.650000000000002,
+  "rms": 4.463512383322152
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 44.7,
+   "Fire": 43.7,
+   "Nature": 53.9,
+   "Slash": 52.6,
+   "Stab": 50.9,
+   "Smash": 53.4,
+   "Bow": 50.1,
+   "LightCrossbow": 47.4,
+   "HeavyCrossbow": 53.9,
+   "Wark": 50.3
+  },
+  "basic": {
+   "Water": 44.7,
+   "Fire": 46.4,
+   "Nature": 53,
+   "Slash": 49.5,
+   "Stab": 47.4,
+   "Smash": 51.3,
+   "Bow": 41.2,
+   "LightCrossbow": 50,
+   "HeavyCrossbow": 54,
+   "Wark": 58.3
+  },
+  "worst": 7.549999999999997,
+  "rms": 4.11298733104287
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 90,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 44.6,
+   "Fire": 50.5,
+   "Nature": 49.2,
+   "Slash": 51.3,
+   "Stab": 50.2,
+   "Smash": 51.2,
+   "Bow": 50.3,
+   "LightCrossbow": 49,
+   "HeavyCrossbow": 52.5,
+   "Wark": 50.5
+  },
+  "basic": {
+   "Water": 44.7,
+   "Fire": 56.7,
+   "Nature": 53.9,
+   "Slash": 47.3,
+   "Stab": 47.6,
+   "Smash": 51.2,
+   "Bow": 39.3,
+   "LightCrossbow": 50.4,
+   "HeavyCrossbow": 53.3,
+   "Wark": 55.9
+  },
+  "worst": 8.05,
+  "rms": 3.574396777313
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 51,
+   "Fire": 48.9,
+   "Nature": 44.4,
+   "Slash": 54.5,
+   "Stab": 52.4,
+   "Smash": 53.4,
+   "Bow": 46.7,
+   "LightCrossbow": 48.5,
+   "HeavyCrossbow": 53,
+   "Wark": 49.4
+  },
+  "basic": {
+   "Water": 53.5,
+   "Fire": 54.1,
+   "Nature": 47.7,
+   "Slash": 48.8,
+   "Stab": 45.5,
+   "Smash": 48.9,
+   "Bow": 39.2,
+   "LightCrossbow": 49.2,
+   "HeavyCrossbow": 54.8,
+   "Wark": 59.9
+  },
+  "worst": 8.2,
+  "rms": 4.248396157661
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 53.6,
+   "Fire": 55.9,
+   "Nature": 44.6,
+   "Slash": 51.8,
+   "Stab": 53.5,
+   "Smash": 51.4,
+   "Bow": 46,
+   "LightCrossbow": 47.3,
+   "HeavyCrossbow": 51.2,
+   "Wark": 48.1
+  },
+  "basic": {
+   "Water": 52.2,
+   "Fire": 62.5,
+   "Nature": 47.7,
+   "Slash": 49,
+   "Stab": 44.7,
+   "Smash": 49.8,
+   "Bow": 34.4,
+   "LightCrossbow": 48.3,
+   "HeavyCrossbow": 53.1,
+   "Wark": 55.7
+  },
+  "worst": 10.75,
+  "rms": 5.229573023836657
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 50,
+   "Fire": 47.8,
+   "Nature": 49.1,
+   "Slash": 51.7,
+   "Stab": 51,
+   "Smash": 51.6,
+   "Bow": 46.2,
+   "LightCrossbow": 46.7,
+   "HeavyCrossbow": 52.7,
+   "Wark": 47.2
+  },
+  "basic": {
+   "Water": 52,
+   "Fire": 54.1,
+   "Nature": 55,
+   "Slash": 47.5,
+   "Stab": 45.8,
+   "Smash": 49.2,
+   "Bow": 38.3,
+   "LightCrossbow": 47.6,
+   "HeavyCrossbow": 54.7,
+   "Wark": 56.2
+  },
+  "worst": 7.75,
+  "rms": 3.761255369086175
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 51.7,
+   "Fire": 56.4,
+   "Nature": 48.4,
+   "Slash": 51.4,
+   "Stab": 51.2,
+   "Smash": 51.9,
+   "Bow": 44.9,
+   "LightCrossbow": 48.7,
+   "HeavyCrossbow": 51.4,
+   "Wark": 46.4
+  },
+  "basic": {
+   "Water": 52.8,
+   "Fire": 62.7,
+   "Nature": 54.5,
+   "Slash": 45.8,
+   "Stab": 44.9,
+   "Smash": 49,
+   "Bow": 34.3,
+   "LightCrossbow": 49,
+   "HeavyCrossbow": 51.9,
+   "Wark": 52.4
+  },
+  "worst": 11.05,
+  "rms": 5.052693182889469
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 48,
+   "Fire": 50.4,
+   "Nature": 60.6,
+   "Slash": 52.8,
+   "Stab": 50.3,
+   "Smash": 52.6,
+   "Bow": 46.3,
+   "LightCrossbow": 46.3,
+   "HeavyCrossbow": 48.7,
+   "Wark": 44.8
+  },
+  "basic": {
+   "Water": 52.5,
+   "Fire": 54.1,
+   "Nature": 61,
+   "Slash": 47.1,
+   "Stab": 45.7,
+   "Smash": 50.3,
+   "Bow": 38,
+   "LightCrossbow": 44.9,
+   "HeavyCrossbow": 53.6,
+   "Wark": 54
+  },
+  "worst": 11.3,
+  "rms": 5.205487492973437
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 100,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 50,
+   "Fire": 56.7,
+   "Nature": 57.1,
+   "Slash": 51.8,
+   "Stab": 51,
+   "Smash": 50.2,
+   "Bow": 44.3,
+   "LightCrossbow": 44.6,
+   "HeavyCrossbow": 51,
+   "Wark": 45.3
+  },
+  "basic": {
+   "Water": 53.1,
+   "Fire": 63.1,
+   "Nature": 60.7,
+   "Slash": 46.4,
+   "Stab": 46.3,
+   "Smash": 50.7,
+   "Bow": 34.1,
+   "LightCrossbow": 46.1,
+   "HeavyCrossbow": 50.7,
+   "Wark": 49.4
+  },
+  "worst": 11.5,
+  "rms": 5.992792181454492
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 56.4,
+   "Fire": 52.7,
+   "Nature": 49.6,
+   "Slash": 50.7,
+   "Stab": 50.3,
+   "Smash": 50.8,
+   "Bow": 43.5,
+   "LightCrossbow": 45.2,
+   "HeavyCrossbow": 51.5,
+   "Wark": 46.6
+  },
+  "basic": {
+   "Water": 63.9,
+   "Fire": 61,
+   "Nature": 54,
+   "Slash": 46.5,
+   "Stab": 44.3,
+   "Smash": 48.7,
+   "Bow": 32,
+   "LightCrossbow": 44.3,
+   "HeavyCrossbow": 54.4,
+   "Wark": 49.4
+  },
+  "worst": 12.25,
+  "rms": 6.132294618979989
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 80,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 56.8,
+   "Fire": 58.6,
+   "Nature": 50.1,
+   "Slash": 48.5,
+   "Stab": 51.5,
+   "Smash": 50.7,
+   "Bow": 42.6,
+   "LightCrossbow": 45.4,
+   "HeavyCrossbow": 52.1,
+   "Wark": 42
+  },
+  "basic": {
+   "Water": 63,
+   "Fire": 67.6,
+   "Nature": 54.9,
+   "Slash": 46.4,
+   "Stab": 44.5,
+   "Smash": 49.2,
+   "Bow": 29.4,
+   "LightCrossbow": 44.7,
+   "HeavyCrossbow": 51.8,
+   "Wark": 46.4
+  },
+  "worst": 14.600000000000001,
+  "rms": 7.633844306964856
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 56.6,
+   "Fire": 56.2,
+   "Nature": 52.6,
+   "Slash": 49.9,
+   "Stab": 50.5,
+   "Smash": 52.4,
+   "Bow": 43.3,
+   "LightCrossbow": 45.3,
+   "HeavyCrossbow": 51.8,
+   "Wark": 45.4
+  },
+  "basic": {
+   "Water": 64.5,
+   "Fire": 61.1,
+   "Nature": 63.7,
+   "Slash": 46.7,
+   "Stab": 43.1,
+   "Smash": 48.2,
+   "Bow": 30.3,
+   "LightCrossbow": 41.6,
+   "HeavyCrossbow": 53,
+   "Wark": 47.9
+  },
+  "worst": 13.200000000000001,
+  "rms": 7.292851090210158
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 90,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 56.2,
+   "Fire": 58.9,
+   "Nature": 53.5,
+   "Slash": 50.1,
+   "Stab": 51.2,
+   "Smash": 49.8,
+   "Bow": 42.8,
+   "LightCrossbow": 42,
+   "HeavyCrossbow": 51.1,
+   "Wark": 43.5
+  },
+  "basic": {
+   "Water": 62.6,
+   "Fire": 67.3,
+   "Nature": 63.3,
+   "Slash": 46.8,
+   "Stab": 44.3,
+   "Smash": 47.4,
+   "Bow": 29.3,
+   "LightCrossbow": 41.4,
+   "HeavyCrossbow": 48.9,
+   "Wark": 45.6
+  },
+  "worst": 14.799999999999999,
+  "rms": 8.189985233878518
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 120
+  },
+  "ai": {
+   "Water": 54.6,
+   "Fire": 57.3,
+   "Nature": 63.9,
+   "Slash": 50.6,
+   "Stab": 51.4,
+   "Smash": 51.3,
+   "Bow": 42.6,
+   "LightCrossbow": 40.9,
+   "HeavyCrossbow": 47,
+   "Wark": 43.3
+  },
+  "basic": {
+   "Water": 63.6,
+   "Fire": 61.6,
+   "Nature": 69.9,
+   "Slash": 46.7,
+   "Stab": 43.8,
+   "Smash": 48,
+   "Bow": 31.9,
+   "LightCrossbow": 37,
+   "HeavyCrossbow": 50.5,
+   "Wark": 46
+  },
+  "worst": 16.900000000000002,
+  "rms": 9.063336437614517
+ },
+ {
+  "mult": "1.5/0.75",
+  "patch": {
+   "basic.Smash.power": 120,
+   "class.Magic.defense": 110,
+   "basic.Nature.power": 100,
+   "basic.Fire.power": 130
+  },
+  "ai": {
+   "Water": 54.3,
+   "Fire": 59.6,
+   "Nature": 59.9,
+   "Slash": 49,
+   "Stab": 49.3,
+   "Smash": 51.1,
+   "Bow": 42,
+   "LightCrossbow": 43.1,
+   "HeavyCrossbow": 49.7,
+   "Wark": 43.8
+  },
+  "basic": {
+   "Water": 63.8,
+   "Fire": 66.7,
+   "Nature": 69.7,
+   "Slash": 46.6,
+   "Stab": 44.1,
+   "Smash": 48,
+   "Bow": 29.3,
+   "LightCrossbow": 39.5,
+   "HeavyCrossbow": 46.3,
+   "Wark": 46.3
+  },
+  "worst": 15.299999999999999,
+  "rms": 9.076478259692154
+ }
+]
