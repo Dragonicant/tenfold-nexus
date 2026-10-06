@@ -1316,6 +1316,9 @@ for (const t of SUITE) {
     [[1, 1], [1, 10], [2, 1], [5, 7], [10, 10]].map(([t, l]) => campaignEnemyLevel(t, l)).join() === "1,10,11,47,100");
   check("Ascension step N is enemy level 100 + N", [1, 10, 57].map((l) => campaignEnemyLevel(11, l)).join() === "101,110,157");
   check("the Tier 10 boss is still level 100", bossTeamFor(10).every((f) => f.level === 100));
+  // The Campaign screen previews the boss and the fight calls bossTeamFor again: they must be the same team.
+  check("every tier's boss is the same team on every call (the previewed boss is the one fought)",
+    [2, 3, 4, 5, 6, 7, 8, 9, 10].every((tier) => JSON.stringify(bossTeamFor(tier)) === JSON.stringify(bossTeamFor(tier))));
   const t = generateCampaignLevelTeam(11, 25, 5);
   check("Ascension steps past 9 generate a full 5v5, the same one every time", t.length === 5 && JSON.stringify(t) === JSON.stringify(generateCampaignLevelTeam(11, 25, 5)));
   const nine = Array.from({ length: 9 }, (_, k) => generateCampaignLevelTeam(11, 10 + k, 5)[0].aff);

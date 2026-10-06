@@ -81,9 +81,13 @@ rule list on identical teams; 0.5 is well below. Bosses and late Ascension proba
   bank automatically once a decision falls past the limit.
 - **AI dial in the campaign** (`tools/ai_report.md`, new section): the dial barely changes Tiers 2-3 and gives about +15
   points at 0.25 from Tier 5 on. A starting suggestion is in the report.
-- **Campaign shape:** fights against a fixed boss are close to deterministic -- a given roster and kit wins nearly
-  every time or loses nearly every time. The Tier 5 boss (a generated placeholder: 3 Toxin, 2 Mystic, Revival Chant,
-  4 Tank boots) is the hardest: ~8% of random rosters beat it at even level, but the right roster wins 100%.
-  Individual levels range 8-62% at even level for a random roster.
+- **Bug fix (master): Tier 5-10 bosses were re-rolled on every call.** Those bosses are generated placeholders, and
+  each call made a new random team -- so the Campaign screen previewed one boss (with its "weak to" hints for
+  counter-picking) and the fight was against another, and every retry met a different team. Each tier's boss is now one
+  fixed team, picked from a few seeded candidates so that 31-45% of random rosters beat it at even level (the designed
+  Tier 2-4 bosses sit at 40-61%; the first candidate for Tier 6 was beaten by only 12%). Boss fights are close to
+  deterministic: a given roster and kit wins nearly every time or loses nearly every time, so the rest is roster choice.
+  Old replays are unaffected (battles store their starting teams). Test added. Boss numbers in the AI-dial campaign
+  table were measured against the old re-rolled bosses.
 - **Branches:** all three now merge cleanly into master and with each other (merged master into the SE branch,
   resolving a DESIGN.md conflict; its tests still pass).

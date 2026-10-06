@@ -16,7 +16,7 @@
 //                       both of Stab's counters (Fire, Slash).
 //   Tier 5+ (50 on):    PLACEHOLDER -- generated full-kit 5v5, until each gets a real design.
 const { abilityOptions } = require("./harness.js");
-const { generateCampaignTeam } = require("./rosterGenerator.js");
+const { generateCampaignTeam, mulberry32 } = require("./rosterGenerator.js");
 const { teamSizeForTier, MAX_TEAM_SIZE, campaignEnemyLevel } = require("./tiers.js");
 
 const BOSS_LEVEL_IN_TIER = 10;
@@ -68,11 +68,19 @@ const TIER_BOSSES = {
   },
 };
 
-// PLACEHOLDER for Tiers 5-10: a generated 5v5 with every kit layer filled in (random picks).
+// PLACEHOLDER for Tiers 5-10: a generated 5v5 with every kit layer filled in. Seeded by the tier, so a tier's boss is
+// the same team every time -- the one the Campaign screen previews is the one you fight, and a retry meets it again
+// (it used to be re-rolled on every call, so the preview and the fight disagreed).
+// Each tier takes the first of a few seeded candidates that a random roster at the boss's level beats about as often as
+// the designed Tier 2-4 bosses (30-60% of rosters win; the rest is roster choice). Without that, Tier 6's first candidate
+// was beaten by only 1 roster in 10.
+const PLACEHOLDER_CANDIDATE = { 5: 1, 6: 1, 7: 0, 8: 0, 9: 0, 10: 2 };
+const PLACEHOLDER_SEED = (tier) => tier * 1000003 + 10 + 7 * (PLACEHOLDER_CANDIDATE[tier] || 0);
 function placeholderBoss(tier) {
-  return generateCampaignTeam(MAX_TEAM_SIZE).map((slot, i) => {
+  const rng = mulberry32(PLACEHOLDER_SEED(tier) + 1);
+  return generateCampaignTeam(MAX_TEAM_SIZE, PLACEHOLDER_SEED(tier)).map((slot, i) => {
     const opts = abilityOptions({ cls: slot.cls, aff: slot.aff });
-    const pick = (arr) => (arr.length ? arr[Math.floor(Math.random() * arr.length)].id : null);
+    const pick = (arr) => (arr.length ? arr[Math.floor(rng() * arr.length)].id : null);
     return member(tier, i + 1, { ...slot, slot3: pick(opts.slot3choices), slot4: pick(opts.slot4choices), special: pick(opts.specialChoices) });
   });
 }
