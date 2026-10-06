@@ -5,8 +5,9 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node tests/tests.js && node tests/replay_compat_test.js",
+    "test": "node tests/tests.js && node tests/replay_compat_test.js && node tests/tutorial_winnable_test.js",
     "test:replays": "node tests/replay_compat_test.js",
+    "test:tutorial": "node tests/tutorial_winnable_test.js",
     "test:fuzz": "node tools/fuzz_test.js",
     "test:audit": "node tools/ai_decision_audit.js",
     "test:rules": "node tools/rule_consistency_checker.js",
