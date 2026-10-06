@@ -1033,6 +1033,16 @@ function test_heal_other_follows_the_field() {
   }
 }
 
+// A fighter knocked out during a turn takes no end-of-turn Toxin tick (it used to log "has fallen" twice).
+function test_no_toxin_tick_after_falling() {
+  const L = makeFighter("Magic", "Nature", "Power", null, null, null);
+  L.hp = 50; L.toxinActive = true;
+  const R = makeFighter("Ranged", "Bow", "Power", null, null, null);
+  const r = resolveTurnHarness(L, R, dummy(), realBasic("Bow"), 1);
+  check("the knocked-out fighter takes no Toxin tick", r.left.hp === 0 && !r.turnLog.some((l) => l.startsWith("L: Toxin ticks")), r.turnLog.join(" | "));
+  check("...and 'has fallen' is logged once", r.turnLog.filter((l) => l.endsWith("has fallen.")).length === 1, r.turnLog.join(" | "));
+}
+
 // Rules 4: a turn where both sides switch still ends normally.
 function test_double_switch_turn_still_ends() {
   const side = () => [makeFighter("Magic", "Water", "Power", null, null, null), makeFighter("Melee", "Smash", "Power", null, null, null)];
@@ -1062,6 +1072,7 @@ const SUITE = [
   test_heal_other_casting_free_but_landing_blockable,
   test_heal_other_follows_the_field,
   test_double_switch_turn_still_ends,
+  test_no_toxin_tick_after_falling,
   test_special_reuse_fails_safely,
   test_vampirism_mystic_expiration,
   test_heal_stacking_largest_wins,

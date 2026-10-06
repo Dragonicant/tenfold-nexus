@@ -1191,13 +1191,15 @@ const AI_PRESETS = [
       } else if (f.healOtherTurnsLeft > 0) {
         f.healOtherTurnsLeft -= 1;
       }
-      if (f.burnTurnsLeft > 0) {
+      if (f.burnTurnsLeft > 0 && f.hp > 0) {
         f.hp = Math.max(0, f.hp - f.burnPerTurn);
         f.burnTurnsLeft -= 1;
         turnLog.push(`${side}: burn ticks for ${f.burnPerTurn} (${f.burnTurnsLeft} turn(s) left).`);
         if (f.hp <= 0) turnLog.push(`${fighterDisplayName(f.aff, f.cls)} has fallen.`);
       }
-      if (f.toxinActive) {
+      // A fighter that already fell this turn takes no more ticks (it used to, logging "has fallen" twice; HP was
+      // already clamped at 0, so outcomes never depended on it).
+      if (f.toxinActive && f.hp > 0) {
         f.hp = Math.max(0, f.hp - 100);
         turnLog.push(`${side}: Toxin ticks for 100 true damage.`);
         if (f.hp <= 0) turnLog.push(`${fighterDisplayName(f.aff, f.cls)} has fallen.`);
