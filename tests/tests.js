@@ -412,8 +412,9 @@ function test_frozen_and_slow_stack_additively() {
   const dmgLine = r.turnLog.find((l) => l.startsWith("L:") && l.includes("dmg"));
   const dmgMatch = dmgLine && dmgLine.match(/= (\d+) dmg/);
   const dmg = dmgMatch ? parseInt(dmgMatch[1]) : null;
-  // 750 if L correctly acted second (-6 < -5, R faster); 625 if L wrongly acted first (-3 > -5).
-  check("Frozen (-3) and Slow (-3) stack additively to -6, not capped at -3 (verified via turn order, not a speed-revealing log line)", dmg === 750, `dmg=${dmg} (750 expected if correct, 625 would mean capped-at-3 bug)`);
+  // 563 if L correctly acted second (-6 < -5, R faster); 469 if L wrongly acted first (-3 > -5). (Battle rules 5's
+  // 1.5x super-effective; under the old 2x these were 750 / 625.)
+  check("Frozen (-3) and Slow (-3) stack additively to -6, not capped at -3 (verified via turn order, not a speed-revealing log line)", dmg === 563, `dmg=${dmg} (563 expected if correct, 469 would mean capped-at-3 bug)`);
 }
 
 function test_dead_fighter_cannot_act_second() {
@@ -753,11 +754,12 @@ function test_preserve_the_counter_flips_toward_switching_when_a_good_alternativ
   // its own reduced opportunity cost, would ACTUALLY beat the attack at full undiscounted value.
   // That makes the window much narrower than before -- this needs a genuinely marginal matchup
   // (a weak attack option, a real but modest matchup swing) to demonstrate, not just any
-  // hard-countered bench threat.
-  const weakBasic = { id: "basic_own", name: "HeavyCrossbow Basic", power: 60, isBasic: true, aff: "HeavyCrossbow" };
+  // hard-countered bench threat. (Since battle rules 5's softer 1.5x/0.75x chart a switch saves less, so the attack
+  // here is weaker and the bench fighter is Smash, which resists the Bow, than under the old 2x/0.5x numbers.)
+  const weakBasic = { id: "basic_own", name: "HeavyCrossbow Basic", power: 30, isBasic: true, aff: "HeavyCrossbow" };
   const switches = [{ id: "switch_1", targetIndex: 1, isSwitch: true, dead: false }];
   let me = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
-  let benchSlash = makeFighter("Melee", "Slash", "Power", null, null, null);
+  let benchSlash = makeFighter("Melee", "Smash", "Power", null, null, null);
   let oppActive = makeFighter("Ranged", "Bow", "Power", null, null, null);
   let oppBenchedWater = makeFighter("Magic", "Water", "Power", null, null, null);
 
@@ -984,12 +986,13 @@ function test_ai_voluntary_switch_on_clearly_better_matchup() {
     const candidates = scoreAiCandidates(activeR, [activeR, benchR], L, initAiKnowledge()[0], moves, null, switches);
     check("AI does NOT switch when the target still has the same underlying class disadvantage", !candidates[0].name.includes("Switch"), JSON.stringify(candidates));
   }
-  // Good case: switching to a fighter with BOTH class and affinity advantage should win clearly.
+  // Good case: switching to a fighter with BOTH class and affinity advantage should win clearly over a weak attack.
+  // (Under battle rules 5's softer chart the swing is smaller, so the attack staying in is a weak one here.)
   {
     let activeR = makeFighter("Magic", "Water", "Power", null, null, null);
     let benchR = makeFighter("Melee", "Slash", "Power", null, null, null);
     let L = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
-    const moves = [{ ...BASICS.Water, id: "basic_own", isBasic: true, aff: "Water" }];
+    const moves = [{ ...BASICS.Water, power: 30, id: "basic_own", isBasic: true, aff: "Water" }];
     const switches = [{ id: "switch_1", targetIndex: 1, isSwitch: true, dead: false }];
     const candidates = scoreAiCandidates(activeR, [activeR, benchR], L, initAiKnowledge()[0], moves, null, switches);
     check("AI DOES switch when the target has both a class and affinity advantage", candidates[0].name.includes("Switch"), JSON.stringify(candidates));

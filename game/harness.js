@@ -133,7 +133,7 @@ const SIGNATURES = {
   Water: { id: "frostbind", name: "Frostbind", manaCost: 30, power: 90, effect: "frostbind", note: "Moderate damage. First hit applies Chill (volatile — clears on switch). If target is already Chilled, this hit instead applies Frozen (non-volatile, -3 Speed, persists through switching)." },
   Fire: { id: "ignite", name: "Ignite", manaCost: 40, power: 160, effect: "ignite", note: "160 Power total, dealt as a burn over 3 turns (~53/turn). Placeholder number per your own callout." },
   Nature: { id: "natures_callus", name: "Nature's Callus", manaCost: 40, power: 0, effect: "natures_callus", note: "-9 Speed (near-guaranteed last). Deals no damage — heals for (damage taken this turn + 125)." },
-  Slash: { id: "riposte", name: "Riposte", manaCost: 30, power: 200, effect: "riposte", note: "-9 Speed. Only fires — dealing 200 Power back — if Slash was hit by a super-effective (2.0x Affinity) attack this turn. Otherwise whiffs entirely." },
+  Slash: { id: "riposte", name: "Riposte", manaCost: 30, power: 200, effect: "riposte", note: "-9 Speed. Only fires — dealing 200 Power back — if Slash was hit by a super-effective attack this turn. Otherwise whiffs entirely." },
   Stab: { id: "impale", name: "Impale", manaCost: 30, power: 110, effect: "impale", note: "-1 Speed self-penalty. Deals +40 flat bonus Power if Stab is STILL faster than the opponent despite the penalty." },
   Smash: { id: "stunning_blow", name: "Stunning Blow", manaCost: 30, power: 100, effect: "stunning_blow", note: "100 Power (below Smash's own 140 basic on purpose). Applies -3 Speed, non-volatile — persists even through switching, until cleansed." },
   Bow: { id: "snipe", name: "Snipe", manaCost: 25, power: 100, speedMod: 0, effect: "snipe", note: "+0 Speed mod (no inherent tempo). +40% Power if Bow acts first this turn." },
@@ -162,9 +162,14 @@ const SILENCING_SHOT_ABILITY = CLASS_ABILITIES.Ranged.find((a) => a.id === "sile
 function classAffinityMult(attClass, defClass) {
   return CLASS_BEATS[attClass] === defClass ? 1.25 : 1.0;
 }
-function affinityMult(attAff, defAff) {
-  if (AAffinityBeats[attAff]?.includes(defAff)) return 2.0;
-  if (AAffinityBeats[defAff]?.includes(attAff)) return 0.5;
+// The affinity chart's multipliers. `rules` is the battle-rules version (scenario.js CURRENT_RULES; Infinity = the
+// latest): rules 5 softened them from 2x / 0.5x to 1.5x / 0.75x (tools/se_report.md), so levels and non-counter play
+// matter more. Old battles replay under their own version.
+const AFFINITY_MULTS = { current: { favoured: 1.5, resisted: 0.75 }, beforeRules5: { favoured: 2.0, resisted: 0.5 } };
+function affinityMult(attAff, defAff, rules = Infinity) {
+  const m = rules >= 5 ? AFFINITY_MULTS.current : AFFINITY_MULTS.beforeRules5;
+  if (AAffinityBeats[attAff]?.includes(defAff)) return m.favoured;
+  if (AAffinityBeats[defAff]?.includes(attAff)) return m.resisted;
   return 1.0;
 }
 // Additive Power/Defense stacking — Berserk (+50%) + Fierce (+100%) + Insanity (+50%) all add
@@ -232,7 +237,7 @@ function computeTurnSpeed(fighter, action) {
   return s;
 }
 
-function resolveAttack(attacker, defender, action, actsSecond, powerReduction, actsFirst) {
+function resolveAttack(attacker, defender, action, actsSecond, powerReduction, actsFirst, rules = Infinity) {
   const events = [];
   if (defender.protectedThisTurn) {
     events.push(`${action.name} is blocked by Protect!`);
@@ -278,7 +283,7 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
   const saab = isOwnAffinity ? 1.25 : 1.0;
   const cMult = classAffinityMult(attacker.cls, defender.cls);
   const aAff = action.isBasic ? action.aff : attacker.aff;
-  const aMult = affinityMult(aAff, defender.aff);
+  const aMult = affinityMult(aAff, defender.aff, rules);
   const defMult = getDefMult(defender) * defenderLevelMult;
 
   const totalMult = saab * cMult * aMult * mysticMult * attackerLevelMult;
@@ -687,7 +692,7 @@ function scoreOneMove(aiFighter, oppFighter, oppGuessedBoots, move, preservation
     // any) has already landed -- meaning whether it fires reduces to whether the opponent's
     // likely (own-affinity) attack actually beats the AI's own affinity 2x, which is knowable
     // now from the two revealed affinities alone, not a guess about hidden information.
-    const oppAttackIsSuperEffective = affinityMult(oppFighter.aff, aiFighter.aff) === 2.0;
+    const oppAttackIsSuperEffective = affinityMult(oppFighter.aff, aiFighter.aff) > 1;
     if (!oppAttackIsSuperEffective) {
       return { id: move.id, name: move.name, score: 30, reason: "opponent's affinity doesn't beat mine -- likely to whiff" };
     }
@@ -804,7 +809,8 @@ function scoreAiCandidates(aiFighter, aiTeam, oppFighter, oppKnowledge, aiMoves,
   // doesn't just make this turn less valuable, it throws away a window a prior turn already
   // committed to opening.
   const hasOpenWindow = aiFighter.vampirismPending || aiFighter.mysticArmed;
-  const preservationCandidate = !hasOpenWindow && bestReserveValue >= 2.0 && currentMatchup < bestReserveValue;
+  // "A hard counter on the bench": at least the chart's favoured multiplier (2.0 before rules 5, 1.5 since).
+  const preservationCandidate = !hasOpenWindow && bestReserveValue >= AFFINITY_MULTS.current.favoured && currentMatchup < bestReserveValue;
 
   // The whole point of preserving a counter is switching it away before it takes damage it
   // didn't need to -- discovered via ai_decision_audit.js: discounting the attack without
@@ -1125,9 +1131,9 @@ const AI_PRESETS = [
       const powerReduction = actsSecond ? powerReductionForSecond : 0;
       const isVamp = actorRef.vampirismPending;
       const wasMystic = actorRef.mysticArmed;
-      const { events, damage, healed, aMultUsed } = resolveAttack(actorRef, otherRef, action, actsSecond, powerReduction, actsFirst);
+      const { events, damage, healed, aMultUsed } = resolveAttack(actorRef, otherRef, action, actsSecond, powerReduction, actsFirst, rules);
       events.forEach((e) => turnLog.push(`${side}: ${e}`));
-      if (aMultUsed === 2.0) superEffectiveHitOn[otherKey] = true;
+      if (aMultUsed > 1) superEffectiveHitOn[otherKey] = true; // super-effective, whatever the multiplier
 
       // Everything below is a consequence of the hit actually landing -- if Protect blocked it
       // (resolveAttack's early return, damage/healed both 0), NONE of it should happen: not the

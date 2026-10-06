@@ -618,8 +618,8 @@ const STRINGS = {
     // like the rest of this file -- the affinity/class names slotted into the blanks render as
     // colored spans (each in that type's own hex) in typechart.js, so the surrounding text has to
     // stay separate from those names rather than being baked into one interpolated string.
-    strongAgainst: { prefix: "Strong against ", middle: " and ", suffix: ", dealing double damage and taking half damage." },
-    weakAgainst: { prefix: "Weak against ", middle: " and ", suffix: ", taking double damage and dealing half damage." },
+    strongAgainst: { prefix: "Strong against ", middle: " and ", suffix: ", dealing 50% more damage and taking 25% less." },
+    weakAgainst: { prefix: "Weak against ", middle: " and ", suffix: ", taking 50% more damage and dealing 25% less." },
     classBonus: { prefix: "As a ", middle1: " fighter, this pick deals 25% more to any ", middle2: " fighter and takes 25% more damage from any ", suffix: " fighter." },
     defenseStat: (defense, maxMana) => `${defense} Defense · ${maxMana} Max Mana`,
     clearSelection: "Clear selection",
@@ -843,7 +843,7 @@ const STRINGS = {
     sections: [
       { title: "The Affinity Triangle", graphic: "affinityTriangle", colorizeAffinities: true, body: [
         "Magic beats Melee, Melee beats Ranged, and Ranged beats Magic. This relationship imposes a 25% damage bonus to whoever you beat. Wark is outside of this relationship with no weaknesses to be exploited.",
-        "Beneath those three classes sit nine real affinities: Water, Fire and Nature for Magic; Slash, Stab and Smash for Melee; Bow, Light Crossbow and Heavy Crossbow for Ranged; plus Wark on its own. Each deals double damage to the affinities it counters, and takes half damage in return from them. Your own affinity's basic attack also hits 25% harder than an off-affinity one, so a fighter built around Water will always want Water's own basic in its kit.",
+        "Beneath those three classes sit nine real affinities: Water, Fire and Nature for Magic; Slash, Stab and Smash for Melee; Bow, Light Crossbow and Heavy Crossbow for Ranged; plus Wark on its own. Each deals 50% more damage to the affinities it counters, and takes 25% less in return from them. Your own affinity's basic attack also hits 25% harder than an off-affinity one, so a fighter built around Water will always want Water's own basic in its kit.",
       ] },
       { title: "Fighters and their stats", graphic: "classStats", body: "Every fighter has 1000 max HP, no matter what they're built around — HP doesn't scale with class. Everything else does, though." },
       { title: "Boots", body: [

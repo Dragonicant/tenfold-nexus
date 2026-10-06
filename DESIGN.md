@@ -27,8 +27,8 @@ economy) is being layered around a combat system that already exists and is heav
   Ranged, Ranged beats Magic.
 - **Affinities**: 10 total -- 9 real (Water/Fire/Nature for Magic, Slash/Stab/Smash for Melee,
   Bow/LightCrossbow/HeavyCrossbow for Ranged) plus Wark. The 9 real affinities sit in their own
-  symmetric chart (2x for the attacker if favored, 0.5x if resisted); Wark is neutral to all of
-  them.
+  symmetric chart (1.5x for the attacker if favored, 0.75x if resisted -- 2x / 0.5x before battle
+  rules 5); Wark is neutral to all of them.
 - **Ability system**, per fighter: Slot 1 (own-affinity basic, auto), Slot 2 (signature, one per
   affinity, auto), Slot 3 (class-specific pool, chosen), Slot 4 (generic pool, chosen), and a
   shared Special pool of 5 (Insanity, Invincible, Revival Chant, Mystic, Fierce), one chosen per
@@ -323,10 +323,8 @@ commented. This section only records the choices behind it.
    play like, and whether the evolved presets (Section 4) have a place. Measured in
    `tools/ai_report.md` (its edge is decisions, mostly switching; a move-randomness dial is the
    cleanest knob). Nothing changed yet.
-3. **Combat math: softening the super-effective multiplier** (2x dealt / 0.5x taken) so levels and
-   non-counter play matter more -- approved after the September playtest, to be chosen from
-   simulations of several options; studied in `tools/se_report.md` (recommends 1.5 / 0.75 with a
-   Smash/Magic pass); not built yet. Toxin's true damage never respects level.
+3. **Combat math: softening the super-effective multiplier** -- done in battle rules 5 (1.5x / 0.75x,
+   `tools/se_report.md`). Still open: the Smash/Magic pass the study says should go with it. Toxin's true damage never respects level.
 4. **The real coin/token numbers.** The reward curves are real values, not placeholders, but far
    from final.
 5. **The endgame.** Direction agreed, design still open -- see Section 9 and `ENDGAME_DESIGN.md`.

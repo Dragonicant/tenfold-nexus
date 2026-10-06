@@ -80,7 +80,13 @@ async function main() {
 
   const logText = window.document.getElementById("turn-log").textContent;
   check("Turn log shows the real turn marker", logText.includes(`Turn ${firstTurn.turnNum}`), logText.slice(0, 60));
-  check("Turn log shows at least one real log line from the captured battle", firstTurn.log.some((l) => !l.startsWith("—") && logText.includes(l.replace(/^[LR] (?=switches to|sends in )/, ""))), "");
+  // A plain line shows as written (switch/send-in lines with the side's name); a damage line is re-rendered (side name,
+  // formula tooltip), so for those the move name and the damage number must both be there.
+  const shown = (l) => {
+    const dmg = l.match(/^[LR]: (.+?): Power .* = (\d+) dmg$/);
+    return dmg ? logText.includes(dmg[1]) && logText.includes(dmg[2]) : logText.includes(l.replace(/^[LR] (?=switches to|sends in )/, ""));
+  };
+  check("Turn log shows at least one real log line from the captured battle", firstTurn.log.some((l) => !l.startsWith("—") && shown(l)), logText.slice(0, 200));
 
   // --- Damage formula reveal: a real damage line renders shortened ("Side: Move: N dmg") with
   // the number as a click target, full formula one click away (see formatLogLine/parseDamageLine

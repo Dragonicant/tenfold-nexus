@@ -50,7 +50,7 @@ function parseDamageLine(line) {
 const MULT_EXPLAIN = {
   SAAB: "SAAB (Same Affinity Attack Bonus): +25% for using your own affinity's attack.",
   Class: "Class: the class triangle's 1.25x advantage (Magic beats Melee, Melee beats Ranged, Ranged beats Magic).",
-  Affinity: "Affinity: 2x (super effective) or 0.5x (resisted) multiplier.",
+  Affinity: "Affinity: the super-effective or resisted multiplier (x1.5 / x0.75; battles fought before the change used x2 / x0.5).",
   Mystic: "Mystic: the Special's own 1.5x damage bonus.",
   Level: "Level: the attacker is a higher level than the target -- +1% damage for each level of difference.",
 };

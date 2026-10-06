@@ -113,10 +113,12 @@ If the attacker's class beats the defender's class, the attack gets **1.25x**. T
 advantaged attacker simply gets a bonus the other way around doesn't. Wark is outside this
 triangle entirely (see Section 2).
 
-### Affinity advantage -- 2.0x / 0.5x, symmetric
+### Affinity advantage -- 1.5x / 0.75x, symmetric
+
+(Battle rules 5. Before it the chart was 2.0x / 0.5x; battles fought under older rules replay with those numbers.)
 The 9 real affinities (everything except Wark) sit in their own chart, independent of class:
 
-| Attacking affinity | Is super-effective (2.0x) against |
+| Attacking affinity | Is super-effective (1.5x) against |
 |---|---|
 | Water | Fire, Slash |
 | Fire | Nature, Stab |
@@ -129,7 +131,7 @@ The 9 real affinities (everything except Wark) sit in their own chart, independe
 | HeavyCrossbow | LightCrossbow, Water |
 
 This chart is **symmetric**: if A is listed as super-effective against B, then B is resisted
-(0.5x) against A automatically -- there's no separate "resisted by" table. Any pairing not
+(0.75x) against A automatically -- there's no separate "resisted by" table. Any pairing not
 listed either direction is neutral (1.0x). Wark's attacks are always neutral, and nothing is
 super-effective or resisted against Wark specifically either -- it sits outside this chart
 entirely, not just as an attacker.
@@ -217,7 +219,7 @@ typo -- don't "correct" it to 20 when writing guide content.
 | Water | Frostbind | 30 | 90 | First hit applies Chill; a second hit while already Chilled upgrades it to Frozen (-3 Speed, non-volatile) instead |
 | Fire | Ignite | 40 | 160 total | Dealt as a 3-turn burn (~53/turn) instead of immediately |
 | Nature | Nature's Callus | 40 | 0 (no damage) | -9 Speed (near-guaranteed to act last); heals for (damage taken this turn + 125) |
-| Slash | Riposte | 30 | 200 | -9 Speed; **only fires if Slash was hit by a super-effective (2.0x) attack this same turn** -- otherwise it whiffs entirely for 0 |
+| Slash | Riposte | 30 | 200 | -9 Speed; **only fires if Slash was hit by a super-effective attack this same turn** -- otherwise it whiffs entirely for 0 |
 | Stab | Impale | 30 | 110 | -1 Speed self-penalty; if Stab is *still* faster than the opponent despite that penalty, adds a flat +40 Power |
 | Smash | Stunning Blow | 30 | 100 | Deliberately below Smash's own 140 basic; applies -3 Speed, non-volatile (persists through switching) |
 | Bow | Snipe | 25 | 100 | +0 inherent Speed mod; +40% Power if Bow acts first this turn |
@@ -320,8 +322,8 @@ independently-tracked effects that happen to share the same magnitude.
 
 - **SAAB** -- "Same Affinity Attack Bonus": the 1.25x bonus for using your own basic attack,
   specifically (not an alt-basic, not a signature).
-- **Super-effective** -- the 2.0x affinity advantage.
-- **Resisted** -- the 0.5x affinity disadvantage.
+- **Super-effective** -- the 1.5x affinity advantage.
+- **Resisted** -- the 0.75x affinity disadvantage.
 - **Volatile** vs **non-volatile** -- see Section 7. This distinction is core enough to the
   game's strategy layer that it's worth teaching as vocabulary early in any tutorial, not just
   describing per-ability each time it comes up.
