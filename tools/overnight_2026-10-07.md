@@ -89,5 +89,10 @@ rule list on identical teams; 0.5 is well below. Bosses and late Ascension proba
   deterministic: a given roster and kit wins nearly every time or loses nearly every time, so the rest is roster choice.
   Old replays are unaffected (battles store their starting teams). Test added. Boss numbers in the AI-dial campaign
   table were measured against the old re-rolled bosses.
+- **The Ascension ends around step 25 for a level-100 team** (data for the endgame design, nothing changed). Its
+  enemies are level 100 + step, so a maxed team faces a growing level deficit: random rosters win 11-38% of steps 1-9,
+  1-8% of steps 10-25, and from about step 28 (enemy level 128) not one of 150 rosters wins. Neither the AI dial (0.25)
+  nor the softer chart moves that past ~step 30. How deep the Ascension goes is therefore set entirely by how much growth
+  exists past level 100 -- one number to keep in mind when sizing post-100 progression.
 - **Branches:** all three now merge cleanly into master and with each other (merged master into the SE branch,
   resolving a DESIGN.md conflict; its tests still pass).
