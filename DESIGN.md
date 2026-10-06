@@ -322,11 +322,13 @@ commented. This section only records the choices behind it.
    at many points** and needs looking at as a whole -- difficulty, what each opponent kind should
    play like, and whether the evolved presets (Section 4) have a place. Measured in
    `tools/ai_report.md` (its edge is decisions, mostly switching; a move-randomness dial is the
-   cleanest knob). Nothing changed yet.
+   cleanest knob). A per-content dial (all zero) is built, unmerged, on branch
+   `proposal/ai-difficulty-dial`.
 3. **Combat math: softening the super-effective multiplier** (2x dealt / 0.5x taken) so levels and
    non-counter play matter more -- approved after the September playtest, to be chosen from
    simulations of several options; studied in `tools/se_report.md` (recommends 1.5 / 0.75 with a
-   Smash/Magic pass); not built yet. Toxin's true damage never respects level.
+   Smash/Magic pass, `tools/balance_pass_report.md`). Built, unmerged, on branch
+   `proposal/se-1.5-0.75` (battle rules 5; two commits, multiplier and balance pass, separable). Toxin's true damage never respects level.
 4. **The real coin/token numbers.** The reward curves are real values, not placeholders, but far
    from final.
 5. **The endgame.** Direction agreed, design still open -- see Section 9 and `ENDGAME_DESIGN.md`.
