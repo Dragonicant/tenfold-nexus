@@ -54,7 +54,12 @@ its token surplus (~6,700/day) on it:
 `node tools/economy_model.js` (set `CALIBRATE_DAYS`) compares curve shapes the fair way: each is scaled so that taking
 a team of five through levels 91-100 costs the same number of days of a daily player's Tier 10 income, then shows how
 long every earlier bracket takes **at the income of the tier where it unlocks** (levels are capped by campaign progress:
-levels 1-10 at Tier 1, 11-20 at Tier 2, and so on). Days for a team of five, last bracket calibrated to 30 days:
+levels 1-10 at Tier 1, 11-20 at Tier 2, and so on). Days for a team of five, last bracket calibrated to 30 days.
+
+**These are shapes on a common scale, not today's real costs.** Today's actual curve (`L` tokens per level, scale 1)
+costs a team of five ~24,750 tokens in total -- about **3 days** of a daily player's farming (0.2-0.4 days per bracket);
+the linear row below is that same shape scaled up ~100x to make its last bracket a month. Today the level cap (campaign
+progress) is the only real limit on levelling.
 
 | Curve | 1-10 | 11-20 | 21-30 | 31-40 | 41-50 | 51-60 | 61-70 | 71-80 | 81-90 | 91-100 | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|

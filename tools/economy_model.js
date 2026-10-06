@@ -94,7 +94,8 @@ const FAMILIES = {
 const bracketCost = (f, lo, hi) => { let s = 0; for (let L = lo; L < hi; L++) s += f(L); return s; };
 say();
 say(`LEVEL CURVES: days for a daily player to level a team of ${TEAM} through each bracket, at that bracket's tier income`);
-say(`(each curve scaled so levels 91-100 take ${CALIBRATE_DAYS} days at Tier 10; set CALIBRATE_DAYS to change)`);
+say(`(each curve SCALED so levels 91-100 take ${CALIBRATE_DAYS} days at Tier 10 -- shapes on a common scale, not today's real costs; set CALIBRATE_DAYS to change)`);
+{ const real = Array.from({ length: 10 }, (_, b) => (TEAM * bracketCost((L) => levelUpCost("Magic", L), b * 10 + 1, b * 10 + 11)) / incomeAt(b + 1)); say(`  TODAY'S REAL COSTS (levelUpCost as in the code): ${real.map((d) => d.toFixed(2)).join(" ")} days per bracket, ${real.reduce((a, b) => a + b, 0).toFixed(1)} days in total`); }
 say("  curve                      |  1-10 11-20 21-30 31-40 41-50 51-60 61-70 71-80 81-90 91-100 | total days | one level 50->51 / 99->100 (tokens)");
 for (const [name, f] of Object.entries(FAMILIES)) {
   const scale = (CALIBRATE_DAYS * incomeAt(10)) / (TEAM * bracketCost(f, 91, 100));
