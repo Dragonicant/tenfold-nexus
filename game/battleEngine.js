@@ -142,7 +142,11 @@ function chooseAction(activeFighter, activeIdx, team, oppActiveFighter, oppTeam)
   }
   const knowledge = perfectKnowledgeOf(oppActiveFighter.boots);
   const candidates = scoreAiCandidates(activeFighter, team, oppActiveFighter, knowledge, moves, special, switches, oppTeam);
-  const id = candidates.length ? candidates[0].id : "basic_own";
+  let id = candidates.length ? candidates[0].id : "basic_own";
+  if (activeFighter.aiMoveNoise > 0 && Math.random() < activeFighter.aiMoveNoise) {
+    const movesOnly = candidates.filter((c) => !String(c.id).startsWith("switch_"));
+    if (movesOnly.length) id = movesOnly[Math.floor(Math.random() * movesOnly.length)].id;
+  }
   return resolveAiActionId(id, activeFighter);
 }
 function chooseForcedSwitch(team) {
@@ -166,6 +170,9 @@ function instantiateSide(setup) {
     if (s.isPlayerCharacter) f.isPlayerCharacter = true;
     if (s.charId != null) f.charId = s.charId;
     if (s.tacticsRules) f.tacticsRules = s.tacticsRules;
+    // An NPC's difficulty dial (index.js AI_MOVE_NOISE): the chance, each turn, that it picks a random move instead of
+    // its best option. Never a random switch -- those waste turns far more than a weaker move (tools/ai_report.md).
+    if (s.aiMoveNoise > 0) f.aiMoveNoise = s.aiMoveNoise;
     return f;
   });
   if (team[0]) team[0].revealed = true;

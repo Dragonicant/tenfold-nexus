@@ -1522,6 +1522,19 @@ function recordBossClear(userId, user) {
 // evaluates every SET expression against the OLD row.
 const CAMPAIGN_WIN_SQL = `UPDATE users SET coin = coin + ?, tier = ?, level = ?, campaign_levels_beaten = campaign_levels_beaten + 1,
   progress_reached_at = CASE WHEN tier != ? OR level != ? THEN ? ELSE progress_reached_at END WHERE id = ?`;
+// NPC difficulty dial, per content kind: the chance each turn that an NPC fighter picks a random move instead of its
+// best option (battleEngine.js chooseAction; never a random switch). 0 = the AI at full strength (today's behaviour
+// everywhere). tools/ai_report.md: against a sensible player rule list, 0.25 lands at about even on identical teams,
+// 0.5 well below. Recorded in each battle's actionLog like any NPC choice, so replays need no rules-version change.
+const AI_MOVE_NOISE = { campaign: 0, boss: 0, ascension: 0, ladder: 0, coin: 0 };
+function npcTeam(team, kind) {
+  const noise = AI_MOVE_NOISE[kind] || 0;
+  return noise > 0 ? team.map((f) => ({ ...f, aiMoveNoise: noise })) : team;
+}
+function campaignNpcKind(user) {
+  if (user.tier >= ASCENSION_TIER) return "ascension";
+  return isCampaignBoss(user.tier, user.level) || (user.tier === 1 && user.level === 10) ? "boss" : "campaign";
+}
 function runCampaignBattle(userId, user, atMs) {
   const roster = all("SELECT * FROM characters WHERE user_id = ? AND slot_position IS NOT NULL ORDER BY slot_position", [userId]);
   let teamL, teamR, opponentAff = null, teammatesGranted = [];
@@ -1536,6 +1549,7 @@ function runCampaignBattle(userId, user, atMs) {
     teamR = isCampaignBoss(user.tier, user.level) ? [] : generateCampaignLevelTeam(user.tier, user.level, teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
   }
   if (user.tier >= 2 && isCampaignBoss(user.tier, user.level)) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js) replaces the procedural team
+  teamR = npcTeam(teamR, campaignNpcKind(user));
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(userId, "campaign", `tier${user.tier}_level${user.level}`, user.username, campaignOpponentName(user.tier, user.level), result);
 
@@ -1923,7 +1937,7 @@ function applyStreakDecision(userId, user, streakRow, action, atMs) {
 
   const carriedTeamL = JSON.parse(streakRow.team_state_json);
   const depth = streakRow.depth + 1;
-  const teamR = instantiateSide(withLadderLevel(generateStreakOpponent(streakRow.ladder_class, teamSizeForTier(streakRow.tier), depth), streakRow.tier));
+  const teamR = instantiateSide(npcTeam(withLadderLevel(generateStreakOpponent(streakRow.ladder_class, teamSizeForTier(streakRow.tier), depth), streakRow.tier), "ladder"));
   const result = runBattleFromTeams(carriedTeamL, streakRow.active_l, teamR, 0);
   saveBattle(userId, `ladder_${streakRow.ladder_class.toLowerCase()}_streak`, `tier${streakRow.tier}_depth${depth}`, user.username, `${streakRow.ladder_class} Ladder Streak ${tierTag(streakRow.tier)} D${depth}`, result);
   run("DELETE FROM ladder_streaks WHERE user_id = ?", [userId]);
@@ -2110,7 +2124,7 @@ function spendCoinRunTokens(userId, user, role) {
 function runCoinLadder(userId, user, role, teamL, atMs) {
   const tier = coinTierFor(user);
   spendCoinRunTokens(userId, user, role); // consumed on entry -- a loss still costs them
-  const teamR = withLadderLevel(generateCoinLadderTeam(role, teamSizeForTier(tier)), tier);
+  const teamR = npcTeam(withLadderLevel(generateCoinLadderTeam(role, teamSizeForTier(tier)), tier), "coin");
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(userId, `coin_${role.toLowerCase()}`, `tier${tier}`, user.username, `${role} Coin Ladder ${tierTag(tier)}`, result);
   let coinAwarded = 0;
@@ -2134,7 +2148,7 @@ function bankPushUnlocked(userId) {
 
 function runFreshLadderStreak(userId, user, cls, teamL, atMs) {
   const tier = ladderTierFor(user); // teamL must have been built for this same tier (ladderRosterTeam)
-  const teamR = withLadderLevel(generateStreakOpponent(cls, teamSizeForTier(tier), 1), tier);
+  const teamR = npcTeam(withLadderLevel(generateStreakOpponent(cls, teamSizeForTier(tier), 1), tier), "ladder");
   const result = runBattle(teamL, teamR);
   const { battleId, record } = saveBattle(userId, `ladder_${cls.toLowerCase()}_streak`, `tier${tier}_depth1`, user.username, `${cls} Ladder ${tierTag(tier)}`, result);
 
@@ -2452,6 +2466,7 @@ app.post("/battle/manual/start", requireAuth, (req, res) => {
     // covers 1-9, so skip it here rather than calling it with a level it explicitly rejects.
     teamR = mode === "coin" ? withLadderLevel(generateCoinLadderTeam(cls, teamSizeForTier(ladderTier)), ladderTier) : mode === "ladder" ? withLadderLevel(generateLadderTeam(cls, teamSizeForTier(ladderTier)), ladderTier) : isCampaignBoss(user.tier, user.level) ? [] : generateCampaignLevelTeam(user.tier, user.level, teamSizeForTier(user.tier)).map((t) => ({ ...t, level: campaignEnemyLevel(user.tier, user.level) }));
     if (mode === "campaign" && isCampaignBoss(user.tier, user.level)) teamR = bossTeamFor(user.tier); // the tier boss (game/bosses.js)
+    teamR = npcTeam(teamR, mode === "campaign" ? campaignNpcKind(user) : mode);
   }
   const meta = {
     mode, ladderClass: cls || null, ladderTier,

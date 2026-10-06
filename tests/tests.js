@@ -1043,6 +1043,32 @@ function test_no_toxin_tick_after_falling() {
   check("...and 'has fallen' is logged once", r.turnLog.filter((l) => l.endsWith("has fallen.")).length === 1, r.turnLog.join(" | "));
 }
 
+// The NPC difficulty dial (aiMoveNoise, index.js AI_MOVE_NOISE): sometimes a random move, never a random switch;
+// absent or 0, the AI plays exactly as before.
+function test_ai_move_noise_dial() {
+  const { instantiateTeams, chooseAction } = require("../game/battleEngine.js");
+  const setup = (noise) => {
+    const team = [
+      { cls: "Magic", aff: "Water", boots: "Power", slot3: "self_heal", slot4: "haste", special: "fierce", level: 50 },
+      { cls: "Melee", aff: "Slash", boots: "Power", slot3: "berserk", slot4: "cleanse", special: "invincible", level: 50 },
+    ].map((f) => (noise ? { ...f, aiMoveNoise: noise } : f));
+    const foe = [{ cls: "Ranged", aff: "HeavyCrossbow", boots: "Power", slot3: null, slot4: null, special: null, level: 50 }];
+    return instantiateTeams(team, foe);
+  };
+  const picks = (noise, n = 300) => {
+    const { teamL, teamR } = setup(noise);
+    const ids = [];
+    for (let i = 0; i < n; i++) ids.push(chooseAction(teamL[0], 0, teamL, teamR[0], teamR).id);
+    return ids;
+  };
+  const full = picks(0);
+  check("dial off: the AI's choice is the same every time", new Set(full).size === 1, [...new Set(full)].join(","));
+  const half = picks(0.5);
+  check("dial 0.5: the AI sometimes picks other moves", new Set(half).size > 1, [...new Set(half)].join(","));
+  check("dial 0.5: random picks are never switches (a switch only when it's the AI's own best choice)", half.filter((id) => id.startsWith("switch_") && id !== full[0]).length === 0, [...new Set(half)].join(","));
+  check("dial 0.5: it still plays its best choice at least ~40% of the time", half.filter((id) => id === full[0]).length >= 120, `${half.filter((id) => id === full[0]).length}/300`);
+}
+
 // Rules 4: a turn where both sides switch still ends normally.
 function test_double_switch_turn_still_ends() {
   const side = () => [makeFighter("Magic", "Water", "Power", null, null, null), makeFighter("Melee", "Smash", "Power", null, null, null)];
@@ -1072,6 +1098,7 @@ const SUITE = [
   test_heal_other_casting_free_but_landing_blockable,
   test_heal_other_follows_the_field,
   test_double_switch_turn_still_ends,
+  test_ai_move_noise_dial,
   test_no_toxin_tick_after_falling,
   test_special_reuse_fails_safely,
   test_vampirism_mystic_expiration,
