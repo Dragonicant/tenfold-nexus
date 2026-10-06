@@ -52,3 +52,44 @@ where: farmed ladders 85-100%, campaign tiers 5-10 mostly first try, the Ascensi
 
 Any change to NPC move choice is recorded in each battle's actionLog, so it needs no battle-rules version (replays
 replay the recorded moves).
+
+## The dial in the campaign (2026-10-06, `tools/ai_dial_campaign_study.js`)
+
+What the dial on `proposal/ai-difficulty-dial` would do where players meet it: every Tier 2-10 level (1-9) and boss,
+the real generated opponents at their real levels, against a player team fielding a roster **not picked for the
+fight** (random affinities, level-gated kits, the sensible rule list from level 11). 150 teams per level. Win % over
+the tier's nine levels / the boss:
+
+| Player level vs enemy | Tier | Dial 0 (today) | 0.1 | 0.25 | 0.4 |
+|---|---|---|---|---|---|
+| +10 | 2 | 62 / 55 | 63 / 53 | 65 / 57 | 66 / 60 |
+| +10 | 5 | 54 / 54 | 58 / 57 | 66 / 70 | 75 / 83 |
+| +10 | 8 | 55 / 50 | 61 / 56 | 72 / 56 | 82 / 63 |
+| +10 | 10 | 50 / 62 | 56 / 69 | 70 / 69 | 76 / 85 |
+| even | 2 | 49 / 37 | 50 / 37 | 52 / 38 | 55 / 36 |
+| even | 3 | 37 / 51 | 38 / 53 | 42 / 61 | 47 / 62 |
+| even | 5 | 33 / 31 | 38 / 35 | 45 / 50 | 55 / 62 |
+| even | 7 | 30 / 21 | 36 / 29 | 47 / 44 | 59 / 59 |
+| even | 10 | 28 / 24 | 35 / 34 | 45 / 42 | 58 / 53 |
+| -5 | 5 | 21 / 34 | 26 / 40 | 34 / 43 | 42 / 47 |
+| -5 | 8 | 18 / 4 | 26 / 9 | 38 / 19 | 50 / 28 |
+| -5 | 10 | 17 / 29 | 22 / 37 | 31 / 47 | 43 / 53 |
+
+(Every tier is in the JSON line the tool prints.)
+
+- **The dial barely touches Tiers 2-3** (+1 to +6 points at 0.25): with Slot 1/2-only kits there are few choices for
+  the AI to get wrong. Its effect grows with the kit: about **+12 to +17 points at 0.25** and **+25 to +30 at 0.4** from
+  Tier 5 on.
+- **Levels matter more than the dial in the early tiers**, and the dial matters more than ten levels from about Tier 7
+  on: at Tier 10 an even-level player at 0.25 (45%) does about as well as a +10 player at 0 (50%).
+- **Today, at even level, the campaign gets steadily harder per tier** for a roster not chosen for the fight (49% at
+  Tier 2 to about 28% at Tier 10). That's partly the AI (its edge grows with the kit) and partly that a random roster
+  meets more counters in a 5v5. A player who picks counters (the level's opponent is fixed and visible) does better than
+  this.
+- **A suggestion to start from**, if the aim is "the AI is too skilled at many points" without making early tiers
+  trivial: campaign 0.25, bosses 0.1, Ascension 0.1 (its enemies already outlevel), ladders and coin ladders 0.25.
+  That puts an even-level player at roughly 45-52% on Tier 4-10 levels.
+
+Caveats: real bosses play their scripted rules (`game/bosses.js`) with the AI as fallback; here a boss plays the AI
+scorer throughout, so boss numbers are approximate. The AI here knows the player's boots and kit from turn one (as in
+`tools/ai_study.js`); the game's AI learns them, so real numbers sit slightly higher for the player.

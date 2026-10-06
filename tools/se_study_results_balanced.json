@@ -1,0 +1,2867 @@
+[
+ {
+  "config": {
+   "name": "2.0 / 0.5 (today)",
+   "se": 2,
+   "res": 0.5
+  },
+  "affinity": {
+   "section": "affinity",
+   "ai": {
+    "fightsPerCell": 300,
+    "overallWinPct": {
+     "Water": 46.7,
+     "Fire": 43.4,
+     "Nature": 42.7,
+     "Slash": 54.3,
+     "Stab": 51.1,
+     "Smash": 52.4,
+     "Bow": 51.9,
+     "LightCrossbow": 50.2,
+     "HeavyCrossbow": 53.4,
+     "Wark": 51.9
+    },
+    "matrix": {
+     "Water": {
+      "Water": 53.3,
+      "Fire": 99.3,
+      "Nature": 11.7,
+      "Slash": 100,
+      "Stab": 79,
+      "Smash": 79.7,
+      "Bow": 2.3,
+      "LightCrossbow": 10.3,
+      "HeavyCrossbow": 0,
+      "Wark": 38.3
+     },
+     "Fire": {
+      "Water": 2.7,
+      "Fire": 51.2,
+      "Nature": 87.5,
+      "Slash": 73.5,
+      "Stab": 100,
+      "Smash": 82.2,
+      "Bow": 6.8,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 5.7,
+      "Wark": 32.2
+     },
+     "Nature": {
+      "Water": 89,
+      "Fire": 12.3,
+      "Nature": 47.7,
+      "Slash": 57,
+      "Stab": 79,
+      "Smash": 100,
+      "Bow": 0,
+      "LightCrossbow": 11.7,
+      "HeavyCrossbow": 3.3,
+      "Wark": 32.3
+     },
+     "Slash": {
+      "Water": 0,
+      "Fire": 27.5,
+      "Nature": 48.3,
+      "Slash": 49.5,
+      "Stab": 96,
+      "Smash": 0,
+      "Bow": 86.3,
+      "LightCrossbow": 89.7,
+      "HeavyCrossbow": 100,
+      "Wark": 40.7
+     },
+     "Stab": {
+      "Water": 20.7,
+      "Fire": 0,
+      "Nature": 26.7,
+      "Slash": 2.3,
+      "Stab": 50.7,
+      "Smash": 96.3,
+      "Bow": 79.2,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 87.3,
+      "Wark": 47.3
+     },
+     "Smash": {
+      "Water": 17.3,
+      "Fire": 22,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 2,
+      "Smash": 47,
+      "Bow": 100,
+      "LightCrossbow": 80.5,
+      "HeavyCrossbow": 95.7,
+      "Wark": 54.2
+     },
+     "Bow": {
+      "Water": 97.7,
+      "Fire": 91.3,
+      "Nature": 100,
+      "Slash": 12.8,
+      "Stab": 23,
+      "Smash": 0,
+      "Bow": 52.7,
+      "LightCrossbow": 8.7,
+      "HeavyCrossbow": 84.8,
+      "Wark": 48.7
+     },
+     "LightCrossbow": {
+      "Water": 91,
+      "Fire": 100,
+      "Nature": 89.8,
+      "Slash": 12,
+      "Stab": 0,
+      "Smash": 15.3,
+      "Bow": 93,
+      "LightCrossbow": 54.3,
+      "HeavyCrossbow": 0,
+      "Wark": 50.8
+     },
+     "HeavyCrossbow": {
+      "Water": 100,
+      "Fire": 91.8,
+      "Nature": 96.3,
+      "Slash": 0,
+      "Stab": 11,
+      "Smash": 2.3,
+      "Bow": 9,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 51,
+      "Wark": 69.8
+     },
+     "Wark": {
+      "Water": 62.2,
+      "Fire": 65.7,
+      "Nature": 66.7,
+      "Slash": 53.2,
+      "Stab": 49.3,
+      "Smash": 41.5,
+      "Bow": 53,
+      "LightCrossbow": 47,
+      "HeavyCrossbow": 29,
+      "Wark": 53.2
+     }
+    },
+    "lopsided80Pct": 33.3,
+    "lopsided95Pct": 18.9,
+    "coinFlip40to60Pct": 13.3
+   },
+   "basic": {
+    "fightsPerCell": 300,
+    "overallWinPct": {
+     "Water": 45.8,
+     "Fire": 43.5,
+     "Nature": 42.8,
+     "Slash": 51.3,
+     "Stab": 44.5,
+     "Smash": 52.9,
+     "Bow": 45.7,
+     "LightCrossbow": 52.3,
+     "HeavyCrossbow": 55.4,
+     "Wark": 66
+    },
+    "matrix": {
+     "Water": {
+      "Water": 53.3,
+      "Fire": 100,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 87,
+      "Smash": 78,
+      "Bow": 0,
+      "LightCrossbow": 13,
+      "HeavyCrossbow": 0,
+      "Wark": 34.3
+     },
+     "Fire": {
+      "Water": 0,
+      "Fire": 50.3,
+      "Nature": 100,
+      "Slash": 80.3,
+      "Stab": 100,
+      "Smash": 89,
+      "Bow": 0,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 0,
+      "Wark": 22.3
+     },
+     "Nature": {
+      "Water": 100,
+      "Fire": 0,
+      "Nature": 50,
+      "Slash": 73.7,
+      "Stab": 100,
+      "Smash": 100,
+      "Bow": 0,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 0,
+      "Wark": 11.7
+     },
+     "Slash": {
+      "Water": 0,
+      "Fire": 17.3,
+      "Nature": 27.7,
+      "Slash": 47,
+      "Stab": 100,
+      "Smash": 0,
+      "Bow": 100,
+      "LightCrossbow": 99.3,
+      "HeavyCrossbow": 100,
+      "Wark": 17.7
+     },
+     "Stab": {
+      "Water": 10.3,
+      "Fire": 0,
+      "Nature": 0,
+      "Slash": 0,
+      "Stab": 53.3,
+      "Smash": 100,
+      "Bow": 100,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 80.7,
+      "Wark": 9.3
+     },
+     "Smash": {
+      "Water": 23.3,
+      "Fire": 10.3,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 0,
+      "Smash": 53.7,
+      "Bow": 100,
+      "LightCrossbow": 78,
+      "HeavyCrossbow": 100,
+      "Wark": 64.3
+     },
+     "Bow": {
+      "Water": 100,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 0,
+      "Smash": 0,
+      "Bow": 52,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 100,
+      "Wark": 11.7
+     },
+     "LightCrossbow": {
+      "Water": 89,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 0,
+      "Smash": 25.3,
+      "Bow": 100,
+      "LightCrossbow": 47.7,
+      "HeavyCrossbow": 0,
+      "Wark": 56
+     },
+     "HeavyCrossbow": {
+      "Water": 100,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 18.3,
+      "Smash": 0,
+      "Bow": 0,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 53.7,
+      "Wark": 80.3
+     },
+     "Wark": {
+      "Water": 64.7,
+      "Fire": 77,
+      "Nature": 90,
+      "Slash": 76.3,
+      "Stab": 88,
+      "Smash": 37.3,
+      "Bow": 88,
+      "LightCrossbow": 46.3,
+      "HeavyCrossbow": 26,
+      "Wark": 50.7
+     }
+    },
+    "lopsided80Pct": 41.1,
+    "lopsided95Pct": 31.1,
+    "coinFlip40to60Pct": 2.2
+   },
+   "seconds": 4
+  },
+  "counter": {
+   "section": "counter",
+   "note": "5v5, non-Wark random teams. Best counter = the best of the candidate pool against EACH target, knowing it; best blind = one team's average against all targets.",
+   "ai": {
+    "targets": 80,
+    "candidates": 600,
+    "avgBestCounterWinPct": 100,
+    "targetsWithA100PctCounterPct": 100,
+    "bestBlindTeamWinPct": 84.4,
+    "top10BlindTeamsAvgWinPct": 71.1,
+    "medianCandidateWinPct": 50.6
+   },
+   "basic": {
+    "targets": 80,
+    "candidates": 600,
+    "avgBestCounterWinPct": 100,
+    "targetsWithA100PctCounterPct": 100,
+    "bestBlindTeamWinPct": 78.1,
+    "top10BlindTeamsAvgWinPct": 63.9,
+    "medianCandidateWinPct": 48.8
+   },
+   "seconds": 88
+  },
+  "counterviability": {
+   "section": "counterviability",
+   "note": "5v5 non-Wark random teams; a hard counter beats its target in every fight",
+   "ai": {
+    "targets": 80,
+    "candidates": 600,
+    "avgHardCountersPerTarget": 280.3,
+    "hardCountersShareOfPoolPct": 46.7,
+    "hardCounterFieldWinPct": 52,
+    "bestHardCounterFieldWinPct": 84.9,
+    "poolMedianFieldWinPct": 50,
+    "poolTop10PctFieldWinPct": 69.6,
+    "bestBlindFieldWinPct": 86.3
+   },
+   "basic": {
+    "targets": 80,
+    "candidates": 600,
+    "avgHardCountersPerTarget": 290.3,
+    "hardCountersShareOfPoolPct": 48.4,
+    "hardCounterFieldWinPct": 51.6,
+    "bestHardCounterFieldWinPct": 75.3,
+    "poolMedianFieldWinPct": 50.6,
+    "poolTop10PctFieldWinPct": 65.2,
+    "bestBlindFieldWinPct": 76.3
+   },
+   "seconds": 91
+  },
+  "determinism": {
+   "section": "determinism",
+   "note": "the same two random teams fought 10 times; how often the result never changes",
+   "ai/1v1": {
+    "pairs": 800,
+    "sameResultAll10Pct": 94.1,
+    "between30and70Pct": 4.1
+   },
+   "ai/3v3": {
+    "pairs": 800,
+    "sameResultAll10Pct": 88.9,
+    "between30and70Pct": 7.8
+   },
+   "ai/5v5": {
+    "pairs": 800,
+    "sameResultAll10Pct": 87.9,
+    "between30and70Pct": 8.6
+   },
+   "basic/1v1": {
+    "pairs": 800,
+    "sameResultAll10Pct": 92,
+    "between30and70Pct": 5.8
+   },
+   "basic/3v3": {
+    "pairs": 800,
+    "sameResultAll10Pct": 90.5,
+    "between30and70Pct": 5.8
+   },
+   "basic/5v5": {
+    "pairs": 800,
+    "sameResultAll10Pct": 89.3,
+    "between30and70Pct": 6.9
+   },
+   "seconds": 13
+  },
+  "length": {
+   "section": "length",
+   "ai/random": {
+    "fights": 8000,
+    "medianTurns": 22,
+    "p95Turns": 31,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0.3
+   },
+   "ai/warkHeavy": {
+    "fights": 8000,
+    "medianTurns": 28,
+    "p95Turns": 38,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0.5
+   },
+   "basic/random": {
+    "fights": 8000,
+    "medianTurns": 20,
+    "p95Turns": 26,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0
+   },
+   "basic/warkHeavy": {
+    "fights": 8000,
+    "medianTurns": 28,
+    "p95Turns": 31,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0
+   },
+   "seconds": 17
+  },
+  "levels": {
+   "section": "levels",
+   "fightsPerPoint": 240,
+   "affinityOnly": {
+    "pairs": 9,
+    "medianLeadFor50": 80,
+    "neverAt99": 0,
+    "avgWinPctAtEqualLevel": 6,
+    "avgWinPctAt40Lead": 31
+   },
+   "affinityAndClass": {
+    "pairs": 9,
+    "medianLeadFor50": ">99",
+    "neverAt99": 5,
+    "avgWinPctAtEqualLevel": 0,
+    "avgWinPctAt40Lead": 3
+   },
+   "rows": [
+    {
+     "over": "Water",
+     "under": "Fire",
+     "classToo": false,
+     "leadFor50": 80,
+     "atEqual": 1,
+     "at40": 35
+    },
+    {
+     "over": "Water",
+     "under": "Slash",
+     "classToo": true,
+     "leadFor50": 90,
+     "atEqual": 0,
+     "at40": 2
+    },
+    {
+     "over": "Fire",
+     "under": "Nature",
+     "classToo": false,
+     "leadFor50": 80,
+     "atEqual": 12,
+     "at40": 32
+    },
+    {
+     "over": "Fire",
+     "under": "Stab",
+     "classToo": true,
+     "leadFor50": 99,
+     "atEqual": 0,
+     "at40": 2
+    },
+    {
+     "over": "Nature",
+     "under": "Water",
+     "classToo": false,
+     "leadFor50": 80,
+     "atEqual": 15,
+     "at40": 31
+    },
+    {
+     "over": "Nature",
+     "under": "Smash",
+     "classToo": true,
+     "leadFor50": 90,
+     "atEqual": 0,
+     "at40": 12
+    },
+    {
+     "over": "Slash",
+     "under": "Stab",
+     "classToo": false,
+     "leadFor50": 90,
+     "atEqual": 5,
+     "at40": 31
+    },
+    {
+     "over": "Slash",
+     "under": "HeavyCrossbow",
+     "classToo": true,
+     "leadFor50": null,
+     "atEqual": 0,
+     "at40": 0
+    },
+    {
+     "over": "Stab",
+     "under": "Smash",
+     "classToo": false,
+     "leadFor50": 70,
+     "atEqual": 2,
+     "at40": 24
+    },
+    {
+     "over": "Stab",
+     "under": "LightCrossbow",
+     "classToo": true,
+     "leadFor50": 99,
+     "atEqual": 0,
+     "at40": 0
+    },
+    {
+     "over": "Smash",
+     "under": "Slash",
+     "classToo": false,
+     "leadFor50": 70,
+     "atEqual": 0,
+     "at40": 33
+    },
+    {
+     "over": "Smash",
+     "under": "Bow",
+     "classToo": true,
+     "leadFor50": null,
+     "atEqual": 0,
+     "at40": 0
+    },
+    {
+     "over": "Bow",
+     "under": "HeavyCrossbow",
+     "classToo": false,
+     "leadFor50": 70,
+     "atEqual": 14,
+     "at40": 36
+    },
+    {
+     "over": "Bow",
+     "under": "Nature",
+     "classToo": true,
+     "leadFor50": null,
+     "atEqual": 0,
+     "at40": 5
+    },
+    {
+     "over": "LightCrossbow",
+     "under": "Bow",
+     "classToo": false,
+     "leadFor50": 80,
+     "atEqual": 7,
+     "at40": 34
+    },
+    {
+     "over": "LightCrossbow",
+     "under": "Fire",
+     "classToo": true,
+     "leadFor50": null,
+     "atEqual": 0,
+     "at40": 2
+    },
+    {
+     "over": "HeavyCrossbow",
+     "under": "LightCrossbow",
+     "classToo": false,
+     "leadFor50": 80,
+     "atEqual": 0,
+     "at40": 25
+    },
+    {
+     "over": "HeavyCrossbow",
+     "under": "Water",
+     "classToo": true,
+     "leadFor50": null,
+     "atEqual": 0,
+     "at40": 0
+    }
+   ]
+  },
+  "seconds": 217
+ },
+ {
+  "config": {
+   "name": "1.75 / 0.57",
+   "se": 1.75,
+   "res": 0.57
+  },
+  "affinity": {
+   "section": "affinity",
+   "ai": {
+    "fightsPerCell": 300,
+    "overallWinPct": {
+     "Water": 45.7,
+     "Fire": 43.7,
+     "Nature": 41.9,
+     "Slash": 54.5,
+     "Stab": 51.2,
+     "Smash": 54,
+     "Bow": 51.5,
+     "LightCrossbow": 49.3,
+     "HeavyCrossbow": 54,
+     "Wark": 53.9
+    },
+    "matrix": {
+     "Water": {
+      "Water": 47,
+      "Fire": 99,
+      "Nature": 8.3,
+      "Slash": 100,
+      "Stab": 80,
+      "Smash": 76.7,
+      "Bow": 1.3,
+      "LightCrossbow": 9,
+      "HeavyCrossbow": 0,
+      "Wark": 36.7
+     },
+     "Fire": {
+      "Water": 0.7,
+      "Fire": 47.2,
+      "Nature": 94.7,
+      "Slash": 71.3,
+      "Stab": 100,
+      "Smash": 78.3,
+      "Bow": 7.8,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 8.2,
+      "Wark": 32
+     },
+     "Nature": {
+      "Water": 91.7,
+      "Fire": 8,
+      "Nature": 49.2,
+      "Slash": 54.3,
+      "Stab": 74,
+      "Smash": 100,
+      "Bow": 0,
+      "LightCrossbow": 10,
+      "HeavyCrossbow": 1.8,
+      "Wark": 36.8
+     },
+     "Slash": {
+      "Water": 0,
+      "Fire": 25.2,
+      "Nature": 48.2,
+      "Slash": 48.7,
+      "Stab": 98,
+      "Smash": 2,
+      "Bow": 85.5,
+      "LightCrossbow": 88.7,
+      "HeavyCrossbow": 100,
+      "Wark": 42.7
+     },
+     "Stab": {
+      "Water": 19.7,
+      "Fire": 0,
+      "Nature": 23,
+      "Slash": 1.3,
+      "Stab": 46.3,
+      "Smash": 100,
+      "Bow": 81.3,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 88.7,
+      "Wark": 47
+     },
+     "Smash": {
+      "Water": 25,
+      "Fire": 23.2,
+      "Nature": 0.7,
+      "Slash": 96,
+      "Stab": 0,
+      "Smash": 47,
+      "Bow": 100,
+      "LightCrossbow": 84.8,
+      "HeavyCrossbow": 95.7,
+      "Wark": 61
+     },
+     "Bow": {
+      "Water": 98.7,
+      "Fire": 94.7,
+      "Nature": 100,
+      "Slash": 13.5,
+      "Stab": 18.5,
+      "Smash": 0,
+      "Bow": 55.7,
+      "LightCrossbow": 5,
+      "HeavyCrossbow": 91,
+      "Wark": 42.2
+     },
+     "LightCrossbow": {
+      "Water": 93,
+      "Fire": 100,
+      "Nature": 83.3,
+      "Slash": 9.5,
+      "Stab": 0,
+      "Smash": 14.2,
+      "Bow": 93.3,
+      "LightCrossbow": 50.3,
+      "HeavyCrossbow": 0,
+      "Wark": 50.3
+     },
+     "HeavyCrossbow": {
+      "Water": 100,
+      "Fire": 93,
+      "Nature": 96.7,
+      "Slash": 0,
+      "Stab": 9.3,
+      "Smash": 3.3,
+      "Bow": 11,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 46.7,
+      "Wark": 72.7
+     },
+     "Wark": {
+      "Water": 58.5,
+      "Fire": 73,
+      "Nature": 64.2,
+      "Slash": 58.5,
+      "Stab": 54.7,
+      "Smash": 43.5,
+      "Bow": 49.8,
+      "LightCrossbow": 51.2,
+      "HeavyCrossbow": 31.3,
+      "Wark": 45.3
+     }
+    },
+    "lopsided80Pct": 34.4,
+    "lopsided95Pct": 18.9,
+    "coinFlip40to60Pct": 13.3
+   },
+   "basic": {
+    "fightsPerCell": 300,
+    "overallWinPct": {
+     "Water": 45.7,
+     "Fire": 44,
+     "Nature": 42.4,
+     "Slash": 51.5,
+     "Stab": 45.1,
+     "Smash": 51.5,
+     "Bow": 45.7,
+     "LightCrossbow": 52.6,
+     "HeavyCrossbow": 54.7,
+     "Wark": 66.1
+    },
+    "matrix": {
+     "Water": {
+      "Water": 54.3,
+      "Fire": 100,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 86.7,
+      "Smash": 78.7,
+      "Bow": 0,
+      "LightCrossbow": 10.7,
+      "HeavyCrossbow": 0,
+      "Wark": 35.3
+     },
+     "Fire": {
+      "Water": 0,
+      "Fire": 50,
+      "Nature": 100,
+      "Slash": 82.3,
+      "Stab": 100,
+      "Smash": 88,
+      "Bow": 0,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 0,
+      "Wark": 26
+     },
+     "Nature": {
+      "Water": 100,
+      "Fire": 0,
+      "Nature": 51.3,
+      "Slash": 74.7,
+      "Stab": 100,
+      "Smash": 100,
+      "Bow": 0,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 0,
+      "Wark": 7.3
+     },
+     "Slash": {
+      "Water": 0,
+      "Fire": 16.7,
+      "Nature": 28.7,
+      "Slash": 49,
+      "Stab": 100,
+      "Smash": 0,
+      "Bow": 100,
+      "LightCrossbow": 98.7,
+      "HeavyCrossbow": 100,
+      "Wark": 19.7
+     },
+     "Stab": {
+      "Water": 15.7,
+      "Fire": 0,
+      "Nature": 0,
+      "Slash": 0,
+      "Stab": 47,
+      "Smash": 100,
+      "Bow": 100,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 80,
+      "Wark": 10.7
+     },
+     "Smash": {
+      "Water": 18,
+      "Fire": 9.7,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 0,
+      "Smash": 51,
+      "Bow": 100,
+      "LightCrossbow": 77.3,
+      "HeavyCrossbow": 100,
+      "Wark": 58.3
+     },
+     "Bow": {
+      "Water": 100,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 0,
+      "Smash": 0,
+      "Bow": 50,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 100,
+      "Wark": 11
+     },
+     "LightCrossbow": {
+      "Water": 88.3,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 2.7,
+      "Stab": 0,
+      "Smash": 28.3,
+      "Bow": 100,
+      "LightCrossbow": 53.7,
+      "HeavyCrossbow": 0,
+      "Wark": 54
+     },
+     "HeavyCrossbow": {
+      "Water": 100,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 15.3,
+      "Smash": 0,
+      "Bow": 0,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 50,
+      "Wark": 77
+     },
+     "Wark": {
+      "Water": 66.7,
+      "Fire": 69.7,
+      "Nature": 91.7,
+      "Slash": 80.3,
+      "Stab": 91.7,
+      "Smash": 37,
+      "Bow": 91.3,
+      "LightCrossbow": 46.7,
+      "HeavyCrossbow": 20.3,
+      "Wark": 51.3
+     }
+    },
+    "lopsided80Pct": 41.1,
+    "lopsided95Pct": 31.1,
+    "coinFlip40to60Pct": 3.3
+   },
+   "seconds": 3
+  },
+  "counter": {
+   "section": "counter",
+   "note": "5v5, non-Wark random teams. Best counter = the best of the candidate pool against EACH target, knowing it; best blind = one team's average against all targets.",
+   "ai": {
+    "targets": 80,
+    "candidates": 600,
+    "avgBestCounterWinPct": 100,
+    "targetsWithA100PctCounterPct": 100,
+    "bestBlindTeamWinPct": 86.3,
+    "top10BlindTeamsAvgWinPct": 71,
+    "medianCandidateWinPct": 51.3
+   },
+   "basic": {
+    "targets": 80,
+    "candidates": 600,
+    "avgBestCounterWinPct": 100,
+    "targetsWithA100PctCounterPct": 100,
+    "bestBlindTeamWinPct": 73.8,
+    "top10BlindTeamsAvgWinPct": 63.2,
+    "medianCandidateWinPct": 47.5
+   },
+   "seconds": 88
+  },
+  "counterviability": {
+   "section": "counterviability",
+   "note": "5v5 non-Wark random teams; a hard counter beats its target in every fight",
+   "ai": {
+    "targets": 80,
+    "candidates": 600,
+    "avgHardCountersPerTarget": 278.7,
+    "hardCountersShareOfPoolPct": 46.5,
+    "hardCounterFieldWinPct": 52.1,
+    "bestHardCounterFieldWinPct": 77.7,
+    "poolMedianFieldWinPct": 49.1,
+    "poolTop10PctFieldWinPct": 70.2,
+    "bestBlindFieldWinPct": 78.1
+   },
+   "basic": {
+    "targets": 80,
+    "candidates": 600,
+    "avgHardCountersPerTarget": 281.1,
+    "hardCountersShareOfPoolPct": 46.8,
+    "hardCounterFieldWinPct": 50.5,
+    "bestHardCounterFieldWinPct": 73.2,
+    "poolMedianFieldWinPct": 48.8,
+    "poolTop10PctFieldWinPct": 66.1,
+    "bestBlindFieldWinPct": 73.8
+   },
+   "seconds": 85
+  },
+  "determinism": {
+   "section": "determinism",
+   "note": "the same two random teams fought 10 times; how often the result never changes",
+   "ai/1v1": {
+    "pairs": 800,
+    "sameResultAll10Pct": 94.9,
+    "between30and70Pct": 4.3
+   },
+   "ai/3v3": {
+    "pairs": 800,
+    "sameResultAll10Pct": 91.9,
+    "between30and70Pct": 5.6
+   },
+   "ai/5v5": {
+    "pairs": 800,
+    "sameResultAll10Pct": 86.1,
+    "between30and70Pct": 9
+   },
+   "basic/1v1": {
+    "pairs": 800,
+    "sameResultAll10Pct": 93.3,
+    "between30and70Pct": 5
+   },
+   "basic/3v3": {
+    "pairs": 800,
+    "sameResultAll10Pct": 91.5,
+    "between30and70Pct": 5.1
+   },
+   "basic/5v5": {
+    "pairs": 800,
+    "sameResultAll10Pct": 87,
+    "between30and70Pct": 8.5
+   },
+   "seconds": 13
+  },
+  "length": {
+   "section": "length",
+   "ai/random": {
+    "fights": 8000,
+    "medianTurns": 22,
+    "p95Turns": 31,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0.5
+   },
+   "ai/warkHeavy": {
+    "fights": 8000,
+    "medianTurns": 29,
+    "p95Turns": 38,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0.5
+   },
+   "basic/random": {
+    "fights": 8000,
+    "medianTurns": 21,
+    "p95Turns": 26,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0
+   },
+   "basic/warkHeavy": {
+    "fights": 8000,
+    "medianTurns": 28,
+    "p95Turns": 31,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0
+   },
+   "seconds": 16
+  },
+  "levels": {
+   "section": "levels",
+   "fightsPerPoint": 240,
+   "affinityOnly": {
+    "pairs": 9,
+    "medianLeadFor50": 60,
+    "neverAt99": 0,
+    "avgWinPctAtEqualLevel": 5,
+    "avgWinPctAt40Lead": 35
+   },
+   "affinityAndClass": {
+    "pairs": 9,
+    "medianLeadFor50": 90,
+    "neverAt99": 0,
+    "avgWinPctAtEqualLevel": 0,
+    "avgWinPctAt40Lead": 6
+   },
+   "rows": [
+    {
+     "over": "Water",
+     "under": "Fire",
+     "classToo": false,
+     "leadFor50": 60,
+     "atEqual": 0,
+     "at40": 39
+    },
+    {
+     "over": "Water",
+     "under": "Slash",
+     "classToo": true,
+     "leadFor50": 80,
+     "atEqual": 0,
+     "at40": 2
+    },
+    {
+     "over": "Fire",
+     "under": "Nature",
+     "classToo": false,
+     "leadFor50": 60,
+     "atEqual": 6,
+     "at40": 32
+    },
+    {
+     "over": "Fire",
+     "under": "Stab",
+     "classToo": true,
+     "leadFor50": 80,
+     "atEqual": 0,
+     "at40": 9
+    },
+    {
+     "over": "Nature",
+     "under": "Water",
+     "classToo": false,
+     "leadFor50": 70,
+     "atEqual": 10,
+     "at40": 35
+    },
+    {
+     "over": "Nature",
+     "under": "Smash",
+     "classToo": true,
+     "leadFor50": 70,
+     "atEqual": 0,
+     "at40": 17
+    },
+    {
+     "over": "Slash",
+     "under": "Stab",
+     "classToo": false,
+     "leadFor50": 60,
+     "atEqual": 3,
+     "at40": 28
+    },
+    {
+     "over": "Slash",
+     "under": "HeavyCrossbow",
+     "classToo": true,
+     "leadFor50": 90,
+     "atEqual": 0,
+     "at40": 3
+    },
+    {
+     "over": "Stab",
+     "under": "Smash",
+     "classToo": false,
+     "leadFor50": 60,
+     "atEqual": 0,
+     "at40": 40
+    },
+    {
+     "over": "Stab",
+     "under": "LightCrossbow",
+     "classToo": true,
+     "leadFor50": 90,
+     "atEqual": 0,
+     "at40": 1
+    },
+    {
+     "over": "Smash",
+     "under": "Slash",
+     "classToo": false,
+     "leadFor50": 60,
+     "atEqual": 4,
+     "at40": 31
+    },
+    {
+     "over": "Smash",
+     "under": "Bow",
+     "classToo": true,
+     "leadFor50": 90,
+     "atEqual": 0,
+     "at40": 1
+    },
+    {
+     "over": "Bow",
+     "under": "HeavyCrossbow",
+     "classToo": false,
+     "leadFor50": 50,
+     "atEqual": 9,
+     "at40": 30
+    },
+    {
+     "over": "Bow",
+     "under": "Nature",
+     "classToo": true,
+     "leadFor50": 99,
+     "atEqual": 0,
+     "at40": 8
+    },
+    {
+     "over": "LightCrossbow",
+     "under": "Bow",
+     "classToo": false,
+     "leadFor50": 60,
+     "atEqual": 10,
+     "at40": 40
+    },
+    {
+     "over": "LightCrossbow",
+     "under": "Fire",
+     "classToo": true,
+     "leadFor50": 99,
+     "atEqual": 0,
+     "at40": 11
+    },
+    {
+     "over": "HeavyCrossbow",
+     "under": "LightCrossbow",
+     "classToo": false,
+     "leadFor50": 60,
+     "atEqual": 0,
+     "at40": 38
+    },
+    {
+     "over": "HeavyCrossbow",
+     "under": "Water",
+     "classToo": true,
+     "leadFor50": 99,
+     "atEqual": 0,
+     "at40": 0
+    }
+   ]
+  },
+  "seconds": 210
+ },
+ {
+  "config": {
+   "name": "1.5 / 0.67",
+   "se": 1.5,
+   "res": 0.67
+  },
+  "affinity": {
+   "section": "affinity",
+   "ai": {
+    "fightsPerCell": 300,
+    "overallWinPct": {
+     "Water": 45.4,
+     "Fire": 43.4,
+     "Nature": 43.1,
+     "Slash": 53.8,
+     "Stab": 51.4,
+     "Smash": 53.8,
+     "Bow": 53.5,
+     "LightCrossbow": 49.5,
+     "HeavyCrossbow": 52.8,
+     "Wark": 51.1
+    },
+    "matrix": {
+     "Water": {
+      "Water": 49.7,
+      "Fire": 94.7,
+      "Nature": 11.7,
+      "Slash": 100,
+      "Stab": 76.7,
+      "Smash": 72,
+      "Bow": 2.3,
+      "LightCrossbow": 10.3,
+      "HeavyCrossbow": 0,
+      "Wark": 40.7
+     },
+     "Fire": {
+      "Water": 5.7,
+      "Fire": 52.2,
+      "Nature": 92.3,
+      "Slash": 71.3,
+      "Stab": 99.8,
+      "Smash": 72.8,
+      "Bow": 7.8,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 11.3,
+      "Wark": 29.2
+     },
+     "Nature": {
+      "Water": 93.3,
+      "Fire": 9,
+      "Nature": 50.7,
+      "Slash": 53.7,
+      "Stab": 79.3,
+      "Smash": 98.3,
+      "Bow": 0,
+      "LightCrossbow": 11.5,
+      "HeavyCrossbow": 5.3,
+      "Wark": 37
+     },
+     "Slash": {
+      "Water": 0,
+      "Fire": 29.2,
+      "Nature": 43,
+      "Slash": 51,
+      "Stab": 98,
+      "Smash": 0.3,
+      "Bow": 82.3,
+      "LightCrossbow": 88.3,
+      "HeavyCrossbow": 100,
+      "Wark": 42.7
+     },
+     "Stab": {
+      "Water": 24.7,
+      "Fire": 0,
+      "Nature": 20.7,
+      "Slash": 5,
+      "Stab": 52.3,
+      "Smash": 94,
+      "Bow": 78.3,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 87.3,
+      "Wark": 52.8
+     },
+     "Smash": {
+      "Water": 26.3,
+      "Fire": 23.3,
+      "Nature": 2,
+      "Slash": 98,
+      "Stab": 6,
+      "Smash": 47,
+      "Bow": 100,
+      "LightCrossbow": 78.8,
+      "HeavyCrossbow": 94.7,
+      "Wark": 55.3
+     },
+     "Bow": {
+      "Water": 96.3,
+      "Fire": 94.2,
+      "Nature": 100,
+      "Slash": 14.7,
+      "Stab": 24.5,
+      "Smash": 0,
+      "Bow": 52.3,
+      "LightCrossbow": 8.7,
+      "HeavyCrossbow": 93.8,
+      "Wark": 49.5
+     },
+     "LightCrossbow": {
+      "Water": 92.7,
+      "Fire": 100,
+      "Nature": 84.5,
+      "Slash": 13.3,
+      "Stab": 0,
+      "Smash": 21,
+      "Bow": 87.8,
+      "LightCrossbow": 47.7,
+      "HeavyCrossbow": 2.7,
+      "Wark": 43.7
+     },
+     "HeavyCrossbow": {
+      "Water": 100,
+      "Fire": 91.2,
+      "Nature": 96,
+      "Slash": 0,
+      "Stab": 10.7,
+      "Smash": 1.3,
+      "Bow": 8.3,
+      "LightCrossbow": 97.3,
+      "HeavyCrossbow": 49.3,
+      "Wark": 70.3
+     },
+     "Wark": {
+      "Water": 55.8,
+      "Fire": 65.3,
+      "Nature": 64.7,
+      "Slash": 56.2,
+      "Stab": 50.5,
+      "Smash": 42.5,
+      "Bow": 46,
+      "LightCrossbow": 51,
+      "HeavyCrossbow": 27.5,
+      "Wark": 54
+     }
+    },
+    "lopsided80Pct": 31.1,
+    "lopsided95Pct": 15.6,
+    "coinFlip40to60Pct": 15.6
+   },
+   "basic": {
+    "fightsPerCell": 300,
+    "overallWinPct": {
+     "Water": 45.4,
+     "Fire": 44.6,
+     "Nature": 42.4,
+     "Slash": 51.1,
+     "Stab": 45.8,
+     "Smash": 52.1,
+     "Bow": 45.7,
+     "LightCrossbow": 52.1,
+     "HeavyCrossbow": 54.6,
+     "Wark": 66.9
+    },
+    "matrix": {
+     "Water": {
+      "Water": 51,
+      "Fire": 100,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 87.3,
+      "Smash": 74.7,
+      "Bow": 0,
+      "LightCrossbow": 11.3,
+      "HeavyCrossbow": 0,
+      "Wark": 35.7
+     },
+     "Fire": {
+      "Water": 0,
+      "Fire": 49,
+      "Nature": 100,
+      "Slash": 82.3,
+      "Stab": 100,
+      "Smash": 88,
+      "Bow": 0,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 0,
+      "Wark": 30.7
+     },
+     "Nature": {
+      "Water": 100,
+      "Fire": 0,
+      "Nature": 51,
+      "Slash": 70.3,
+      "Stab": 100,
+      "Smash": 100,
+      "Bow": 0,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 0,
+      "Wark": 11
+     },
+     "Slash": {
+      "Water": 0,
+      "Fire": 16,
+      "Nature": 30.3,
+      "Slash": 51.3,
+      "Stab": 100,
+      "Smash": 0,
+      "Bow": 100,
+      "LightCrossbow": 99,
+      "HeavyCrossbow": 100,
+      "Wark": 14.7
+     },
+     "Stab": {
+      "Water": 16.7,
+      "Fire": 0,
+      "Nature": 0,
+      "Slash": 0,
+      "Stab": 51.3,
+      "Smash": 100,
+      "Bow": 100,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 84.3,
+      "Wark": 11
+     },
+     "Smash": {
+      "Water": 20.7,
+      "Fire": 12.7,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 0,
+      "Smash": 48,
+      "Bow": 100,
+      "LightCrossbow": 74,
+      "HeavyCrossbow": 100,
+      "Wark": 61.3
+     },
+     "Bow": {
+      "Water": 100,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 0,
+      "Smash": 0,
+      "Bow": 47,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 100,
+      "Wark": 11.7
+     },
+     "LightCrossbow": {
+      "Water": 88.7,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 1,
+      "Stab": 0,
+      "Smash": 22.3,
+      "Bow": 100,
+      "LightCrossbow": 53,
+      "HeavyCrossbow": 0,
+      "Wark": 57.3
+     },
+     "HeavyCrossbow": {
+      "Water": 100,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 13,
+      "Smash": 0,
+      "Bow": 0,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 47,
+      "Wark": 78.7
+     },
+     "Wark": {
+      "Water": 66,
+      "Fire": 71.7,
+      "Nature": 90.7,
+      "Slash": 82.7,
+      "Stab": 89.7,
+      "Smash": 37,
+      "Bow": 90.3,
+      "LightCrossbow": 47.7,
+      "HeavyCrossbow": 26,
+      "Wark": 51.3
+     }
+    },
+    "lopsided80Pct": 41.1,
+    "lopsided95Pct": 31.1,
+    "coinFlip40to60Pct": 2.2
+   },
+   "seconds": 4
+  },
+  "counter": {
+   "section": "counter",
+   "note": "5v5, non-Wark random teams. Best counter = the best of the candidate pool against EACH target, knowing it; best blind = one team's average against all targets.",
+   "ai": {
+    "targets": 80,
+    "candidates": 600,
+    "avgBestCounterWinPct": 100,
+    "targetsWithA100PctCounterPct": 100,
+    "bestBlindTeamWinPct": 80.6,
+    "top10BlindTeamsAvgWinPct": 69.9,
+    "medianCandidateWinPct": 49.4
+   },
+   "basic": {
+    "targets": 80,
+    "candidates": 600,
+    "avgBestCounterWinPct": 100,
+    "targetsWithA100PctCounterPct": 100,
+    "bestBlindTeamWinPct": 78.8,
+    "top10BlindTeamsAvgWinPct": 64,
+    "medianCandidateWinPct": 48.8
+   },
+   "seconds": 77
+  },
+  "counterviability": {
+   "section": "counterviability",
+   "note": "5v5 non-Wark random teams; a hard counter beats its target in every fight",
+   "ai": {
+    "targets": 80,
+    "candidates": 600,
+    "avgHardCountersPerTarget": 289.7,
+    "hardCountersShareOfPoolPct": 48.3,
+    "hardCounterFieldWinPct": 53.6,
+    "bestHardCounterFieldWinPct": 80.3,
+    "poolMedianFieldWinPct": 50.6,
+    "poolTop10PctFieldWinPct": 71.9,
+    "bestBlindFieldWinPct": 80.6
+   },
+   "basic": {
+    "targets": 80,
+    "candidates": 600,
+    "avgHardCountersPerTarget": 279.5,
+    "hardCountersShareOfPoolPct": 46.6,
+    "hardCounterFieldWinPct": 50.4,
+    "bestHardCounterFieldWinPct": 73.7,
+    "poolMedianFieldWinPct": 49.4,
+    "poolTop10PctFieldWinPct": 64.5,
+    "bestBlindFieldWinPct": 74.4
+   },
+   "seconds": 76
+  },
+  "determinism": {
+   "section": "determinism",
+   "note": "the same two random teams fought 10 times; how often the result never changes",
+   "ai/1v1": {
+    "pairs": 800,
+    "sameResultAll10Pct": 93.6,
+    "between30and70Pct": 4.4
+   },
+   "ai/3v3": {
+    "pairs": 800,
+    "sameResultAll10Pct": 88.5,
+    "between30and70Pct": 7.3
+   },
+   "ai/5v5": {
+    "pairs": 800,
+    "sameResultAll10Pct": 87.8,
+    "between30and70Pct": 7.5
+   },
+   "basic/1v1": {
+    "pairs": 800,
+    "sameResultAll10Pct": 93.5,
+    "between30and70Pct": 4.9
+   },
+   "basic/3v3": {
+    "pairs": 800,
+    "sameResultAll10Pct": 88.3,
+    "between30and70Pct": 7.9
+   },
+   "basic/5v5": {
+    "pairs": 800,
+    "sameResultAll10Pct": 82.9,
+    "between30and70Pct": 11.5
+   },
+   "seconds": 11
+  },
+  "length": {
+   "section": "length",
+   "ai/random": {
+    "fights": 8000,
+    "medianTurns": 23,
+    "p95Turns": 32,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0.6
+   },
+   "ai/warkHeavy": {
+    "fights": 8000,
+    "medianTurns": 29,
+    "p95Turns": 39,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0.5
+   },
+   "basic/random": {
+    "fights": 8000,
+    "medianTurns": 21,
+    "p95Turns": 26,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0
+   },
+   "basic/warkHeavy": {
+    "fights": 8000,
+    "medianTurns": 29,
+    "p95Turns": 32,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0
+   },
+   "seconds": 16
+  },
+  "levels": {
+   "section": "levels",
+   "fightsPerPoint": 240,
+   "affinityOnly": {
+    "pairs": 9,
+    "medianLeadFor50": 40,
+    "neverAt99": 0,
+    "avgWinPctAtEqualLevel": 7,
+    "avgWinPctAt40Lead": 53
+   },
+   "affinityAndClass": {
+    "pairs": 9,
+    "medianLeadFor50": 70,
+    "neverAt99": 0,
+    "avgWinPctAtEqualLevel": 0,
+    "avgWinPctAt40Lead": 18
+   },
+   "rows": [
+    {
+     "over": "Water",
+     "under": "Fire",
+     "classToo": false,
+     "leadFor50": 50,
+     "atEqual": 6,
+     "at40": 46
+    },
+    {
+     "over": "Water",
+     "under": "Slash",
+     "classToo": true,
+     "leadFor50": 60,
+     "atEqual": 0,
+     "at40": 35
+    },
+    {
+     "over": "Fire",
+     "under": "Nature",
+     "classToo": false,
+     "leadFor50": 50,
+     "atEqual": 9,
+     "at40": 45
+    },
+    {
+     "over": "Fire",
+     "under": "Stab",
+     "classToo": true,
+     "leadFor50": 60,
+     "atEqual": 0,
+     "at40": 22
+    },
+    {
+     "over": "Nature",
+     "under": "Water",
+     "classToo": false,
+     "leadFor50": 50,
+     "atEqual": 10,
+     "at40": 45
+    },
+    {
+     "over": "Nature",
+     "under": "Smash",
+     "classToo": true,
+     "leadFor50": 60,
+     "atEqual": 1,
+     "at40": 35
+    },
+    {
+     "over": "Slash",
+     "under": "Stab",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 3,
+     "at40": 53
+    },
+    {
+     "over": "Slash",
+     "under": "HeavyCrossbow",
+     "classToo": true,
+     "leadFor50": 70,
+     "atEqual": 0,
+     "at40": 10
+    },
+    {
+     "over": "Stab",
+     "under": "Smash",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 6,
+     "at40": 57
+    },
+    {
+     "over": "Stab",
+     "under": "LightCrossbow",
+     "classToo": true,
+     "leadFor50": 60,
+     "atEqual": 0,
+     "at40": 7
+    },
+    {
+     "over": "Smash",
+     "under": "Slash",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 0,
+     "at40": 64
+    },
+    {
+     "over": "Smash",
+     "under": "Bow",
+     "classToo": true,
+     "leadFor50": 70,
+     "atEqual": 0,
+     "at40": 13
+    },
+    {
+     "over": "Bow",
+     "under": "HeavyCrossbow",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 5,
+     "at40": 61
+    },
+    {
+     "over": "Bow",
+     "under": "Nature",
+     "classToo": true,
+     "leadFor50": 70,
+     "atEqual": 0,
+     "at40": 18
+    },
+    {
+     "over": "LightCrossbow",
+     "under": "Bow",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 12,
+     "at40": 62
+    },
+    {
+     "over": "LightCrossbow",
+     "under": "Fire",
+     "classToo": true,
+     "leadFor50": 70,
+     "atEqual": 0,
+     "at40": 15
+    },
+    {
+     "over": "HeavyCrossbow",
+     "under": "LightCrossbow",
+     "classToo": false,
+     "leadFor50": 50,
+     "atEqual": 8,
+     "at40": 48
+    },
+    {
+     "over": "HeavyCrossbow",
+     "under": "Water",
+     "classToo": true,
+     "leadFor50": 80,
+     "atEqual": 0,
+     "at40": 5
+    }
+   ]
+  },
+  "seconds": 188
+ },
+ {
+  "config": {
+   "name": "1.5 / 0.75",
+   "se": 1.5,
+   "res": 0.75
+  },
+  "affinity": {
+   "section": "affinity",
+   "ai": {
+    "fightsPerCell": 300,
+    "overallWinPct": {
+     "Water": 46.3,
+     "Fire": 43.7,
+     "Nature": 41.9,
+     "Slash": 55.3,
+     "Stab": 52.3,
+     "Smash": 54.2,
+     "Bow": 53,
+     "LightCrossbow": 50.2,
+     "HeavyCrossbow": 52.6,
+     "Wark": 53
+    },
+    "matrix": {
+     "Water": {
+      "Water": 44,
+      "Fire": 95.3,
+      "Nature": 13.7,
+      "Slash": 100,
+      "Stab": 80.3,
+      "Smash": 75.7,
+      "Bow": 1.3,
+      "LightCrossbow": 11.3,
+      "HeavyCrossbow": 0,
+      "Wark": 39
+     },
+     "Fire": {
+      "Water": 1.7,
+      "Fire": 51,
+      "Nature": 92,
+      "Slash": 72.2,
+      "Stab": 99.7,
+      "Smash": 76.5,
+      "Bow": 8.2,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 8.3,
+      "Wark": 35
+     },
+     "Nature": {
+      "Water": 90.7,
+      "Fire": 9,
+      "Nature": 49.5,
+      "Slash": 56.3,
+      "Stab": 75,
+      "Smash": 98.3,
+      "Bow": 0,
+      "LightCrossbow": 10.5,
+      "HeavyCrossbow": 4,
+      "Wark": 33
+     },
+     "Slash": {
+      "Water": 0,
+      "Fire": 33,
+      "Nature": 46.7,
+      "Slash": 48.7,
+      "Stab": 95,
+      "Smash": 1.7,
+      "Bow": 85.3,
+      "LightCrossbow": 89.2,
+      "HeavyCrossbow": 100,
+      "Wark": 46.7
+     },
+     "Stab": {
+      "Water": 22.3,
+      "Fire": 0.3,
+      "Nature": 28.3,
+      "Slash": 2.7,
+      "Stab": 52.2,
+      "Smash": 97,
+      "Bow": 78.5,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 90.3,
+      "Wark": 50.8
+     },
+     "Smash": {
+      "Water": 26,
+      "Fire": 20.8,
+      "Nature": 0.7,
+      "Slash": 97.7,
+      "Stab": 4.7,
+      "Smash": 53.3,
+      "Bow": 100,
+      "LightCrossbow": 79.5,
+      "HeavyCrossbow": 97.3,
+      "Wark": 61.3
+     },
+     "Bow": {
+      "Water": 97,
+      "Fire": 94.7,
+      "Nature": 100,
+      "Slash": 17.2,
+      "Stab": 19.3,
+      "Smash": 0,
+      "Bow": 49.7,
+      "LightCrossbow": 8,
+      "HeavyCrossbow": 91.7,
+      "Wark": 49.2
+     },
+     "LightCrossbow": {
+      "Water": 90.3,
+      "Fire": 100,
+      "Nature": 88.5,
+      "Slash": 12.8,
+      "Stab": 0.2,
+      "Smash": 19.7,
+      "Bow": 91,
+      "LightCrossbow": 49.3,
+      "HeavyCrossbow": 3,
+      "Wark": 46.7
+     },
+     "HeavyCrossbow": {
+      "Water": 100,
+      "Fire": 91.2,
+      "Nature": 95,
+      "Slash": 0,
+      "Stab": 13.7,
+      "Smash": 3,
+      "Bow": 6.3,
+      "LightCrossbow": 97,
+      "HeavyCrossbow": 49,
+      "Wark": 67
+     },
+     "Wark": {
+      "Water": 59.5,
+      "Fire": 63.7,
+      "Nature": 66,
+      "Slash": 57.3,
+      "Stab": 53.2,
+      "Smash": 43,
+      "Bow": 48,
+      "LightCrossbow": 51,
+      "HeavyCrossbow": 35.3,
+      "Wark": 53.5
+     }
+    },
+    "lopsided80Pct": 32.2,
+    "lopsided95Pct": 18.9,
+    "coinFlip40to60Pct": 13.3
+   },
+   "basic": {
+    "fightsPerCell": 300,
+    "overallWinPct": {
+     "Water": 46.2,
+     "Fire": 43.6,
+     "Nature": 42,
+     "Slash": 52.6,
+     "Stab": 45.1,
+     "Smash": 52,
+     "Bow": 45.8,
+     "LightCrossbow": 52.5,
+     "HeavyCrossbow": 55.4,
+     "Wark": 66.1
+    },
+    "matrix": {
+     "Water": {
+      "Water": 54.3,
+      "Fire": 100,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 85,
+      "Smash": 80.3,
+      "Bow": 0,
+      "LightCrossbow": 14.7,
+      "HeavyCrossbow": 0,
+      "Wark": 36
+     },
+     "Fire": {
+      "Water": 0,
+      "Fire": 48.7,
+      "Nature": 100,
+      "Slash": 78,
+      "Stab": 100,
+      "Smash": 89.3,
+      "Bow": 0,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 0,
+      "Wark": 25.3
+     },
+     "Nature": {
+      "Water": 100,
+      "Fire": 0,
+      "Nature": 52.7,
+      "Slash": 68.3,
+      "Stab": 100,
+      "Smash": 100,
+      "Bow": 0,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 0,
+      "Wark": 9.7
+     },
+     "Slash": {
+      "Water": 0,
+      "Fire": 18.3,
+      "Nature": 35.3,
+      "Slash": 52,
+      "Stab": 100,
+      "Smash": 0,
+      "Bow": 100,
+      "LightCrossbow": 98.7,
+      "HeavyCrossbow": 100,
+      "Wark": 21.3
+     },
+     "Stab": {
+      "Water": 12,
+      "Fire": 0,
+      "Nature": 0,
+      "Slash": 0,
+      "Stab": 51.3,
+      "Smash": 100,
+      "Bow": 100,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 82.7,
+      "Wark": 11.7
+     },
+     "Smash": {
+      "Water": 22.7,
+      "Fire": 7.7,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 0,
+      "Smash": 47.7,
+      "Bow": 100,
+      "LightCrossbow": 74.3,
+      "HeavyCrossbow": 100,
+      "Wark": 63
+     },
+     "Bow": {
+      "Water": 100,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 0,
+      "Smash": 0,
+      "Bow": 49.3,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 100,
+      "Wark": 12.3
+     },
+     "LightCrossbow": {
+      "Water": 89.3,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 1.3,
+      "Stab": 0,
+      "Smash": 25,
+      "Bow": 100,
+      "LightCrossbow": 47.7,
+      "HeavyCrossbow": 0,
+      "Wark": 56.7
+     },
+     "HeavyCrossbow": {
+      "Water": 100,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 19.3,
+      "Smash": 0,
+      "Bow": 0,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 49.3,
+      "Wark": 79
+     },
+     "Wark": {
+      "Water": 65,
+      "Fire": 68.7,
+      "Nature": 90,
+      "Slash": 81,
+      "Stab": 88.7,
+      "Smash": 38,
+      "Bow": 90.3,
+      "LightCrossbow": 51.3,
+      "HeavyCrossbow": 22,
+      "Wark": 54
+     }
+    },
+    "lopsided80Pct": 41.1,
+    "lopsided95Pct": 31.1,
+    "coinFlip40to60Pct": 2.2
+   },
+   "seconds": 3
+  },
+  "counter": {
+   "section": "counter",
+   "note": "5v5, non-Wark random teams. Best counter = the best of the candidate pool against EACH target, knowing it; best blind = one team's average against all targets.",
+   "ai": {
+    "targets": 80,
+    "candidates": 600,
+    "avgBestCounterWinPct": 100,
+    "targetsWithA100PctCounterPct": 100,
+    "bestBlindTeamWinPct": 81.9,
+    "top10BlindTeamsAvgWinPct": 71.8,
+    "medianCandidateWinPct": 52.5
+   },
+   "basic": {
+    "targets": 80,
+    "candidates": 600,
+    "avgBestCounterWinPct": 100,
+    "targetsWithA100PctCounterPct": 100,
+    "bestBlindTeamWinPct": 76.3,
+    "top10BlindTeamsAvgWinPct": 64.9,
+    "medianCandidateWinPct": 48.8
+   },
+   "seconds": 75
+  },
+  "counterviability": {
+   "section": "counterviability",
+   "note": "5v5 non-Wark random teams; a hard counter beats its target in every fight",
+   "ai": {
+    "targets": 80,
+    "candidates": 600,
+    "avgHardCountersPerTarget": 281.9,
+    "hardCountersShareOfPoolPct": 47,
+    "hardCounterFieldWinPct": 52.7,
+    "bestHardCounterFieldWinPct": 82.2,
+    "poolMedianFieldWinPct": 50.6,
+    "poolTop10PctFieldWinPct": 71.4,
+    "bestBlindFieldWinPct": 83.1
+   },
+   "basic": {
+    "targets": 80,
+    "candidates": 600,
+    "avgHardCountersPerTarget": 281.5,
+    "hardCountersShareOfPoolPct": 46.9,
+    "hardCounterFieldWinPct": 51.3,
+    "bestHardCounterFieldWinPct": 74.7,
+    "poolMedianFieldWinPct": 49.4,
+    "poolTop10PctFieldWinPct": 66.7,
+    "bestBlindFieldWinPct": 75.6
+   },
+   "seconds": 77
+  },
+  "determinism": {
+   "section": "determinism",
+   "note": "the same two random teams fought 10 times; how often the result never changes",
+   "ai/1v1": {
+    "pairs": 800,
+    "sameResultAll10Pct": 94.1,
+    "between30and70Pct": 4.3
+   },
+   "ai/3v3": {
+    "pairs": 800,
+    "sameResultAll10Pct": 89,
+    "between30and70Pct": 7.9
+   },
+   "ai/5v5": {
+    "pairs": 800,
+    "sameResultAll10Pct": 87.8,
+    "between30and70Pct": 8.8
+   },
+   "basic/1v1": {
+    "pairs": 800,
+    "sameResultAll10Pct": 92.4,
+    "between30and70Pct": 5.4
+   },
+   "basic/3v3": {
+    "pairs": 800,
+    "sameResultAll10Pct": 89.6,
+    "between30and70Pct": 6.8
+   },
+   "basic/5v5": {
+    "pairs": 800,
+    "sameResultAll10Pct": 83.4,
+    "between30and70Pct": 9.8
+   },
+   "seconds": 12
+  },
+  "length": {
+   "section": "length",
+   "ai/random": {
+    "fights": 8000,
+    "medianTurns": 22,
+    "p95Turns": 31,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0.6
+   },
+   "ai/warkHeavy": {
+    "fights": 8000,
+    "medianTurns": 29,
+    "p95Turns": 39,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0.6
+   },
+   "basic/random": {
+    "fights": 8000,
+    "medianTurns": 21,
+    "p95Turns": 26,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0
+   },
+   "basic/warkHeavy": {
+    "fights": 8000,
+    "medianTurns": 29,
+    "p95Turns": 31,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0
+   },
+   "seconds": 15
+  },
+  "levels": {
+   "section": "levels",
+   "fightsPerPoint": 240,
+   "affinityOnly": {
+    "pairs": 9,
+    "medianLeadFor50": 40,
+    "neverAt99": 0,
+    "avgWinPctAtEqualLevel": 6,
+    "avgWinPctAt40Lead": 62
+   },
+   "affinityAndClass": {
+    "pairs": 9,
+    "medianLeadFor50": 60,
+    "neverAt99": 0,
+    "avgWinPctAtEqualLevel": 0,
+    "avgWinPctAt40Lead": 22
+   },
+   "rows": [
+    {
+     "over": "Water",
+     "under": "Fire",
+     "classToo": false,
+     "leadFor50": 50,
+     "atEqual": 2,
+     "at40": 49
+    },
+    {
+     "over": "Water",
+     "under": "Slash",
+     "classToo": true,
+     "leadFor50": 40,
+     "atEqual": 0,
+     "at40": 58
+    },
+    {
+     "over": "Fire",
+     "under": "Nature",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 9,
+     "at40": 53
+    },
+    {
+     "over": "Fire",
+     "under": "Stab",
+     "classToo": true,
+     "leadFor50": 50,
+     "atEqual": 0,
+     "at40": 24
+    },
+    {
+     "over": "Nature",
+     "under": "Water",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 15,
+     "at40": 63
+    },
+    {
+     "over": "Nature",
+     "under": "Smash",
+     "classToo": true,
+     "leadFor50": 50,
+     "atEqual": 3,
+     "at40": 43
+    },
+    {
+     "over": "Slash",
+     "under": "Stab",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 2,
+     "at40": 62
+    },
+    {
+     "over": "Slash",
+     "under": "HeavyCrossbow",
+     "classToo": true,
+     "leadFor50": 60,
+     "atEqual": 0,
+     "at40": 13
+    },
+    {
+     "over": "Stab",
+     "under": "Smash",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 5,
+     "at40": 59
+    },
+    {
+     "over": "Stab",
+     "under": "LightCrossbow",
+     "classToo": true,
+     "leadFor50": 60,
+     "atEqual": 0,
+     "at40": 13
+    },
+    {
+     "over": "Smash",
+     "under": "Slash",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 1,
+     "at40": 73
+    },
+    {
+     "over": "Smash",
+     "under": "Bow",
+     "classToo": true,
+     "leadFor50": 60,
+     "atEqual": 0,
+     "at40": 10
+    },
+    {
+     "over": "Bow",
+     "under": "HeavyCrossbow",
+     "classToo": false,
+     "leadFor50": 30,
+     "atEqual": 11,
+     "at40": 84
+    },
+    {
+     "over": "Bow",
+     "under": "Nature",
+     "classToo": true,
+     "leadFor50": 70,
+     "atEqual": 0,
+     "at40": 18
+    },
+    {
+     "over": "LightCrossbow",
+     "under": "Bow",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 8,
+     "at40": 62
+    },
+    {
+     "over": "LightCrossbow",
+     "under": "Fire",
+     "classToo": true,
+     "leadFor50": 60,
+     "atEqual": 0,
+     "at40": 17
+    },
+    {
+     "over": "HeavyCrossbow",
+     "under": "LightCrossbow",
+     "classToo": false,
+     "leadFor50": 40,
+     "atEqual": 3,
+     "at40": 56
+    },
+    {
+     "over": "HeavyCrossbow",
+     "under": "Water",
+     "classToo": true,
+     "leadFor50": 70,
+     "atEqual": 0,
+     "at40": 4
+    }
+   ]
+  },
+  "seconds": 187
+ },
+ {
+  "config": {
+   "name": "1.25 / 0.8",
+   "se": 1.25,
+   "res": 0.8
+  },
+  "affinity": {
+   "section": "affinity",
+   "ai": {
+    "fightsPerCell": 300,
+    "overallWinPct": {
+     "Water": 46.6,
+     "Fire": 42.4,
+     "Nature": 39.2,
+     "Slash": 55.5,
+     "Stab": 50.6,
+     "Smash": 56.4,
+     "Bow": 53.1,
+     "LightCrossbow": 51.2,
+     "HeavyCrossbow": 53.1,
+     "Wark": 53.1
+    },
+    "matrix": {
+     "Water": {
+      "Water": 48,
+      "Fire": 99,
+      "Nature": 13.3,
+      "Slash": 100,
+      "Stab": 78,
+      "Smash": 73.3,
+      "Bow": 6,
+      "LightCrossbow": 11,
+      "HeavyCrossbow": 0,
+      "Wark": 39
+     },
+     "Fire": {
+      "Water": 0.7,
+      "Fire": 51.5,
+      "Nature": 91.5,
+      "Slash": 66.3,
+      "Stab": 99.8,
+      "Smash": 74.7,
+      "Bow": 9.5,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 10.5,
+      "Wark": 28.5
+     },
+     "Nature": {
+      "Water": 83,
+      "Fire": 10.7,
+      "Nature": 49.5,
+      "Slash": 48.7,
+      "Stab": 76.7,
+      "Smash": 82.7,
+      "Bow": 0,
+      "LightCrossbow": 13.2,
+      "HeavyCrossbow": 3.5,
+      "Wark": 34.7
+     },
+     "Slash": {
+      "Water": 0,
+      "Fire": 34.7,
+      "Nature": 53.7,
+      "Slash": 50,
+      "Stab": 94.2,
+      "Smash": 2.5,
+      "Bow": 83.5,
+      "LightCrossbow": 87.5,
+      "HeavyCrossbow": 100,
+      "Wark": 43.5
+     },
+     "Stab": {
+      "Water": 23,
+      "Fire": 0.3,
+      "Nature": 17.7,
+      "Slash": 5.3,
+      "Stab": 51.2,
+      "Smash": 88.7,
+      "Bow": 80.5,
+      "LightCrossbow": 99.7,
+      "HeavyCrossbow": 90,
+      "Wark": 49.8
+     },
+     "Smash": {
+      "Water": 22.3,
+      "Fire": 26.3,
+      "Nature": 19.3,
+      "Slash": 96.8,
+      "Stab": 10.8,
+      "Smash": 53.3,
+      "Bow": 99.8,
+      "LightCrossbow": 79.7,
+      "HeavyCrossbow": 94,
+      "Wark": 58.2
+     },
+     "Bow": {
+      "Water": 93.7,
+      "Fire": 94.3,
+      "Nature": 100,
+      "Slash": 14,
+      "Stab": 22.8,
+      "Smash": 0.3,
+      "Bow": 49.3,
+      "LightCrossbow": 7.8,
+      "HeavyCrossbow": 98.7,
+      "Wark": 46.7
+     },
+     "LightCrossbow": {
+      "Water": 91,
+      "Fire": 100,
+      "Nature": 81.5,
+      "Slash": 14.8,
+      "Stab": 0.5,
+      "Smash": 24.8,
+      "Bow": 91.3,
+      "LightCrossbow": 46.7,
+      "HeavyCrossbow": 4,
+      "Wark": 52.8
+     },
+     "HeavyCrossbow": {
+      "Water": 100,
+      "Fire": 91.2,
+      "Nature": 96.7,
+      "Slash": 0,
+      "Stab": 16.3,
+      "Smash": 5.3,
+      "Bow": 1.7,
+      "LightCrossbow": 93.8,
+      "HeavyCrossbow": 48.7,
+      "Wark": 73.3
+     },
+     "Wark": {
+      "Water": 60.7,
+      "Fire": 66.5,
+      "Nature": 66.2,
+      "Slash": 58.5,
+      "Stab": 53.7,
+      "Smash": 42,
+      "Bow": 50,
+      "LightCrossbow": 50.3,
+      "HeavyCrossbow": 29.8,
+      "Wark": 51.3
+     }
+    },
+    "lopsided80Pct": 32.2,
+    "lopsided95Pct": 13.3,
+    "coinFlip40to60Pct": 13.3
+   },
+   "basic": {
+    "fightsPerCell": 300,
+    "overallWinPct": {
+     "Water": 45.2,
+     "Fire": 43.7,
+     "Nature": 42.4,
+     "Slash": 52.4,
+     "Stab": 45.2,
+     "Smash": 51.5,
+     "Bow": 45.8,
+     "LightCrossbow": 51.3,
+     "HeavyCrossbow": 54.8,
+     "Wark": 66.1
+    },
+    "matrix": {
+     "Water": {
+      "Water": 48,
+      "Fire": 100,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 87,
+      "Smash": 75,
+      "Bow": 0,
+      "LightCrossbow": 12.7,
+      "HeavyCrossbow": 0,
+      "Wark": 32.3
+     },
+     "Fire": {
+      "Water": 0,
+      "Fire": 46,
+      "Nature": 100,
+      "Slash": 82,
+      "Stab": 100,
+      "Smash": 86.3,
+      "Bow": 0,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 0,
+      "Wark": 25
+     },
+     "Nature": {
+      "Water": 100,
+      "Fire": 0,
+      "Nature": 47.3,
+      "Slash": 73.3,
+      "Stab": 100,
+      "Smash": 100,
+      "Bow": 0,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 0,
+      "Wark": 8.7
+     },
+     "Slash": {
+      "Water": 0,
+      "Fire": 21.7,
+      "Nature": 32.3,
+      "Slash": 51,
+      "Stab": 100,
+      "Smash": 0,
+      "Bow": 100,
+      "LightCrossbow": 99.3,
+      "HeavyCrossbow": 100,
+      "Wark": 18.3
+     },
+     "Stab": {
+      "Water": 14,
+      "Fire": 0,
+      "Nature": 0,
+      "Slash": 0,
+      "Stab": 46.7,
+      "Smash": 100,
+      "Bow": 100,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 83,
+      "Wark": 10
+     },
+     "Smash": {
+      "Water": 21.3,
+      "Fire": 10.7,
+      "Nature": 0,
+      "Slash": 100,
+      "Stab": 0,
+      "Smash": 52,
+      "Bow": 100,
+      "LightCrossbow": 72.7,
+      "HeavyCrossbow": 100,
+      "Wark": 58.7
+     },
+     "Bow": {
+      "Water": 100,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 0,
+      "Smash": 0,
+      "Bow": 49.3,
+      "LightCrossbow": 0,
+      "HeavyCrossbow": 100,
+      "Wark": 12
+     },
+     "LightCrossbow": {
+      "Water": 87.3,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 3,
+      "Stab": 0,
+      "Smash": 22.7,
+      "Bow": 100,
+      "LightCrossbow": 47,
+      "HeavyCrossbow": 0,
+      "Wark": 49
+     },
+     "HeavyCrossbow": {
+      "Water": 100,
+      "Fire": 100,
+      "Nature": 100,
+      "Slash": 0,
+      "Stab": 17.7,
+      "Smash": 0,
+      "Bow": 0,
+      "LightCrossbow": 100,
+      "HeavyCrossbow": 48.7,
+      "Wark": 75.3
+     },
+     "Wark": {
+      "Water": 66.3,
+      "Fire": 72.3,
+      "Nature": 93,
+      "Slash": 78.3,
+      "Stab": 87.3,
+      "Smash": 41.7,
+      "Bow": 89.7,
+      "LightCrossbow": 40.7,
+      "HeavyCrossbow": 25.7,
+      "Wark": 51.3
+     }
+    },
+    "lopsided80Pct": 40,
+    "lopsided95Pct": 31.1,
+    "coinFlip40to60Pct": 4.4
+   },
+   "seconds": 4
+  },
+  "counter": {
+   "section": "counter",
+   "note": "5v5, non-Wark random teams. Best counter = the best of the candidate pool against EACH target, knowing it; best blind = one team's average against all targets.",
+   "ai": {
+    "targets": 80,
+    "candidates": 600,
+    "avgBestCounterWinPct": 100,
+    "targetsWithA100PctCounterPct": 100,
+    "bestBlindTeamWinPct": 82.5,
+    "top10BlindTeamsAvgWinPct": 71.2,
+    "medianCandidateWinPct": 48.1
+   },
+   "basic": {
+    "targets": 80,
+    "candidates": 600,
+    "avgBestCounterWinPct": 100,
+    "targetsWithA100PctCounterPct": 100,
+    "bestBlindTeamWinPct": 80.6,
+    "top10BlindTeamsAvgWinPct": 66,
+    "medianCandidateWinPct": 50.6
+   },
+   "seconds": 80
+  },
+  "counterviability": {
+   "section": "counterviability",
+   "note": "5v5 non-Wark random teams; a hard counter beats its target in every fight",
+   "ai": {
+    "targets": 80,
+    "candidates": 600,
+    "avgHardCountersPerTarget": 266.6,
+    "hardCountersShareOfPoolPct": 44.4,
+    "hardCounterFieldWinPct": 52.1,
+    "bestHardCounterFieldWinPct": 91.2,
+    "poolMedianFieldWinPct": 48.1,
+    "poolTop10PctFieldWinPct": 71.8,
+    "bestBlindFieldWinPct": 91.9
+   },
+   "basic": {
+    "targets": 80,
+    "candidates": 600,
+    "avgHardCountersPerTarget": 280.4,
+    "hardCountersShareOfPoolPct": 46.7,
+    "hardCounterFieldWinPct": 51.6,
+    "bestHardCounterFieldWinPct": 74.8,
+    "poolMedianFieldWinPct": 50.6,
+    "poolTop10PctFieldWinPct": 66.5,
+    "bestBlindFieldWinPct": 75.6
+   },
+   "seconds": 78
+  },
+  "determinism": {
+   "section": "determinism",
+   "note": "the same two random teams fought 10 times; how often the result never changes",
+   "ai/1v1": {
+    "pairs": 800,
+    "sameResultAll10Pct": 95.4,
+    "between30and70Pct": 3.5
+   },
+   "ai/3v3": {
+    "pairs": 800,
+    "sameResultAll10Pct": 86,
+    "between30and70Pct": 9.5
+   },
+   "ai/5v5": {
+    "pairs": 800,
+    "sameResultAll10Pct": 83.3,
+    "between30and70Pct": 10.6
+   },
+   "basic/1v1": {
+    "pairs": 800,
+    "sameResultAll10Pct": 92.3,
+    "between30and70Pct": 5.5
+   },
+   "basic/3v3": {
+    "pairs": 800,
+    "sameResultAll10Pct": 85.9,
+    "between30and70Pct": 9.5
+   },
+   "basic/5v5": {
+    "pairs": 800,
+    "sameResultAll10Pct": 85.4,
+    "between30and70Pct": 9.1
+   },
+   "seconds": 12
+  },
+  "length": {
+   "section": "length",
+   "ai/random": {
+    "fights": 8000,
+    "medianTurns": 23,
+    "p95Turns": 32,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0.5
+   },
+   "ai/warkHeavy": {
+    "fights": 8000,
+    "medianTurns": 29,
+    "p95Turns": 39,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0.6
+   },
+   "basic/random": {
+    "fights": 8000,
+    "medianTurns": 22,
+    "p95Turns": 27,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0
+   },
+   "basic/warkHeavy": {
+    "fights": 8000,
+    "medianTurns": 29,
+    "p95Turns": 32,
+    "over60TurnsPct": 0,
+    "drawAt200Pct": 0
+   },
+   "seconds": 16
+  },
+  "levels": {
+   "section": "levels",
+   "fightsPerPoint": 240,
+   "affinityOnly": {
+    "pairs": 9,
+    "medianLeadFor50": 20,
+    "neverAt99": 0,
+    "avgWinPctAtEqualLevel": 7,
+    "avgWinPctAt40Lead": 83
+   },
+   "affinityAndClass": {
+    "pairs": 9,
+    "medianLeadFor50": 50,
+    "neverAt99": 0,
+    "avgWinPctAtEqualLevel": 2,
+    "avgWinPctAt40Lead": 50
+   },
+   "rows": [
+    {
+     "over": "Water",
+     "under": "Fire",
+     "classToo": false,
+     "leadFor50": 30,
+     "atEqual": 0,
+     "at40": 90
+    },
+    {
+     "over": "Water",
+     "under": "Slash",
+     "classToo": true,
+     "leadFor50": 30,
+     "atEqual": 0,
+     "at40": 78
+    },
+    {
+     "over": "Fire",
+     "under": "Nature",
+     "classToo": false,
+     "leadFor50": 30,
+     "atEqual": 9,
+     "at40": 73
+    },
+    {
+     "over": "Fire",
+     "under": "Stab",
+     "classToo": true,
+     "leadFor50": 40,
+     "atEqual": 0,
+     "at40": 66
+    },
+    {
+     "over": "Nature",
+     "under": "Water",
+     "classToo": false,
+     "leadFor50": 20,
+     "atEqual": 17,
+     "at40": 80
+    },
+    {
+     "over": "Nature",
+     "under": "Smash",
+     "classToo": true,
+     "leadFor50": 30,
+     "atEqual": 20,
+     "at40": 73
+    },
+    {
+     "over": "Slash",
+     "under": "Stab",
+     "classToo": false,
+     "leadFor50": 30,
+     "atEqual": 6,
+     "at40": 78
+    },
+    {
+     "over": "Slash",
+     "under": "HeavyCrossbow",
+     "classToo": true,
+     "leadFor50": 50,
+     "atEqual": 0,
+     "at40": 45
+    },
+    {
+     "over": "Stab",
+     "under": "Smash",
+     "classToo": false,
+     "leadFor50": 20,
+     "atEqual": 9,
+     "at40": 93
+    },
+    {
+     "over": "Stab",
+     "under": "LightCrossbow",
+     "classToo": true,
+     "leadFor50": 50,
+     "atEqual": 0,
+     "at40": 40
+    },
+    {
+     "over": "Smash",
+     "under": "Slash",
+     "classToo": false,
+     "leadFor50": 20,
+     "atEqual": 4,
+     "at40": 78
+    },
+    {
+     "over": "Smash",
+     "under": "Bow",
+     "classToo": true,
+     "leadFor50": 50,
+     "atEqual": 0,
+     "at40": 24
+    },
+    {
+     "over": "Bow",
+     "under": "HeavyCrossbow",
+     "classToo": false,
+     "leadFor50": 20,
+     "atEqual": 3,
+     "at40": 84
+    },
+    {
+     "over": "Bow",
+     "under": "Nature",
+     "classToo": true,
+     "leadFor50": 50,
+     "atEqual": 0,
+     "at40": 38
+    },
+    {
+     "over": "LightCrossbow",
+     "under": "Bow",
+     "classToo": false,
+     "leadFor50": 20,
+     "atEqual": 8,
+     "at40": 83
+    },
+    {
+     "over": "LightCrossbow",
+     "under": "Fire",
+     "classToo": true,
+     "leadFor50": 50,
+     "atEqual": 0,
+     "at40": 48
+    },
+    {
+     "over": "HeavyCrossbow",
+     "under": "LightCrossbow",
+     "classToo": false,
+     "leadFor50": 30,
+     "atEqual": 6,
+     "at40": 84
+    },
+    {
+     "over": "HeavyCrossbow",
+     "under": "Water",
+     "classToo": true,
+     "leadFor50": 50,
+     "atEqual": 0,
+     "at40": 41
+    }
+   ]
+  },
+  "seconds": 194
+ }
+]

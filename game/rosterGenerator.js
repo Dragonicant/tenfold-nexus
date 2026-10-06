@@ -188,4 +188,4 @@ function generateStreakOpponent(ladderClass, teamSize, depth, difficultySeed = D
   });
 }
 
-module.exports = { generateLadderTeam, generateCampaignTeam, generateCampaignLevelTeam, generateStreakOpponent, REAL_CLASSES };
+module.exports = { generateLadderTeam, generateCampaignTeam, generateCampaignLevelTeam, generateStreakOpponent, REAL_CLASSES, mulberry32 };
