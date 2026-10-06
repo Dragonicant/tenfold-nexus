@@ -97,5 +97,5 @@ rule list on identical teams; 0.5 is well below. Bosses and late Ascension proba
 - **Boss guard in `npm test`** (`tests/boss_winnable_test.js`, under a second): every Tier 2-10 boss must be beaten by
   at least 3 of 40 seeded unconfigured rosters at its level (today 8-18). It fails 8 of 9 bosses if the players are 30
   levels under, so a balance change that walls a boss gets caught, like the tutorial guard does for Tier 1.
-- **Branches:** all three now merge cleanly into master and with each other (merged master into the SE branch,
-  resolving a DESIGN.md conflict; its tests still pass).
+- **Branches:** master merged into all three (one DESIGN.md conflict on the SE branch, resolved). Each passes npm test
+  (with both guards) and all 23 server suites, and they merge cleanly into master and with each other.
