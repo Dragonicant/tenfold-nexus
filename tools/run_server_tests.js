@@ -45,7 +45,9 @@ const SUITES = [
 
 const root = path.join(__dirname, "..");
 const results = [];
-for (const suite of SUITES) {
+// ONLY=<text> runs just the suites whose path contains it (e.g. ONLY=early_game npm run test:server:fresh).
+const selected = process.env.ONLY ? SUITES.filter((s) => s.includes(process.env.ONLY)) : SUITES;
+for (const suite of selected) {
   const r = spawnSync(process.execPath, [suite], { cwd: root, env, encoding: "utf8" });
   const out = `${r.stdout || ""}${r.stderr || ""}`;
   const summary = (out.match(/\d+ passed, \d+ failed|\d+ routes, \d+ calls, \d+ server errors/g) || []).pop() || "(no summary)";
