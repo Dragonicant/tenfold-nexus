@@ -171,9 +171,14 @@ function counter() {
 }
 
 const SECTIONS = { edge, counter };
-for (const name of SECTION === "all" ? Object.keys(SECTIONS) : [SECTION]) {
-  const t = Date.now();
-  const r = SECTIONS[name]();
-  r.seconds = Math.round((Date.now() - t) / 1000);
-  console.log(JSON.stringify(r, null, 1));
+if (require.main === module) {
+  for (const name of SECTION === "all" ? Object.keys(SECTIONS) : [SECTION]) {
+    const t = Date.now();
+    const r = SECTIONS[name]();
+    r.seconds = Math.round((Date.now() - t) / 1000);
+    console.log(JSON.stringify(r, null, 1));
+  }
 }
+
+// Reused by tools/ai_study.js: the "sensible player" rule list and the random team builder.
+module.exports = { baseline, rosterOrder, bestSendIn, randomTeam, matchup, VARIANTS };

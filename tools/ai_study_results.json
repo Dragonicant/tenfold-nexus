@@ -1,0 +1,303 @@
+{
+ "section": "ai",
+ "pairs": 1000,
+ "note": "AI win % vs each opponent on identical teams (mirror seats); switch% = share of the AI's turns spent switching",
+ "sanity": {
+  "fullVsReal_5v5": 49.1
+ },
+ "full/1v1": {
+  "vsRuleList": {
+   "winPct": 58.6,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 56.5,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 48.7,
+   "switchPctOfTurns": 0
+  }
+ },
+ "noSwitch/1v1": {
+  "vsRuleList": {
+   "winPct": 58.8,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 56.4,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 48.7,
+   "switchPctOfTurns": 0
+  }
+ },
+ "blindBoots/1v1": {
+  "vsRuleList": {
+   "winPct": 58.2,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 56.3,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 48.1,
+   "switchPctOfTurns": 0
+  }
+ },
+ "noise25/1v1": {
+  "vsRuleList": {
+   "winPct": 51,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 49.5,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 43.4,
+   "switchPctOfTurns": 0
+  }
+ },
+ "moveNoise25/1v1": {
+  "vsRuleList": {
+   "winPct": 50.5,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 49.8,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 43.5,
+   "switchPctOfTurns": 0
+  }
+ },
+ "moveNoise50/1v1": {
+  "vsRuleList": {
+   "winPct": 44.6,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 43.4,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 38,
+   "switchPctOfTurns": 0
+  }
+ },
+ "noSwitchMoveNoise25/1v1": {
+  "vsRuleList": {
+   "winPct": 51,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 50.2,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 43.1,
+   "switchPctOfTurns": 0
+  }
+ },
+ "full/3v3": {
+  "vsRuleList": {
+   "winPct": 61.9,
+   "switchPctOfTurns": 0.9
+  },
+  "vsUnconfigured": {
+   "winPct": 63,
+   "switchPctOfTurns": 0.8
+  },
+  "vsWishlist": {
+   "winPct": 44.8,
+   "switchPctOfTurns": 1.1
+  }
+ },
+ "noSwitch/3v3": {
+  "vsRuleList": {
+   "winPct": 58.7,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 60.1,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 43.3,
+   "switchPctOfTurns": 0
+  }
+ },
+ "blindBoots/3v3": {
+  "vsRuleList": {
+   "winPct": 62.3,
+   "switchPctOfTurns": 0.9
+  },
+  "vsUnconfigured": {
+   "winPct": 62.6,
+   "switchPctOfTurns": 0.9
+  },
+  "vsWishlist": {
+   "winPct": 44.7,
+   "switchPctOfTurns": 1.1
+  }
+ },
+ "noise25/3v3": {
+  "vsRuleList": {
+   "winPct": 46.1,
+   "switchPctOfTurns": 6.1
+  },
+  "vsUnconfigured": {
+   "winPct": 47.4,
+   "switchPctOfTurns": 6
+  },
+  "vsWishlist": {
+   "winPct": 31.5,
+   "switchPctOfTurns": 6
+  }
+ },
+ "moveNoise25/3v3": {
+  "vsRuleList": {
+   "winPct": 50.5,
+   "switchPctOfTurns": 0.7
+  },
+  "vsUnconfigured": {
+   "winPct": 52.8,
+   "switchPctOfTurns": 0.7
+  },
+  "vsWishlist": {
+   "winPct": 34.2,
+   "switchPctOfTurns": 0.8
+  }
+ },
+ "moveNoise50/3v3": {
+  "vsRuleList": {
+   "winPct": 39.5,
+   "switchPctOfTurns": 0.5
+  },
+  "vsUnconfigured": {
+   "winPct": 42.2,
+   "switchPctOfTurns": 0.5
+  },
+  "vsWishlist": {
+   "winPct": 26.3,
+   "switchPctOfTurns": 0.6
+  }
+ },
+ "noSwitchMoveNoise25/3v3": {
+  "vsRuleList": {
+   "winPct": 48.8,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 50.7,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 34,
+   "switchPctOfTurns": 0
+  }
+ },
+ "full/5v5": {
+  "vsRuleList": {
+   "winPct": 66.4,
+   "switchPctOfTurns": 2.1
+  },
+  "vsUnconfigured": {
+   "winPct": 73.1,
+   "switchPctOfTurns": 1.8
+  },
+  "vsWishlist": {
+   "winPct": 34.5,
+   "switchPctOfTurns": 3.6
+  }
+ },
+ "noSwitch/5v5": {
+  "vsRuleList": {
+   "winPct": 57.5,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 64.6,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 29.5,
+   "switchPctOfTurns": 0
+  }
+ },
+ "blindBoots/5v5": {
+  "vsRuleList": {
+   "winPct": 66.2,
+   "switchPctOfTurns": 2.1
+  },
+  "vsUnconfigured": {
+   "winPct": 73.2,
+   "switchPctOfTurns": 1.8
+  },
+  "vsWishlist": {
+   "winPct": 33.5,
+   "switchPctOfTurns": 3.6
+  }
+ },
+ "noise25/5v5": {
+  "vsRuleList": {
+   "winPct": 41,
+   "switchPctOfTurns": 10.4
+  },
+  "vsUnconfigured": {
+   "winPct": 46.7,
+   "switchPctOfTurns": 9.9
+  },
+  "vsWishlist": {
+   "winPct": 18.2,
+   "switchPctOfTurns": 10.8
+  }
+ },
+ "moveNoise25/5v5": {
+  "vsRuleList": {
+   "winPct": 50.9,
+   "switchPctOfTurns": 1.6
+  },
+  "vsUnconfigured": {
+   "winPct": 60,
+   "switchPctOfTurns": 1.4
+  },
+  "vsWishlist": {
+   "winPct": 21.2,
+   "switchPctOfTurns": 2.4
+  }
+ },
+ "moveNoise50/5v5": {
+  "vsRuleList": {
+   "winPct": 36.1,
+   "switchPctOfTurns": 1.1
+  },
+  "vsUnconfigured": {
+   "winPct": 44.5,
+   "switchPctOfTurns": 0.9
+  },
+  "vsWishlist": {
+   "winPct": 12.1,
+   "switchPctOfTurns": 1.7
+  }
+ },
+ "noSwitchMoveNoise25/5v5": {
+  "vsRuleList": {
+   "winPct": 44.1,
+   "switchPctOfTurns": 0
+  },
+  "vsUnconfigured": {
+   "winPct": 52.2,
+   "switchPctOfTurns": 0
+  },
+  "vsWishlist": {
+   "winPct": 19.1,
+   "switchPctOfTurns": 0
+  }
+ },
+ "seconds": 67
+}

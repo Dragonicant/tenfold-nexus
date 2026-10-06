@@ -316,13 +316,17 @@ commented. This section only records the choices behind it.
 
 1. **The main recurring coin sink.** Tactics is one-time/finite; recruiting, coin ladders and the
    market exist, but something still needs to drain currency continuously. Confirmed needed
-   2026-10-06.
+   2026-10-06. Sized in `tools/economy_report.md` (the real problem: nothing recurring is worth
+   earning; a growing post-100 rank cost is the candidate).
 2. **The AI, as a whole.** As of 2026-10-06 the owner's read is that the NPC AI is **too skilled
    at many points** and needs looking at as a whole -- difficulty, what each opponent kind should
-   play like, and whether the evolved presets (Section 4) have a place. Not scoped yet.
+   play like, and whether the evolved presets (Section 4) have a place. Measured in
+   `tools/ai_report.md` (its edge is decisions, mostly switching; a move-randomness dial is the
+   cleanest knob). Nothing changed yet.
 3. **Combat math: softening the super-effective multiplier** (2x dealt / 0.5x taken) so levels and
    non-counter play matter more -- approved after the September playtest, to be chosen from
-   simulations of several options; not done yet. Toxin's true damage never respects level.
+   simulations of several options; studied in `tools/se_report.md` (recommends 1.5 / 0.75 with a
+   Smash/Magic pass); not built yet. Toxin's true damage never respects level.
 4. **The real coin/token numbers.** The reward curves are real values, not placeholders, but far
    from final.
 5. **The endgame.** Direction agreed, design still open -- see Section 9 and `ENDGAME_DESIGN.md`.
