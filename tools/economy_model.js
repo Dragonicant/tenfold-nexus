@@ -75,4 +75,31 @@ for (const c of CURVES) {
 say();
 say("Notes: a growing curve is what makes it a RECURRING sink -- each rank costs more than the last, so the surplus never stops having a use.");
 say("A third resource (Essence from releasing fighters, per ENDGAME_DESIGN.md) would pace this by breeding/collection activity instead of farming time.");
+// ---- Level-up curves ----
+// What it takes to level a TEAM through each 10-level bracket, in days of farming at the income of the tier where that
+// bracket unlocks (fighter levels are capped by campaign progress: levels 1-10 at Tier 1, 11-20 at Tier 2, ...). Each
+// formula family is scaled so that taking a team of five through levels 91-100 costs CALIBRATE_DAYS days of a daily
+// player's Tier 10 income -- the shape decides how the early brackets compare.
+const TEAM = 5, CALIBRATE_DAYS = Number(process.env.CALIBRATE_DAYS || 14);
+// A daily player's tokens per day at a tier, all classes together: one ladder fight a minute, tier tokens per win.
+const incomeAt = (tier) => daily * streakReward(tier, 1) * LADDER_WIN;
+const FAMILIES = {
+  "linear L (today's shape)": (L) => L,
+  "quadratic L^2": (L) => L * L,
+  "cubic L^3": (L) => L * L * L,
+  "exponential 1.05^L": (L) => Math.pow(1.05, L),
+  "exponential 1.07^L": (L) => Math.pow(1.07, L),
+  "exponential 1.1^L": (L) => Math.pow(1.1, L),
+};
+const bracketCost = (f, lo, hi) => { let s = 0; for (let L = lo; L < hi; L++) s += f(L); return s; };
+say();
+say(`LEVEL CURVES: days for a daily player to level a team of ${TEAM} through each bracket, at that bracket's tier income`);
+say(`(each curve scaled so levels 91-100 take ${CALIBRATE_DAYS} days at Tier 10; set CALIBRATE_DAYS to change)`);
+say("  curve                      |  1-10 11-20 21-30 31-40 41-50 51-60 61-70 71-80 81-90 91-100 | total days | one level 50->51 / 99->100 (tokens)");
+for (const [name, f] of Object.entries(FAMILIES)) {
+  const scale = (CALIBRATE_DAYS * incomeAt(10)) / (TEAM * bracketCost(f, 91, 100));
+  const days = Array.from({ length: 10 }, (_, b) => (TEAM * scale * bracketCost(f, b * 10 + 1, b * 10 + 11)) / incomeAt(b + 1));
+  const fmt = (d) => (d < 0.1 ? "<0.1" : d < 10 ? d.toFixed(1) : d.toFixed(0)).padStart(5);
+  say(`  ${name.padEnd(26)} | ${days.map(fmt).join(" ")} | ${n(days.reduce((a, b) => a + b, 0)).padStart(6)}     | ${n(scale * f(50))} / ${n(scale * f(99))}`);
+}
 console.log(out.join("\n"));

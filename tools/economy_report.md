@@ -49,6 +49,54 @@ its token surplus (~6,700/day) on it:
 - **The new third resource** (Essence from releasing fighters, per ENDGAME_DESIGN.md) is the lever that isn't farming
   time: it paces growth by breeding/collection activity, so the fastest farmer isn't automatically the strongest.
 
+## The level-up cost curve (today's `level` tokens per level is a placeholder)
+
+`node tools/economy_model.js` (set `CALIBRATE_DAYS`) compares curve shapes the fair way: each is scaled so that taking
+a team of five through levels 91-100 costs the same number of days of a daily player's Tier 10 income, then shows how
+long every earlier bracket takes **at the income of the tier where it unlocks** (levels are capped by campaign progress:
+levels 1-10 at Tier 1, 11-20 at Tier 2, and so on). Days for a team of five, last bracket calibrated to 30 days:
+
+| Curve | 1-10 | 11-20 | 21-30 | 31-40 | 41-50 | 51-60 | 61-70 | 71-80 | 81-90 | 91-100 | Total |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| linear `L` (today's shape) | 19 | 27 | 30 | 31 | 32 | 32 | 33 | 33 | 33 | 34 | 305 |
+| quadratic `L²` | 1.4 | 4.6 | 8.1 | 12 | 15 | 19 | 23 | 26 | 30 | 34 | 173 |
+| cubic `L³` | 0.1 | 0.8 | 2.2 | 4.4 | 7.4 | 11 | 16 | 21 | 27 | 34 | 124 |
+| exponential `1.05^L` | 4.2 | 3.5 | 3.7 | 4.6 | 6.0 | 8.1 | 11 | 16 | 23 | 34 | 115 |
+| exponential `1.07^L` | 0.8 | 0.8 | 1.0 | 1.5 | 2.3 | 3.9 | 6.5 | 11 | 20 | 35 | 82 |
+| exponential `1.1^L` | <0.1 | <0.1 | 0.1 | 0.3 | 0.6 | 1.3 | 2.9 | 6.5 | 15 | 35 | 62 |
+
+- **Linear is flat in time**, because income per win also grows linearly with tier: every bracket costs about the same
+  number of days, the first included. That's why it feels wrong -- there's no ramp.
+- **Exponential is the PBBG shape**: early levels nearly free (good onboarding), each later bracket a real step up.
+  `1.07^L` doubles the cost about every 10 levels; `1.1^L` is steeper (very cheap until ~70, then a wall).
+- **The curve also sets campaign pace.** Campaign enemies are level `(tier-1)x10 + level` and a level gap is a damage
+  edge, so a team that can't keep up with its cap starts losing campaign fights -- farming to level becomes the gate,
+  the classic PBBG loop. A softer super-effective multiplier (`tools/se_report.md`) makes that link stronger.
+
+**Suggested:** `cost(L) = round(a x 1.07^L)` per level, `a` set so a daily player's whole team goes 91->100 in about a
+month. That gives ~0-4 days per bracket up to level 60, then 7, 11, 20 and 35 days -- about 80 days to a maxed team of
+five for someone playing daily, nearly twice as long for someone playing every other day. Wark keeps paying a share of each type.
+
+## Recurring sinks: options
+
+Levelling, however steep, is finite. What keeps currency worth earning afterwards:
+
+| Sink | Currency | Recurs because | Notes |
+|---|---|---|---|
+| **Post-100 ranks** (per fighter) | tokens (+ coin, + Essence) | each rank costs ~1.15-1.2x the last | the main one; matches "growth from spending, much slower after 100" |
+| **Breeding** | coin + both parents' class tokens | the chase: random traits mean many attempts per keeper | strongest fit -- players want the grind; failures are the sink |
+| **Endgame activity entry** (Dome, Tower) | coin or tokens per run | daily | small; retries could cost more than the first run |
+| **Market tax** | coin, a % of each trade | scales with trading | standard PBBG drain; keeps prices honest |
+| **Recruit cost by roster size** | coin | collection keeps growing | nth fighter costs more than the last |
+| **Guilds** | coin to found, upkeep | weekly upkeep | owner already said "some amount of coin sink" fits |
+
+Avoid sinks that punish what the design wants: fees for changing kits/loadouts or team swaps would tax exactly the
+teambuilding variety the endgame principle asks for; decay of things already earned feels like a penalty.
+
+**Roles:** tokens stay the per-class progression currency (levels, ranks, breeding inputs); coin becomes the universal
+one (breeding fees, market, guild, entries); coin ladders are the bridge, turning surplus tokens into coin at ~8.4:1.
+Then both currencies always have a next use, and nothing has to change about income or the 26-hour offline limit.
+
 ## Other observations
 
 - Farmed ladders are easy where players farm (85-100% wins); campaign tiers 5-10 mostly fall on the first try; the
