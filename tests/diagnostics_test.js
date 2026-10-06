@@ -104,7 +104,8 @@ async function main() {
     check("persisted browser errors include this run's", report.persisted.clientErrors.some((e) => e.message === `${marker} anon`));
     check("the server's start is in the persisted log", report.persisted.serverStartsAndStops.some((e) => e.type === "server-start"));
     const today = new Date().toISOString().slice(0, 10);
-    const file = path.join(__dirname, "..", "logs", `health-${today}.ndjson`);
+    // The server's log folder: logs/, or TENFOLD_LOG_DIR on a throwaway server (tools/test_server_fresh.js).
+    const file = path.join(process.env.TENFOLD_LOG_DIR || path.join(__dirname, "..", "logs"), `health-${today}.ndjson`);
     check("today's log file exists and holds the reports", fs.existsSync(file) && fs.readFileSync(file, "utf8").includes(`${marker} anon`));
     check("gameplay totals count the failed login", (report.gameplay.totals["login.failed"] || 0) >= 1);
     check("gameplay totals count the signup", (report.gameplay.totals["account.signup"] || 0) >= 1);

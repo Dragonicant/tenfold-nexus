@@ -5,7 +5,11 @@ const { DatabaseSync } = require("node:sqlite");
 const fs = require("fs");
 const path = require("path");
 
-const DB_PATH = path.join(__dirname, "game.db");
+// TENFOLD_DB_PATH points a throwaway test server (and the suites that read its database) at another file -- see
+// tools/test_server_fresh.js. Ignored in production, which always uses its own game.db.
+const DB_PATH = process.env.TENFOLD_DB_PATH && process.env.NODE_ENV !== "production"
+  ? path.resolve(process.env.TENFOLD_DB_PATH)
+  : path.join(__dirname, "game.db");
 const db = new DatabaseSync(DB_PATH);
 // WAL lets readers and a writer proceed concurrently instead of serializing on a single exclusive
 // lock (the default rollback journal); busy_timeout makes a writer that still collides with
@@ -388,4 +392,4 @@ function startBackgroundCheckpoints({ intervalMs = Number(process.env.CHECKPOINT
   return worker;
 }
 
-module.exports = { db, run, get, all, transaction, sqlClock, sqlStats, SLOW_SQL_MS, startBackgroundCheckpoints, checkpointStats };
+module.exports = { db, DB_PATH, run, get, all, transaction, sqlClock, sqlStats, SLOW_SQL_MS, startBackgroundCheckpoints, checkpointStats };

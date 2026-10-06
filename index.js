@@ -1,6 +1,6 @@
 const express = require("express");
 const compression = require("compression");
-const { run, get, all, transaction, db, sqlClock, sqlStats, SLOW_SQL_MS, startBackgroundCheckpoints, checkpointStats } = require("./db.js");
+const { run, get, all, transaction, db, DB_PATH, sqlClock, sqlStats, SLOW_SQL_MS, startBackgroundCheckpoints, checkpointStats } = require("./db.js");
 const { hashPassword, verifyPassword, signToken, signLoginToken, renewedToken, verifyToken, requireAuth, GUEST_TOKEN_TTL_MS } = require("./auth.js");
 const diag = require("./diagnostics.js"); // rolling health logs, disk/GC probes, daily gameplay totals
 const { runBattle, runBattleFromTeams, replayBattleFromLog, instantiateSide, mirrorBattleResult } = require("./game/battleEngine.js");
@@ -351,7 +351,7 @@ function recordError(err, req) {
 
 function collectDbStats() {
   const path = require("path"), fs = require("fs");
-  const dbPath = path.join(__dirname, "game.db");
+  const dbPath = DB_PATH;
   let dbSizeMb = null, walSizeMb = null;
   try { dbSizeMb = +(fs.statSync(dbPath).size / 1024 / 1024).toFixed(2); } catch { /* not created yet */ }
   try { walSizeMb = +(fs.statSync(dbPath + "-wal").size / 1024 / 1024).toFixed(2); } catch { /* WAL-mode sidecar, may not exist */ }
@@ -3227,7 +3227,7 @@ if (require.main === module) {
   // Rolling health logs, probes and gameplay totals (diagnostics.js). The minute snapshot's fields:
   let prev = { req: 0, sql: 0, catchupMs: 0, arenaMs: 0, rings: 0, s4: 0, s5: 0 };
   diag.start({
-    get, run, transaction, dbPath: require("path").join(__dirname, "game.db"),
+    get, run, transaction, dbPath: DB_PATH,
     snapshot: () => {
       const cur = { req: metrics.requestCount, sql: sqlClock.totalMs, catchupMs: diag.clocks.catchupMs, arenaMs: diag.clocks.arenaMs, rings: catchupRingsSimulated, s4: metrics.statusCounts["4xx"], s5: metrics.statusCounts["5xx"] };
       const active5min = get("SELECT COUNT(*) n FROM users WHERE last_active_at >= ?", [new Date(Date.now() - 5 * 60_000).toISOString()]).n;

@@ -19,7 +19,8 @@ const fs = require("fs");
 const path = require("path");
 const { PerformanceObserver, monitorEventLoopDelay } = require("perf_hooks");
 
-const LOG_DIR = path.join(__dirname, "logs");
+// TENFOLD_LOG_DIR: a throwaway test server's own log folder (tools/test_server_fresh.js); ignored in production.
+const LOG_DIR = process.env.TENFOLD_LOG_DIR && process.env.NODE_ENV !== "production" ? path.resolve(process.env.TENFOLD_LOG_DIR) : path.join(__dirname, "logs");
 const KEEP_LOG_DAYS = 14;
 const LOG_FLUSH_MS = 5_000;
 const STATS_FLUSH_MS = 60_000;

@@ -39,9 +39,10 @@ npm run test:pvp      # the daily Arena: scheduling/Elo, the DB-side day runner 
 npm run test:automation  # the automation-signal scoring and counters (no server needed)
 npm run test:auth     # login token lifetime/renewal (no server needed)
 npm run test:replaycheck  # tools/replay_check.js (no server needed)
-npm run test:server   # EVERY suite that needs a live dev server, in one go (BASE=http://localhost:3011 for a throwaway one; ADMIN_TOKEN=<its admin token> also runs the admin-only checks)
+npm run test:server:fresh  # EVERY server suite against a brand-new throwaway server (temp database, free port, cleaned up after) -- the default
+npm run test:server   # the same suites against a server you started yourself (BASE=http://localhost:3011; ADMIN_TOKEN=<its admin token> also runs the admin-only checks)
 ```
-Run `test:server` before committing anything that touches the server or the page -- the fighter picker's Lock in crash shipped because the UI test that covers it was never run.
+Run `test:server:fresh` before committing anything that touches the server or the page -- the fighter picker's Lock in crash shipped because the UI test that covers it was never run. It never touches the dev `game.db` (or its demo account), so results don't depend on leftovers from earlier runs. (`TENFOLD_DB_PATH` / `TENFOLD_LOG_DIR` are how it points a server elsewhere; both are ignored in production.)
 Suites that need a running **dev** server (default `:3001`; most take a BASE-style env var, see each file's header) include `tests/hardening_test.js`, `tests/security_test.js`, `tests/account_deletion_test.js`, `tests/guest_test.js`, `tests/duel_test.js`, `tests/market_test.js` and `tests/playbot_test.js`. `npm run fuzz:routes` throws junk at every route and fails on any 5xx. Never point any of these at prod.
 
 To review a battle a player shares, run `node tools/replay_check.js <replay.json>` (the viewer's download): it lists the matchups and flags missed knockouts, Cleanse/status loops, blocked actions, healing treadmills and bad send-ins. Log new Tactics gaps it turns up in `TACTICS_WISHLIST.md`.
