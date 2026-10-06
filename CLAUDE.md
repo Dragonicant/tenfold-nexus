@@ -45,6 +45,8 @@ npm run test:server   # the same suites against a server you started yourself (B
 Run `test:server:fresh` before committing anything that touches the server or the page -- the fighter picker's Lock in crash shipped because the UI test that covers it was never run. It never touches the dev `game.db` (or its demo account), so results don't depend on leftovers from earlier runs. (`TENFOLD_DB_PATH` / `TENFOLD_LOG_DIR` are how it points a server elsewhere; both are ignored in production.)
 Suites that need a running **dev** server (default `:3001`; most take a BASE-style env var, see each file's header) include `tests/hardening_test.js`, `tests/security_test.js`, `tests/account_deletion_test.js`, `tests/guest_test.js`, `tests/duel_test.js`, `tests/market_test.js` and `tests/playbot_test.js`. `npm run fuzz:routes` throws junk at every route and fails on any 5xx. Never point any of these at prod.
 
+To review a prod health report the owner downloads from the admin panel, run `node tools/health_summary.js <report.json>` (flags first, then freezes by day with what explains them, memory, slow routes/SQL, browser errors, the Arena and players) instead of reading the multi-MB file.
+
 To review a battle a player shares, run `node tools/replay_check.js <replay.json>` (the viewer's download): it lists the matchups and flags missed knockouts, Cleanse/status loops, blocked actions, healing treadmills and bad send-ins. Log new Tactics gaps it turns up in `TACTICS_WISHLIST.md`.
 
 The playbot (`tools/playbot.js`) plays the real game over HTTP against a dev server to measure pacing; it cleans up its own throwaway account.
