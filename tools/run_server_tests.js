@@ -16,6 +16,9 @@ if (/:(3100|3101)\b/.test(BASE)) {
 // Each suite reads the server address from its own variable; all of them get the same one.
 const env = { ...process.env, BASE, HARDENING_TEST_BASE: BASE, SECURITY_TEST_BASE: BASE, DUEL_TEST_BASE: BASE };
 const SUITES = [
+  // FIRST: it checks the 30-an-hour cap on browser error reports from one connection, and every suite here shares
+  // the same loopback connection -- run later, earlier suites' error reports can use up the quota and fail it.
+  "tests/diagnostics_test.js", // the report checks need ADMIN_TOKEN
   "tests/test_login_ui.js",
   "tests/guest_test.js",
   "tests/hardening_test.js",
@@ -30,7 +33,6 @@ const SUITES = [
   "tests/ascension_test.js",
   "tests/history_test.js",
   "tests/repeat_queue_test.js",
-  "tests/diagnostics_test.js", // the report checks need ADMIN_TOKEN
   "tests/coin_ladder_test.js",
   "tests/early_game_track_test.js",
   "tests/manual_battle_test.js",
