@@ -6,7 +6,7 @@
 // ============================================================
 
 const CLASSES = {
-  Magic: { defense: 90, maxMana: 200, affinities: ["Water", "Fire", "Nature"] },
+  Magic: { defense: 95, maxMana: 200, affinities: ["Water", "Fire", "Nature"] }, // 90 before battle rules 5 (tools/balance_search.js; 100 balanced better but made the tutorial's Wark-vs-Nature fight unwinnable)
   Melee: { defense: 110, maxMana: 50, affinities: ["Slash", "Stab", "Smash"] },
   Ranged: { defense: 100, maxMana: 100, affinities: ["Bow", "LightCrossbow", "HeavyCrossbow"] },
   // Defense 140, not the original 120 -- see EARLY_GAME_TRACK_DESIGN.md, paired with the Wark
@@ -89,8 +89,8 @@ const BASICS = {
   Nature: { name: "Sap", power: 80, manaCost: 20, manaCostTBD: false, speedMod: 0, tag: "lifesteal_pct", tagValue: 0.5, note: "Heals user for 50% of damage dealt. 10% of Magic max Mana (200)." },
   Stab: { name: "Thrust", power: 100, manaCost: 5, manaCostTBD: false, speedMod: 1, tag: null, note: "+1 Speed this turn. 10% of Melee max Mana (50)." },
   Slash: { name: "Retaliate", power: 100, manaCost: 5, manaCostTBD: false, speedMod: 0, tag: "power_if_second", tagValue: 0.20, note: "+20% Power if Slash user acts after the opponent. 10% of Melee max Mana (50)." },
-  Smash: { name: "Crush", power: 140, manaCost: 5, manaCostTBD: false, speedMod: -3, tag: null, note: "-3 Speed this turn. 10% of Melee max Mana (50)." },
-  Bow: { name: "Quick Shot", power: 90, manaCost: 10, manaCostTBD: false, speedMod: 2, tag: null, note: "+2 Speed this turn. 10% of Ranged max Mana (100)." },
+  Smash: { name: "Crush", power: 120, manaCost: 5, manaCostTBD: false, speedMod: -3, tag: null, note: "-3 Speed this turn. 10% of Melee max Mana (50)." },
+  Bow: { name: "Quick Shot", power: 100, manaCost: 10, manaCostTBD: false, speedMod: 2, tag: null, note: "+2 Speed this turn. 10% of Ranged max Mana (100)." },
   HeavyCrossbow: { name: "Heavy Shot", power: 130, manaCost: 10, manaCostTBD: false, speedMod: -2, tag: null, note: "-2 Speed this turn. 10% of Ranged max Mana (100)." },
   LightCrossbow: { name: "Pinning Shot", power: 100, manaCost: 10, manaCostTBD: false, speedMod: 0, tag: "reduce_opp_power_if_first", tagValue: 0.20, note: "If user acts first, opponent's Power is reduced 20% this turn. 10% of Ranged max Mana (100)." },
   // Power 88, not the original 70 -- see EARLY_GAME_TRACK_DESIGN_v2.md (paired with the Defense
@@ -135,7 +135,7 @@ const SIGNATURES = {
   Nature: { id: "natures_callus", name: "Nature's Callus", manaCost: 40, power: 0, effect: "natures_callus", note: "-9 Speed (near-guaranteed last). Deals no damage — heals for (damage taken this turn + 125)." },
   Slash: { id: "riposte", name: "Riposte", manaCost: 30, power: 200, effect: "riposte", note: "-9 Speed. Only fires — dealing 200 Power back — if Slash was hit by a super-effective attack this turn. Otherwise whiffs entirely." },
   Stab: { id: "impale", name: "Impale", manaCost: 30, power: 110, effect: "impale", note: "-1 Speed self-penalty. Deals +40 flat bonus Power if Stab is STILL faster than the opponent despite the penalty." },
-  Smash: { id: "stunning_blow", name: "Stunning Blow", manaCost: 30, power: 100, effect: "stunning_blow", note: "100 Power (below Smash's own 140 basic on purpose). Applies -3 Speed, non-volatile — persists even through switching, until cleansed." },
+  Smash: { id: "stunning_blow", name: "Stunning Blow", manaCost: 30, power: 100, effect: "stunning_blow", note: "100 Power (below Smash's own 120 basic on purpose). Applies -3 Speed, non-volatile — persists even through switching, until cleansed." },
   Bow: { id: "snipe", name: "Snipe", manaCost: 25, power: 100, speedMod: 0, effect: "snipe", note: "+0 Speed mod (no inherent tempo). +40% Power if Bow acts first this turn." },
   LightCrossbow: { id: "hamstring", name: "Hamstring", manaCost: 25, power: 90, powerPenaltyPct: 0.25, effect: "hamstring", note: "Deals damage and applies -25% Power to the target, volatile — persists until the target switches out." },
   HeavyCrossbow: { id: "brace", name: "Brace", manaCost: 25, power: 0, effect: "brace", note: "No attack this turn — a defensive setup. If Heavy Crossbow survives the turn, its NEXT move deals +100% Power." },
@@ -165,6 +165,7 @@ function classAffinityMult(attClass, defClass) {
 // The affinity chart's multipliers. `rules` is the battle-rules version (scenario.js CURRENT_RULES; Infinity = the
 // latest): rules 5 softened them from 2x / 0.5x to 1.5x / 0.75x (tools/se_report.md), so levels and non-counter play
 // matter more. Old battles replay under their own version.
+const BASIC_POWER_BEFORE_RULES5 = { Smash: 140, Bow: 90 };
 const AFFINITY_MULTS = { current: { favoured: 1.5, resisted: 0.75 }, beforeRules5: { favoured: 2.0, resisted: 0.5 } };
 function affinityMult(attAff, defAff, rules = Infinity) {
   const m = rules >= 5 ? AFFINITY_MULTS.current : AFFINITY_MULTS.beforeRules5;
@@ -246,7 +247,10 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
   // powerNotes: every adjustment folded into `power`, in order, so the damage line can show where
   // the number came from instead of an unexplained total -- a Water basic's first-strike +20% used
   // to read exactly like Power Boots. Parsed back out by replayFormat.js's parseDamageLine.
-  let power = action.power;
+  // Battle rules 5 retuned two basics (tools/balance_search.js); battles fought before it replay with the old Power.
+  // (Magic's Defense change needs no such guard: a fighter's Defense is fixed when the battle starts and stored with it.)
+  const basePower = action.isBasic && rules < 5 && BASIC_POWER_BEFORE_RULES5[action.aff] != null ? BASIC_POWER_BEFORE_RULES5[action.aff] : action.power;
+  let power = basePower;
   const powerNotes = [];
   const noteMult = (label, m) => { if (m !== 1) powerNotes.push(`${label} x${Math.round(m * 100) / 100}`); };
   if (action.tag === "power_if_second" && actsSecond) { power *= 1 + action.tagValue; noteMult("Second strike", 1 + action.tagValue); }
@@ -302,7 +306,7 @@ function resolveAttack(attacker, defender, action, actsSecond, powerReduction, a
   // own scoring into thinking a huge hit was worthless immediately after arming it -- see the
   // ai_decision_audit.js findings).
 
-  const powerText = `Power ${Math.round(power)}${powerNotes.length ? ` (base ${action.power}, ${powerNotes.join(", ")})` : ""}`;
+  const powerText = `Power ${Math.round(power)}${powerNotes.length ? ` (base ${basePower}, ${powerNotes.join(", ")})` : ""}`;
   const parts = [powerText, `100/Def(${Math.round(defender.defense * defMult)})`];
   const multParts = [];
   if (saab !== 1) multParts.push(`SAAB x${saab}`);

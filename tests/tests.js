@@ -96,7 +96,8 @@ function test_pestilent_shot_blocks_own_lifesteal() {
   const pest = { id: "pestilent_shot", power: 80, effect: "pestilent_shot", isBasic: false };
   const natureBasic = { id: "basic_own", power: 80, speedMod: 0, tag: "lifesteal_pct", tagValue: 0.5, isBasic: true, aff: "Nature" };
   const r = resolveTurnHarness(L, R, pest, natureBasic, 1);
-  check("Pestilent Shot blocks target's own same-turn lifesteal", r.right.hp === 278, `hp=${r.right.hp} expected 278`);
+  // 500 minus Pestilent Shot's hit and nothing healed back; Magic Defense is 95 since battle rules 5 (278 at 90).
+  check("Pestilent Shot blocks target's own same-turn lifesteal", r.right.hp === 289, `hp=${r.right.hp} expected 289`);
 }
 
 function test_heal_other_casting_free_but_landing_blockable() {
@@ -338,7 +339,8 @@ function test_grapple_hits_both_sides() {
   check("Grapple applies to the opponent too", r1.right.grappleActive === true);
   const warkBasic = realBasic("Wark");
   const r2 = resolveTurnHarness(r1.left, r1.right, warkBasic, bowBasic, 2);
-  check("Grappled attacker's Power is genuinely reduced in the real formula", r2.turnLog.some((l) => l.includes("Power 50")), r2.turnLog.join(" | "));
+  // Bow's basic is 100 Power (90 before battle rules 5): 100 x 1.1 Power Boots x 0.5 Grapple = 55.
+  check("Grappled attacker's Power is genuinely reduced in the real formula", r2.turnLog.some((l) => l.includes("Power 55")), r2.turnLog.join(" | "));
 }
 
 function test_hamstring_persists_without_fixed_decay() {
@@ -756,7 +758,7 @@ function test_preserve_the_counter_flips_toward_switching_when_a_good_alternativ
   // (a weak attack option, a real but modest matchup swing) to demonstrate, not just any
   // hard-countered bench threat. (Since battle rules 5's softer 1.5x/0.75x chart a switch saves less, so the attack
   // here is weaker and the bench fighter is Smash, which resists the Bow, than under the old 2x/0.5x numbers.)
-  const weakBasic = { id: "basic_own", name: "HeavyCrossbow Basic", power: 30, isBasic: true, aff: "HeavyCrossbow" };
+  const weakBasic = { id: "basic_own", name: "HeavyCrossbow Basic", power: 20, isBasic: true, aff: "HeavyCrossbow" };
   const switches = [{ id: "switch_1", targetIndex: 1, isSwitch: true, dead: false }];
   let me = makeFighter("Ranged", "HeavyCrossbow", "Power", null, null, null);
   let benchSlash = makeFighter("Melee", "Smash", "Power", null, null, null);

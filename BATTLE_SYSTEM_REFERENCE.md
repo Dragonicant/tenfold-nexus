@@ -33,7 +33,7 @@ from class:
 
 | Class | Defense | Max Mana | Affinities |
 |---|---|---|---|
-| Magic | 90 | 200 | Water, Fire, Nature |
+| Magic | 95 | 200 | Water, Fire, Nature |
 | Melee | 110 | 50 | Slash, Stab, Smash |
 | Ranged | 100 | 100 | Bow, LightCrossbow, HeavyCrossbow |
 | Wark | 140 | 50 | Wark (only) |
@@ -115,7 +115,8 @@ triangle entirely (see Section 2).
 
 ### Affinity advantage -- 1.5x / 0.75x, symmetric
 
-(Battle rules 5. Before it the chart was 2.0x / 0.5x; battles fought under older rules replay with those numbers.)
+(Battle rules 5. Before it the chart was 2.0x / 0.5x; battles fought under older rules replay with those numbers. Rules 5
+also retuned Magic's Defense (90 -> 95) and the Smash and Bow basics (140 -> 120, 90 -> 100).)
 The 9 real affinities (everything except Wark) sit in their own chart, independent of class:
 
 | Attacking affinity | Is super-effective (1.5x) against |
@@ -201,8 +202,8 @@ turn have resolved, rounded to the nearest whole number.
 | Nature | Nature Basic | 80 | 20 | +0 | Heals the user for 50% of damage dealt |
 | Slash | Slash Basic | 100 | 5 | +0 | +20% Power if acting *second* this turn |
 | Stab | Stab Basic | 100 | 5 | +1 | 10% of Melee's 50 max Mana |
-| Smash | Smash Basic | 140 | 5 | -3 | Highest basic power in the game |
-| Bow | Bow Basic | 90 | 10 | +2 | 10% of Ranged's 100 max Mana |
+| Smash | Smash Basic | 120 | 5 | -3 | Among the highest basic power in the game |
+| Bow | Bow Basic | 100 | 10 | +2 | 10% of Ranged's 100 max Mana |
 | LightCrossbow | Light Crossbow Basic | 100 | 10 | +0 | If acting first, opponent's Power is cut 20% this turn |
 | HeavyCrossbow | Heavy Crossbow Basic | 130 | 10 | -2 | 10% of Ranged's 100 max Mana |
 | Wark | Wark Basic | 88 | 5 | -3 | Low basic power on purpose -- Wark leans on bulk, not damage |
@@ -221,7 +222,7 @@ typo -- don't "correct" it to 20 when writing guide content.
 | Nature | Nature's Callus | 40 | 0 (no damage) | -9 Speed (near-guaranteed to act last); heals for (damage taken this turn + 125) |
 | Slash | Riposte | 30 | 200 | -9 Speed; **only fires if Slash was hit by a super-effective attack this same turn** -- otherwise it whiffs entirely for 0 |
 | Stab | Impale | 30 | 110 | -1 Speed self-penalty; if Stab is *still* faster than the opponent despite that penalty, adds a flat +40 Power |
-| Smash | Stunning Blow | 30 | 100 | Deliberately below Smash's own 140 basic; applies -3 Speed, non-volatile (persists through switching) |
+| Smash | Stunning Blow | 30 | 100 | Deliberately below Smash's own 120 basic; applies -3 Speed, non-volatile (persists through switching) |
 | Bow | Snipe | 25 | 100 | +0 inherent Speed mod; +40% Power if Bow acts first this turn |
 | LightCrossbow | Hamstring | 25 | 90 | Applies -25% Power to the target, volatile (persists until the target switches out) |
 | HeavyCrossbow | Brace | 25 | 0 (no attack) | Defensive setup turn; if Heavy Crossbow survives the turn, its *next* move deals +100% Power |
