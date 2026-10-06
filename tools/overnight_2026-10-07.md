@@ -94,5 +94,8 @@ rule list on identical teams; 0.5 is well below. Bosses and late Ascension proba
   1-8% of steps 10-25, and from about step 28 (enemy level 128) not one of 150 rosters wins. Neither the AI dial (0.25)
   nor the softer chart moves that past ~step 30. How deep the Ascension goes is therefore set entirely by how much growth
   exists past level 100 -- one number to keep in mind when sizing post-100 progression.
+- **Boss guard in `npm test`** (`tests/boss_winnable_test.js`, under a second): every Tier 2-10 boss must be beaten by
+  at least 3 of 40 seeded unconfigured rosters at its level (today 8-18). It fails 8 of 9 bosses if the players are 30
+  levels under, so a balance change that walls a boss gets caught, like the tutorial guard does for Tier 1.
 - **Branches:** all three now merge cleanly into master and with each other (merged master into the SE branch,
   resolving a DESIGN.md conflict; its tests still pass).
