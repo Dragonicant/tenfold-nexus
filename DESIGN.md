@@ -60,20 +60,21 @@ economy) is being layered around a combat system that already exists and is heav
 
 ## 3. Engine architecture & how to work in this codebase
 
-- **`battle-prototype.jsx` is the source of truth.** It's a single React component containing all
-  game data tables and the real turn-resolution logic.
-- **`harness.js` is extracted, not hand-written.** `build_harness.py` pulls the real engine code
-  out of the JSX via brace-matching (not a reimplementation) into a pure, React-free module usable
-  from plain Node scripts. **Any edit to the engine must go into the JSX first, then
-  `build_harness.py` re-run** -- editing `harness.js` directly will be silently overwritten.
-- **The standing QA habit, followed all session and worth keeping**: after *any* engine edit,
-  rebuild the harness and run the full regression suite (`python3 build_harness.py && node
-  tests.js`), and additionally `bash render.sh && node ui_test.js` if the UI/JSX structure itself
-  changed. Several real bugs slipped through earlier specifically because this wasn't done
-  consistently -- treat it as non-negotiable.
-- **Test suites** (all passing as of last check): `tests.js` (120+ engine regression tests),
-  `ui_test.js` (jsdom rendering/interaction tests), `scenario.js` (ad-hoc single-scenario
-  reproduction, supports both 1v1 and team/switching).
+- **`game/harness.js` is the engine's source of truth**: the data tables (abilities, basics,
+  boots, affinity chart) and the turn resolver (`resolveTurnHarness`). `game/scenario.js` layers
+  teams and switching on top (`resolveTeamTurn`), and `game/battleEngine.js` runs whole battles
+  and rebuilds replays. Edit these directly. (The engine began life inside a React prototype,
+  `battle-prototype.jsx`, with `harness.js` extracted from it by a build script; that stopped
+  being true as fixes went straight into `harness.js`, so the prototype and the script were
+  deleted on 2026-10-06. Both are in git history.)
+- **Battle rules are versioned** (`CURRENT_RULES` in `game/scenario.js`): saved battles store
+  only their moves and are replayed by re-running the engine, so any change to how a battle plays
+  out bumps the version and keeps the old behaviour for old battles. See CLAUDE.md.
+- **The standing QA habit, followed all along and worth keeping**: after *any* engine edit, run
+  the full regression suite (`npm test`), and the server suites (`npm run test:server`) before
+  committing anything the server or page uses. Several real bugs slipped through early on
+  specifically because this wasn't done consistently -- treat it as non-negotiable. The full list
+  of suites is in CLAUDE.md's Testing section.
 
 ### QA tooling built beyond basic regression tests
 
@@ -143,7 +144,8 @@ proactively, not just when something seems broken:
   Easy/Medium/Hard tiers, tiers picked by percentile from the same evolved pool, not hand-
   weakened). **Needs re-extraction whenever AI scoring logic changes** -- this has happened
   multiple times already, each time catching a real tier-order inversion the previous scoring
-  logic had baked in.
+  logic had baked in. As of October 2026 the presets are **not wired into any opponent
+  generation**; whether and how they're used is part of the open AI review (Section 7).
 - **Real meta-findings from many runs, worth keeping in mind for balance work**: Smash has been
   the single most-picked affinity in essentially every run; Slash trends toward near-extinction;
   Tank boots (Stall's boots) stays suppressed except during Stall's occasional population surges;
@@ -172,7 +174,8 @@ Three class-locked farming ladders (Magic, Melee, Ranged -- **not** affinity-loc
 4-node system including Chip/Hyperoffense/etc.; this was deliberately simplified from an earlier,
 messier draft to ride the clean class triangle instead of the tangled 9-affinity chart). Each
 ladder's defender team is drawn from that class's affinities; winning generates that class's
-token. **Wark costs 1 token of each type to field.** The intent: if Wark becomes the accepted
+token. **Levelling a Wark costs a share of every token type** (recruiting one costs coin, like any
+fighter after the free starter). The intent: if Wark becomes the accepted
 "meta" pick for main-progression content, demand for all three tokens rises, which pushes players
 toward maintaining strong teams in *all three* classes (since the efficient way to farm a ladder
 is bringing the class that counters it) -- making the economy self-correcting rather than
@@ -191,31 +194,34 @@ tier** -- a Tier 2 player farms a 2v2 ladder, not a fixed-size ladder independen
 so the token economy is present and touchable from a brand-new player's very first session, not a
 late-game system.
 
-**Correction to note carefully**: an earlier pass modeled ladders as 3v3 with a raw HP multiplier
-scaling tier difficulty. Both were explicitly overridden: **ladders are 5v5** (matching the
-5-tier team-size structure below), and **tier difficulty scales some other way, not raw stats** --
-the actual mechanism has not been designed yet. Do not reintroduce stat/HP scaling without
-revisiting this decision explicitly.
+**Correction to note carefully**: an earlier pass modeled ladders as a fixed 3v3 with a raw HP
+multiplier scaling tier difficulty. Both were overridden: ladders **scale with the tier's team
+size** (above), and **tier difficulty comes from enemy level** -- campaign enemies are level
+(tier−1)×10 + level, ladder enemies level with the tier (`game/tiers.js`), and a level gap gives
+the higher-level side a damage edge. Do not reintroduce stat/HP scaling without revisiting this
+decision explicitly. (Fair Fight battles -- the Arena, and opt-in duels -- ignore levels.)
 
 **Open, unsolved problem, flagged directly by the person building this**: Tactics (below) is a
 one-time, finite cost -- it cannot be the main gold/coin sink, since a sink needs to keep draining
-currency indefinitely, and a finite unlock tree eventually gets maxed out. **What the actual
-recurring sink is has not been decided and was flagged as something likely needing significant
-future help with.** Don't assume this is solved.
+currency indefinitely, and a finite unlock tree eventually gets maxed out. Recruiting fighters
+(1,000 coin each after the starter), coin ladders and the market exist now, but **a recurring
+sink is still needed** (confirmed 2026-10-06). Don't assume this is solved.
 
 ### Progression structure
 
-- **Tier number = team size.** Tier 1 is 1v1, Tier 2 is 2v2, through Tier 5 at full 5v5. This
-  applies to both the main campaign *and* the farming ladders (see above) in lockstep.
+- **Tiers 1-10, team size = tier up to 5.** Tier 1 is 1v1, Tier 2 is 2v2, through Tier 5 at full
+  5v5; Tiers 6-10 stay 5v5 and get harder through enemy level. This applies to both the main
+  campaign *and* the farming ladders (see above) in lockstep. Tier 11 is the **Ascension**, a
+  procedural post-campaign climb.
 - **10 levels per tier.** Levels 1-9 are procedurally generated fresh each attempt (no seed
   persistence -- a loss just means try again, not "face the identical roster again"). **Level 10
-  is a hand-authored tier boss.**
-- **First-patch scope**: a complete 100-level experience (5 tiers x 10 levels), meaning the actual
-  bespoke design labor for a full launch is realistically just **10 hand-touched boss encounters**
-  (one per tier), not 100 individually-designed levels.
-- **After the first patch**: an open-ended procedural endgame for players who want to keep
-  playing, which will eventually stagnate in difficulty -- this was stated plainly as an accepted,
-  known limitation, not a problem to solve now.
+  is a hand-authored tier boss** (built: `game/bosses.js`).
+- **Built scope**: a 100-level campaign (10 tiers x 10 levels) with 10 hand-authored bosses, then
+  the Ascension. The campaign is due a rework before the next wipe (see Section 9's endgame
+  entries); its opponents are shown to the player on purpose -- hiding a static team only made
+  players lose once to see it.
+- **After the campaign**: the Ascension was the first answer to "what now"; it isn't enough on its
+  own. The endgame direction is in Section 9 and `ENDGAME_DESIGN.md`.
 - **Tier-10 bosses use the exact same Tactics system players get**, not a separate scripting
   engine -- a boss is just a hand-authored Tactics script with deliberate sequencing (example
   given: apply Toxin, then pivot to Wark and stall). This means whatever gets built for boss
@@ -240,9 +246,13 @@ future help with.** Don't assume this is solved.
   start players with exactly 1 character and scale up slowly; players will likely be able to
   afford switching by around the time they unlock their second character (switching being
   meaningless with only 1 character anyway, so nothing is lost by it not being available yet).
-- The *player-facing* conditional vocabulary itself (what's actually checkable -- opponent HP
-  thresholds, status flags, revealed opponent class, etc.) has **not been designed yet**. Treat
-  this as a real, open design surface, not something to invent unprompted.
+- The *player-facing* conditional vocabulary is **built** (`game/tactics.js`): conditions on
+  own/enemy HP %, mana for the rule's own action, own/enemy debuff statuses, enemy affinity and
+  enemy class, up to 3 per rule joined with AND/OR and each negatable; actions Slot 1-4, Special
+  and switch to a chosen teammate; up to 5 rules plus a configurable fallback, all bought with
+  coin. Unlocks at fighter level 11. Gaps players have hit, with a measured value for each, are
+  collected in `TACTICS_WISHLIST.md` -- nothing on it is approved to build.
+- Player fighters act **only** by their Tactics; the heuristic AI scorer drives NPC opponents.
 
 ### Onboarding & tone
 
@@ -271,8 +281,8 @@ future help with.** Don't assume this is solved.
   person building this wants one file where it can all be found and rewritten by hand, without
   hunting through render logic to find where a given sentence lives.
 
-### Community feature-priority signal (informal poll, in progress, 66 votes at last check, multi-
-select, "what does *your* essential PBBG include")
+### Community feature-priority signal (history: an informal poll from September 2026, 66 votes at
+last check, multi-select, "what does *your* essential PBBG include"; kept as a record, not updated)
 
 Multiplayer 18%, Market 15%, Social Features (grouping/guild) 14%, Class Selection 11%,
 Comfortable UI/UX 11%, Leaderboard 9%, Systems ("things to figure out") 8%, Chat 6%, Player
@@ -285,78 +295,41 @@ bring people back day-to-day, with PvP as more of a periodic event than the main
 
 ## 6. Backend: what's actually built
 
-A real, running, tested Express backend exists (not a mockup) -- signup, login, roster
-management, and server-authoritative battle resolution have all been verified against a live
-local server with real HTTP requests, not just unit-tested in isolation.
+A real, public game runs on this code (tenfold.nexus), so the detailed, current description of
+the backend lives with the code rather than here: **CLAUDE.md** covers production, testing and
+the systems worth knowing before touching them (teams, the Arena, battle-rules versions, login
+tokens, automation signals, the admin panel, account deletion), and the files themselves are
+commented. This section only records the choices behind it.
 
-**Stack, deliberately minimal**: Express (the one real dependency) + `node:sqlite` (built into
-Node 22, chosen specifically to avoid native-compile risk/install time -- **this is an
-experimental Node feature and should be swapped for a mature driver, e.g. Postgres or
-better-sqlite3, before any real hosting**; the schema and queries were kept deliberately plain SQL
-so this swap only touches `db.js`) + hand-rolled auth (async `crypto.scrypt` for password hashing,
-a hand-rolled HMAC-signed token, zero extra dependencies for either -- this was a deliberate choice
-under time pressure, not a statement that a real JWT library shouldn't be used eventually).
-
-**Schema** (`schema.sql`): `users` (auth fields, coin, magic/melee/ranged token balances, tier,
-level), `characters` (one row per fighter owned, `slot_position` null = benched or 0-4 = active
-roster slot), `battles` (full history with the complete turn log stored as JSON, so a client could
-replay any past battle without re-simulating).
-
-**Endpoints, all tested against a live server**:
-- `POST /signup`, `POST /login` -- with real validation (username/password length, duplicate
-  rejection, wrong-password rejection, all returning honest error messages, not generic ones)
-- `GET /me` -- account state + full roster
-- `POST /characters`, `GET /characters`, `POST /characters/:id/activate` -- roster CRUD, with
-  tier-gated slot assignment (can't activate into a slot beyond your current tier's team size) and
-  slot-collision rejection
-- **Wark's token toll is actually implemented and tested**, not just designed: creating a Wark
-  character checks for 1 of each token type, rejects with a clear error if short, and deducts
-  *exactly* 1 of each on success (verified via direct DB inspection, not just the response body)
-- `POST /battle/vs-ai` -- an early, now-legacy fixed-opponent test endpoint, kept for now but
-  superseded in purpose by the two below
-- `POST /campaign/attempt` -- real tier/level progression. Win advances the level (level 9 win
-  makes level 10 attackable); **hitting level 10 returns an honest 501 "boss content not
-  implemented yet"** rather than quietly running a procedural fight and pretending it's the boss.
-  The opponent here is `generateCampaignTeam` (no class lock, guarantees Magic/Melee/Ranged
-  presence at size >= 3, matching the same invariant the engine enforces everywhere else).
-- `POST /ladder/:cls/attempt` -- class-locked farming, uses `generateLadderTeam`, awards that
-  class's token on a win. **The token-award curve (currently just `tier` tokens per win) is an
-  explicit placeholder**, not a real balance decision -- same for `/campaign/attempt`'s coin
-  reward (`tier * 10`).
-
-**Frontend**: `server/public/index.html` -- a real, working login/signup/dashboard page, vanilla
-JS (no build step, no framework), served directly by the Express server itself so there's exactly
-one command to run and one URL to open. Matches the game's established dark-slate/amber visual
-language. Session persists across a real page reload via a token in `localStorage`; logout clears
-it; an invalid/expired stored token gracefully falls back to the login screen rather than erroring.
-Verified with `test_login_ui.js` -- a jsdom-driven test suite that does real typing and clicking
-against a genuinely running server, not calling internal functions directly.
-
-**Known rough edges, worth fixing during any migration, not signs of a broken design**:
-- `harness.js` and `scenario.js` currently exist in **two places** -- the top-level project and a
-  duplicated copy inside `server/game/` -- because the sandbox this was built in had no clean way
-  to reference files outside a script's own folder. In a real repo, collapse this to one canonical
-  copy.
-- The battle log returned by `/campaign/attempt` and `/ladder/:cls/attempt` is the full raw turn
-  log array -- fine for now, but a real client will want this rendered more like
-  `battle-replay-viewer.html` already does, not a wall of text.
+- **Stack, deliberately minimal**: Express + `node:sqlite` (built into Node) + hand-rolled auth
+  (`crypto.scrypt` passwords, HMAC-signed tokens). `node:sqlite` was originally meant to be
+  swapped for a mature driver before real hosting; prod has run on it publicly without trouble,
+  and **no switch is intended** (decided 2026-10-06). Queries stay plain SQL in `db.js`/`index.js`
+  in case that ever changes.
+- **Server-authoritative**: every battle is resolved on the server; the client only renders.
+- **Frontend**: vanilla JS, no build step, served by the same Express server (`public/`). All copy
+  in `public/strings.js` (Section 8).
 
 ---
 
 ## 7. Explicitly open / unresolved (do not silently assume these are solved)
 
-1. **The main recurring coin sink.** Tactics is one-time/finite; something else needs to drain
-   currency continuously. Not designed.
-2. **The real tier-difficulty mechanism.** Confirmed *not* raw stat/HP scaling. No replacement
-   mechanism has been specified yet.
-3. **Whether the disadvantaged-class farming problem is actually solved under 5v5.** It was found
-   broken under the old 3v3 model; the fix (5v5 with outside-class fill at sizes 4-5) was designed
-   partly *in response* to this, but was never re-simulated to confirm it actually resolves the
-   issue rather than just changing its shape.
-4. **Tactics' player-facing conditional vocabulary.** What's actually checkable/scriptable has not
-   been designed.
-5. **The real coin/token numbers.** Every reward curve currently in the backend (`tier * 10` coin,
-   `tier` tokens) is a clearly-flagged placeholder, not a considered balance pass.
+1. **The main recurring coin sink.** Tactics is one-time/finite; recruiting, coin ladders and the
+   market exist, but something still needs to drain currency continuously. Confirmed needed
+   2026-10-06.
+2. **The AI, as a whole.** As of 2026-10-06 the owner's read is that the NPC AI is **too skilled
+   at many points** and needs looking at as a whole -- difficulty, what each opponent kind should
+   play like, and whether the evolved presets (Section 4) have a place. Not scoped yet.
+3. **Combat math: softening the super-effective multiplier** (2x dealt / 0.5x taken) so levels and
+   non-counter play matter more -- approved after the September playtest, to be chosen from
+   simulations of several options; not done yet. Toxin's true damage never respects level.
+4. **The real coin/token numbers.** The reward curves are real values, not placeholders, but far
+   from final.
+5. **The endgame.** Direction agreed, design still open -- see Section 9 and `ENDGAME_DESIGN.md`.
+
+Resolved since September, kept here so they aren't reopened by accident: tier difficulty is enemy
+level (Section 5); the Tactics vocabulary is built (Section 5); the 3v3-era question of whether
+wrong-class ladder farming is a hard wall was dropped (2026-10-06).
 
 ---
 
@@ -371,9 +344,9 @@ against a genuinely running server, not calling internal functions directly.
   the fuzzer, the decision auditor, and the consistency checker each catch a genuinely different
   *class* of bug (mechanical correctness, decision quality, and cross-ability invariants,
   respectively). Don't assume one substitutes for the others.
-- **Rebuild + full regression after every engine change, no exceptions** -- this was explicitly
-  asked for as a firm, ongoing commitment after bugs slipped through when it wasn't followed
-  consistently early on.
+- **Full regression after every engine change, no exceptions** (`npm test`, plus the server
+  suites before committing) -- this was explicitly asked for as a firm, ongoing commitment after
+  bugs slipped through when it wasn't followed consistently early on.
 - **There's a real appetite for switching between deep simulation/verification work and pure
   design conversation** depending on what's being decided -- when the conversation is about
   direction rather than mechanics, prefer talking it through over immediately building something.
@@ -383,3 +356,55 @@ against a genuinely running server, not calling internal functions directly.
   practical, not architectural: a lot of this project's wording was AI-drafted, and the person
   building this wants exactly one place to find and rewrite any sentence in the game by hand,
   without having to trace through render logic to find where it lives.
+
+---
+
+## 9. Decisions since September 2026
+
+One line each; the detail lives where each points. Dated so a later change of mind is visible.
+
+**Idle loop and economy (after the September playtest, 2026-09-29)**
+- Auto-repeat campaign stops after N losses in a row; the player sets their own fallback action;
+  a full repeat queue runs several steps across the idle window, worked from the top, each
+  ladder/coin step at its own tier. (Built.)
+- **The offline catch-up stays a flat 26 hours at full rate. Never soften it.**
+- Tokens need sinks after the level cap (gear, Tactics costs, respec, fighter growth). Approved;
+  post-100 growth is being designed as part of the endgame.
+- Ladders: no changes for now; revisit after the combat-math change (Section 7).
+
+**The daily Arena (built 2026-10-02, live 2026-10-03)** -- `arena.js`, `game/pvpLeague.js`
+- Idle PvP: one saved team per player, frozen at a daily 04:00 UTC snapshot; ~20 fights a day
+  against near-rated opponents, fought in the background; everyone is just a participant (no
+  attacker/defender).
+- **Fair Fight** (levels ignored, hidden in replays); Elo per player from 1000, K=8, applied once a
+  day; the leaderboard shows rating only.
+- Entry: Tier 5 reached, still inside the 26h offline limit, and passing the team check (a
+  stall-gauntlet) at snapshot time. Replays kept 3 days, own fights only.
+- **Rewards are on the back burner, possibly never.** If the Arena ever gives anything, it's
+  PvP-only progression, never PvE power (player poll, Oct 2026).
+
+**Endgame direction (2026-10-03 onward)** -- `ENDGAME_DESIGN.md`
+- **Tasks have random elements**: players face a varied pool of opponents, not one discrete team
+  they can look up and counter. Content variety, not dice in combat. Better Tactics don't solve
+  this -- measured: they raise the skill ceiling without making teams less counterable
+  (`TACTICS_WISHLIST.md`).
+- No single "main" activity: a menu of endgame activities to choose from (Pokémon-postgame style).
+- Progression is per fighter and comes from **spending resources**, not from use; after level 100
+  growth is much sparser and slower.
+- Tenfold is a synergy of PBBG and monster-battler mechanics -- give the monster-battler side equal
+  weight.
+- Breeding with Palworld-style traits, Battle Frontier-style Dome and Tower, guilds: in design.
+  Rejected: pageants/contests, rental-team modes, account-wide mastery, a hall of fame, a daily egg.
+
+**Systems and principles**
+- **Battle rules are versioned** (Section 3); bump `CURRENT_RULES` for any change to how a battle
+  plays out.
+- **One daily reset time, 04:00 UTC**, for anything measured daily.
+- **Automation is informational only**: activity signals and a score for the admin, never used to
+  block or punish anyone; answer automation with better design, not enforcement. No IPs or browser
+  strings are stored.
+- **Saved teams are snapshots**: the roster bar and loadout edits change only the working lineup;
+  a saved team changes on an explicit "Save lineup" (Tactics saves are the exception).
+- **The admin panel is meant to stay open all day**; admin features must be cheap to poll and
+  must not grow without bound.
+- **SQLite (`node:sqlite`) stays** (Section 6).

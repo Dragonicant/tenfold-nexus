@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /**
  * Scenario runner -- reproduces a specific battle situation against the REAL
- * combat engine (extracted by build_harness.py) and prints the full log.
+ * combat engine (game/harness.js) and prints the full log.
  *
  * Usage:
- *   python3 build_harness.py                 # rebuild harness.js from the real source first
- *   node scenario.js scenarios/example.json
+ *   node game/scenario.js scenarios/example.json
  *
  * Scenario file format (JSON):
  * {

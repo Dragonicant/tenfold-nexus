@@ -1,7 +1,7 @@
 # Battle System Reference
 
-Every number in this document was pulled directly from the live game engine (`harness.js`,
-extracted from the real `battle-prototype.jsx` source), not recalled from memory or
+Every number in this document was pulled directly from the live game engine (`game/harness.js`),
+not recalled from memory or
 approximated. If a guide, tooltip, or tutorial needs a specific number, power value, mana cost,
 or exact wording of what an ability does, it should come from here rather than being
 paraphrased freely -- several values here (e.g. Water Basic's mana cost) are deliberate,

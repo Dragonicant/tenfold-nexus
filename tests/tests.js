@@ -1,5 +1,5 @@
-// Persistent test suite for battle-prototype.jsx's combat engine.
-// Run: `python3 build_harness.py && node tests.js` after any engine edit.
+// Persistent test suite for the combat engine (game/harness.js, game/scenario.js, game/battleEngine.js).
+// Run: `npm test` after any engine edit.
 const { makeFighter, resolveTurnHarness, GENERIC_ABILITIES, CLASS_ABILITIES, SIGNATURES, SPECIALS, BASICS,
   initAiKnowledge, updateBootsBelief, updateAbilityKnowledge, scoreAiCandidates,
   computeBalancedCores, PLAYSTYLES, randomTeam, bestDefensiveCompletion,

@@ -5,12 +5,10 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "build:harness": "python tools/build_harness.py",
     "test": "node tests/tests.js",
     "test:fuzz": "node tools/fuzz_test.js",
     "test:audit": "node tools/ai_decision_audit.js",
     "test:rules": "node tools/rule_consistency_checker.js",
-    "test:ui": "bash tools/render.sh && node tests/ui_test.js",
     "test:login": "node tests/test_login_ui.js",
     "test:presets": "node tests/ai_presets_test.js",
     "test:capture": "node tests/capture_battle_test.js && node tests/battle_replay_viewer_test.js",
@@ -51,13 +49,6 @@
     "express": "^5.2.1"
   },
   "devDependencies": {
-    "@babel/cli": "^7.25.0",
-    "@babel/core": "^7.25.0",
-    "@babel/preset-env": "^7.25.0",
-    "@babel/preset-react": "^7.24.0",
-    "jsdom": "^25.0.0",
-    "lucide-react": "^0.441.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "jsdom": "^25.0.0"
   }
 }

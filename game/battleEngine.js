@@ -161,9 +161,8 @@ function instantiateSide(setup) {
   const team = setup.map((s) => {
     const f = makeFighter(s.cls, s.aff, s.boots, s.slot3, s.slot4, s.special, s.basicsOnly, s.level, s.fairFight);
     // Carried straight onto the fighter object rather than threaded through makeFighter's own
-    // params -- harness.js is generated (see tools/build_harness.py) from battle-prototype.jsx, so
-    // adding fields here avoids touching generated code for something that's purely about which
-    // decision-making path chooseAction takes, not core combat resolution.
+    // params: these are purely about which decision-making path chooseAction takes, not core
+    // combat resolution, so they stay out of harness.js.
     if (s.isPlayerCharacter) f.isPlayerCharacter = true;
     if (s.charId != null) f.charId = s.charId;
     if (s.tacticsRules) f.tacticsRules = s.tacticsRules;
