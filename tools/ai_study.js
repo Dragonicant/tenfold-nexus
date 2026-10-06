@@ -33,7 +33,7 @@ function aiPolicy({ noSwitch = false, blindBoots = false, noise = 0, moveNoise =
     sendIn: W.rosterOrder, // NPCs replace a fallen fighter in roster order (battleEngine.chooseForcedSwitch)
     act: (c) => {
       if (real) return chooseAction(c.me, c.meIdx, c.team, c.foe, c.foeTeam); // the game's own entry point, for a sanity check
-      const knowledge = blindBoots ? initAiKnowledge()[0] : (() => { const k = initAiKnowledge()[0]; k.bootsBelief = { Fast: 0, Power: 0, Tank: 0, [c.foe.boots]: 1 }; k.knownSlot3 = k.knownSlot4 = k.knownSpecial = true; return k; })();
+      const knowledge = blindBoots ? initAiKnowledge()[0] : (() => { const k = initAiKnowledge()[0]; if (c.foe.boots) k.bootsBelief = { Fast: 0, Power: 0, Tank: 0, [c.foe.boots]: 1 }; k.knownSlot3 = k.knownSlot4 = k.knownSpecial = true; return k; })();
       const switches = noSwitch ? [] : computeSwitchTargets(c.team, c.meIdx);
       const cands = scoreAiCandidates(c.me, c.team, c.foe, knowledge, computeFighterMoves(c.me), computeFighterSpecial(c.me), switches, c.foeTeam);
       if (!cands.length) return resolveSubmittedActionId("basic_own", c.me);
@@ -103,4 +103,4 @@ if (require.main === module) {
   out.seconds = Math.round((Date.now() - t) / 1000);
   console.log(JSON.stringify(out, null, 1));
 }
-module.exports = { AI, player, basic, wishlist, battle, versus };
+module.exports = { AI, aiPolicy, player, basic, wishlist, battle, versus };

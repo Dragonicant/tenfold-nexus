@@ -3120,6 +3120,10 @@ function deleteAccountData(userId) {
     run("DELETE FROM battles WHERE user_id = ?", [userId]);
     // The OTHER player's copy of a duel (see saveDuelBattle) is their history, not ours -- kept,
     // like market_trades, but unlinked from this account (or the users DELETE below fails its FK).
+    // Its replay names this account (the right side; each row's owner is always "L"), so the name goes first, the
+    // same way a trade's counterparty becomes 'deleted account'.
+    run(`UPDATE battles SET turn_log_json = json_set(turn_log_json, '$.rightName', 'deleted account',
+           '$.title', json_extract(turn_log_json, '$.leftName') || ' vs deleted account') WHERE opponent_user_id = ?`, [userId]);
     run("UPDATE battles SET opponent_user_id = NULL WHERE opponent_user_id = ?", [userId]);
     run("DELETE FROM chat_messages WHERE user_id = ?", [userId]);
     // System announcements (duel results) name this user in event_json, so they go too.

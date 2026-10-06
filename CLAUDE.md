@@ -33,7 +33,7 @@ The standalone viewer (`public/battle-replay-viewer.html`) and the inline auto-r
 ## Testing
 
 ```bash
-npm test              # the engine test suite + the old-replay guard (no server needed)
+npm test              # the engine test suite + the old-replay guard + the Tier 1 tutorial guard + the boss guard (no server needed)
 npm run test:gateway  # the production gateway (no server needed)
 npm run test:pvp      # the daily Arena: scheduling/Elo, the DB-side day runner (in-memory DB, fake clock) and team validation (no server needed)
 npm run test:automation  # the automation-signal scoring and counters (no server needed)

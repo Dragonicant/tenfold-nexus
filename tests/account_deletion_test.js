@@ -95,6 +95,9 @@ async function main() {
   check("User A's battles are gone", all("SELECT * FROM battles WHERE user_id = ?", [userA.id]).length === 0);
   check("User A's chat messages are gone", all("SELECT * FROM chat_messages WHERE user_id = ?", [userA.id]).length === 0);
   check("B's copy of the duel survives, unlinked from A", all("SELECT * FROM battles WHERE user_id = ? AND opponent_kind = 'pvp_user'", [userB.id]).length > 0 && all("SELECT * FROM battles WHERE opponent_user_id = ?", [userA.id]).length === 0);
+  const namesIn = (uid) => all("SELECT turn_log_json FROM battles WHERE user_id = ? AND opponent_kind = 'pvp_user'", [uid]).map((r) => JSON.parse(r.turn_log_json));
+  check("B's copy of the duel no longer names A", namesIn(userB.id).every((l) => l.rightName === "deleted account" && !l.title.includes(nameA) && l.leftName === nameB),
+    JSON.stringify(namesIn(userB.id).map((l) => [l.title, l.leftName, l.rightName])));
   check("Duel announcements naming A are gone", all("SELECT * FROM chat_messages WHERE subject_a_id = ? OR subject_b_id = ?", [userA.id, userA.id]).length === 0);
   check("User A's market orders are gone", all("SELECT * FROM market_orders WHERE user_id = ?", [userA.id]).length === 0);
 
@@ -135,6 +138,8 @@ async function main() {
   const oppView = await api(tokenD, "/duel/battle");
   check("The opponent sees the duel as won by forfeit, not stuck", oppView.status === 200 && oppView.data.state.finished && oppView.data.state.winner === "L" && oppView.data.state.forfeit === "opponent", JSON.stringify(oppView.data));
   check("The opponent's copy of that duel survives, unlinked", all("SELECT * FROM battles WHERE user_id = ? AND opponent_kind = 'pvp_user'", [userD.id]).length === 1 && all("SELECT * FROM battles WHERE opponent_user_id = ?", [userC.id]).length === 0);
+  check("The opponent's copy of that duel no longer names the deleted account", namesIn(userD.id).every((l) => l.rightName === "deleted account" && !l.title.includes(nameC)),
+    JSON.stringify(namesIn(userD.id).map((l) => [l.title, l.rightName])));
   await api(tokenD, "/account/delete", { method: "POST", body: JSON.stringify({ password: "password123" }) });
   run("DELETE FROM arena_ratings WHERE user_id = ?", [userB.id]); // B (this test's own account) is cleaned up by the suite's own conventions
 

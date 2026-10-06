@@ -21,7 +21,7 @@ const CONFIGS = [
 ];
 const ROOT = path.join(__dirname, "..");
 function runUnder(cfg, args) {
-  const r = spawnSync(process.execPath, ["-r", "./tools/se_patch.js", ...args], {
+  const r = spawnSync(process.execPath, ["-r", "./tools/se_patch.js", "-r", "./tools/bal_patch.js", ...args], {
     cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, SE_MULT: String(cfg.se), RES_MULT: String(cfg.res) },
   });
@@ -41,7 +41,8 @@ for (const cfg of CONFIGS) {
   results.push(out);
   console.error(`${cfg.name}: ${out.seconds}s`);
 }
-fs.writeFileSync(path.join(__dirname, "se_study_results.json"), JSON.stringify(results, null, 1));
+// With BAL_PATCH set (tools/bal_patch.js), results go to a separate file so the plain study isn't overwritten.
+fs.writeFileSync(path.join(__dirname, process.env.BAL_PATCH ? "se_study_results_balanced.json" : "se_study_results.json"), JSON.stringify(results, null, 1));
 
 // Summary: a handful of headline numbers per config.
 const lopsided = (m) => { const v = []; for (const a of Object.keys(m)) for (const b of Object.keys(m[a])) if (a < b) v.push(m[a][b]); return Math.round(100 * v.filter((x) => x >= 95 || x <= 5).length / v.length); };
