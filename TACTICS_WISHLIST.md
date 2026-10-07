@@ -56,6 +56,7 @@ Today: only `self_mana_available`, and only for the rule's own action.
 ## 5b. "I can knock the enemy out this turn"
 
 - *Thessaloniki vs an opponent, second fight (2026-10-05), turns 33-35:* the enemy Nature Mage sat on 24 HP for three turns while ours used Self Heal each turn; any attack would have finished it. `enemy_hp_below` approximates this, but the right percentage depends on the matchup (a resisted hit vs a super-effective one), so a fixed number is either too timid or too greedy.
+- *Thessaloniki vs an opponent (2026-10-07), turn 26:* our Water Mage Cleansed Toxin with the enemy Bow Ranger on 152 HP, in range of Riptide (222); the Bow took another 347-damage turn before Riptide finished it on turn 27. Same gap: Cleanse vs a Toxin-applier is right in general, wrong when the enemy is one hit from falling.
 - Want: a lethal check -- "my <slot> would knock the enemy out" -- the mirror of #5.
 
 ## 5c. Buffs as conditions
